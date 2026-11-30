@@ -80,10 +80,15 @@ describe('ReportsPage', () => {
   let charts: ChartConfiguration<'bar'>[];
   let harness: RouterTestingHarness;
   let loader: HarnessLoader;
-  const today = new Date();
+  // A fixed day, so that no test depends on the day it runs. Only the clock is faked, not the timers.
+  const today = new Date(2026, 10, 5, 12, 0, 0);
   const last30 = presetRange('last30', today);
 
+  afterEach(() => vi.useRealTimers());
+
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(today);
     charts = [];
     api = {
       completed: vi.fn(() => of(aCompletedReport())),
@@ -190,6 +195,20 @@ describe('ReportsPage', () => {
       chip.textContent.trim(),
     );
     expect(pressed).toEqual(['Ultimele 30 de zile']);
+  });
+
+  it('still opens on the last 30 days when they are the whole month', async () => {
+    vi.setSystemTime(new Date(2026, 10, 30, 12, 0, 0));
+    const page = await open();
+
+    const pressed = [...page.querySelectorAll('.kb-filter-chip[aria-pressed="true"]')].map((chip) =>
+      chip.textContent.trim(),
+    );
+    expect(pressed).toEqual(['Ultimele 30 de zile']);
+    expect(api.completed).toHaveBeenCalledWith(
+      expect.objectContaining({ from: '2026-11-01', to: '2026-11-30' }),
+    );
+    expect(url()).toBe('/reports');
   });
 
   it('takes the filters from the address: from, to, project, user and granularity', async () => {

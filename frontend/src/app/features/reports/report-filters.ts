@@ -113,9 +113,12 @@ export function presetRange(preset: ReportPreset, today: Date): { from: string; 
   }
 }
 
-/** The preset an interval is today, or null for one of the person's own. */
+/**
+ * The preset an interval is today, or null for one of the person's own. On the 30th of a 30-day month
+ * "Luna asta" and the last 30 days are the same interval: the default one, the last 30 days, wins.
+ */
 export function presetOf(filters: ReportFilters, today: Date): ReportPreset | null {
-  const presets: ReportPreset[] = ['week', 'month', 'last30'];
+  const presets: ReportPreset[] = ['last30', 'week', 'month'];
   return (
     presets.find((preset) => {
       const range = presetRange(preset, today);

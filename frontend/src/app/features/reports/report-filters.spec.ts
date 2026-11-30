@@ -113,6 +113,17 @@ describe('report filters', () => {
     expect(presetOf({ ...base, from: '2026-10-01', to: '2026-10-31' }, TODAY)).toBeNull();
   });
 
+  it('takes the last 30 days for the default when they are the whole month', () => {
+    const lastOfNovember = new Date(2026, 10, 30, 12, 0, 0);
+    const opened = filtersFromQuery(convertToParamMap({}), lastOfNovember, null).filters;
+
+    expect(presetRange('month', lastOfNovember)).toEqual(presetRange('last30', lastOfNovember));
+    expect(presetOf(opened, lastOfNovember)).toBe('last30');
+    expect(filtersToQuery(opened, lastOfNovember, false)).toEqual(
+      expect.objectContaining({ from: null, to: null }),
+    );
+  });
+
   it('writes the address without the defaults', () => {
     const base = { project: null, user: null, granularity: 'week' as const };
 
