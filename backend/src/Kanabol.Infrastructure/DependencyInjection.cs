@@ -4,6 +4,7 @@ using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Settings;
 using Kanabol.Infrastructure.Alerts;
 using Kanabol.Infrastructure.Authentication;
+using Kanabol.Infrastructure.Chat;
 using Kanabol.Infrastructure.Configuration;
 using Kanabol.Infrastructure.Embeddings;
 using Kanabol.Infrastructure.Persistence;
@@ -75,6 +76,14 @@ public static class DependencyInjection
                     provider.GetRequiredService<IOptions<EmbeddingsOptions>>(),
                     provider.GetRequiredService<IOptions<AzureEmbeddingsOptions>>())
                 : new TurnedOffEmbeddingModel());
+
+        // The same for the chat model: the Claude API only when the chat is on (SPEC section 20.6).
+        services.AddSingleton<IChatModel>(provider =>
+            provider.GetRequiredService<IOptions<ChatOptions>>().Value.Enabled
+                ? new AnthropicChatModel(
+                    provider.GetRequiredService<IOptions<ChatOptions>>(),
+                    provider.GetRequiredService<IOptions<AnthropicChatOptions>>())
+                : new TurnedOffChatModel());
         services.AddScoped<AuditingInterceptor>();
         services.AddScoped<DomainEventsInterceptor>();
 

@@ -183,6 +183,19 @@ task_6() {
   check "the Azure model's tests pass on a fake answer: what it sends, order, tokens, failures without a key, 8191 tokens" \
     tests_pass Kanabol.Application.Tests 'FullyQualifiedName~AzureEmbeddingModelTests' 16
   check "the probe on the real Azure is skipped without KANABOL_AZURE_PROBE=1" azure_probe_is_skipped
+  check "the Claude API model's tests pass on fake answers: what it sends, the reply sent back as it came, tokens, failures without the key" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~AnthropicChatModelTests' 19
+  check "the probe on the real chat model is skipped without KANABOL_CLAUDE_PROBE=1" claude_probe_is_skipped
+}
+
+# The same for the chat model (docs/SPEC.md §20.6).
+claude_probe_is_skipped() {
+  KANABOL_CLAUDE_PROBE= dotnet test backend/tests/Kanabol.Api.Tests/Kanabol.Api.Tests.csproj --nologo \
+    --filter 'FullyQualifiedName~AnthropicChatModelProbe' >"$scratch/claude-probe.log" 2>&1 || {
+    tail -n 15 "$scratch/claude-probe.log"
+    return 1
+  }
+  grep -qE 'Skipped: +1,' "$scratch/claude-probe.log" && grep -qE 'Passed: +0,' "$scratch/claude-probe.log"
 }
 
 # CI has no keys: the probe has to stay out unless someone runs it by hand (docs/SPEC.md §19.3).

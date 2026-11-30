@@ -278,6 +278,8 @@ No endpoint yet: the settings (`Chat:*`, off by default) and the model behind an
 
 - `IChatModel` in `Application/Abstractions` takes the instructions, the messages so far and the tools, and gives a `ChatReply`: a text or the tool calls, how it ended (`ChatEnd`), the model that answered and the tokens read and written. It keeps nothing between calls, and it runs no tool: the application does.
 - A reply that asked for tools goes back unchanged, as `ChatMessage.FromModel`, followed by one `ChatMessage.ToolResults` with a result for every call. `ProviderContent` is the provider's own form of the reply, read by nothing else and never logged.
+- `AnthropicChatModel` in Infrastructure calls the Claude API through the official SDK, only when `Chat:Enabled` is true; off, `TurnedOffChatModel` refuses every call. One call takes at most `Chat:Timeout` and is tried once more on a failure that may pass. Any failure is a `ChatFailedException` with the status, never the conversation or the key. The SDK sends the key as `Authorization: Bearer`.
+- The call to the real model is `AnthropicChatModelProbe`, by hand, about two cents: from `backend/`, `KANABOL_CLAUDE_PROBE=1 dotnet test tests/Kanabol.Api.Tests --filter AnthropicChatModelProbe --logger "console;verbosity=detailed"`. Without the variable it is skipped, as in CI.
 - Tests use `FakeChatModel` (`tests/Shared/Fakes`): replies lined up with `AskFor`, `Answer`, `CutShort` and `Refuse`, each request kept in `Calls`, `Fail` and `Recover`. It refuses what the provider refuses, so a loop that breaks the rules of tool use fails in a test.
 
 ## General settings
