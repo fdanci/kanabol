@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fills a running Kanabol with the tasks for trying the search by meaning (docs/SPEC.md section 19.6), through
 # its API. It runs scripts/demo-data.sh first, whose colleagues the tasks go to, then adds the projects of five
-# teams of one company and its old site, archived, with the 262 tasks of scripts/search-data.txt: in Romanian,
+# teams of one company and its old site, archived, with the 263 tasks of scripts/search-data.txt: in Romanian,
 # written as people write them, some with a title only, some without diacritics, 8 of them archived. For a
 # machine of one's own or a trial server, not one with the team's real work: the projects' keys are FAC, MAG,
 # RU, INF, SUP and SITE.

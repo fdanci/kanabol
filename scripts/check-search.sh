@@ -22,7 +22,7 @@
 #      when the stand-in fails, 503 Search.ModelFailed and no row; the API's log holds no text and no key.
 #      Docker, PostgreSQL, Node.
 #   3  scripts/search-data.sh on the real API in Production: tracked as executable, read by dash, its usage
-#      without passwords; then demo-data.sh and the 262 tasks of scripts/search-data.txt, each project with
+#      without passwords; then demo-data.sh and the 263 tasks of scripts/search-data.txt, each project with
 #      as many as the file, every title, description, priority and assignee as the file has them, the
 #      archived tasks and the archived project; run again it makes nothing; a task and the project restored
 #      since are archived again, and nothing else is made; a project of its keys under another name stops
@@ -717,7 +717,7 @@ each_project_has_the_files_tasks() {
   is "$(file_tasks | cut -d- -f1 | sort | uniq -c | awk '{ print $2 "|" $1 }')" \
     "$(in_db "SELECT p.key, count(*) FROM task_items t JOIN projects p ON p.id = t.project_id
       WHERE p.key IN ($in_file_keys) GROUP BY p.key ORDER BY p.key")" || return 1
-  is 262 "$(file_tasks | wc -l | tr -d ' ')"
+  is 263 "$(file_tasks | wc -l | tr -d ' ')"
 }
 
 tasks_are_the_files() {
@@ -814,7 +814,7 @@ task_3() {
   check "dash reads it" dash -n scripts/search-data.sh
   check "without its passwords it gives its usage, asking nothing" search_data_needs_its_passwords
   check "on the real API in Production, it makes the data after demo-data.sh's" first_run_makes_the_data
-  check "each project has as many tasks as the file, 262 in all" each_project_has_the_files_tasks
+  check "each project has as many tasks as the file, 263 in all" each_project_has_the_files_tasks
   check "every title, description and priority is the file's" tasks_are_the_files
   check "every task has the file's assignees" assignees_are_the_files
   check "the file's archived tasks are archived, and SITE" archived_ones_are_the_files

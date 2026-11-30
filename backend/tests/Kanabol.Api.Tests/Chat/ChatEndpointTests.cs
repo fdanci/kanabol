@@ -1,0 +1,175 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Kanabol.Api.Tests.Projects;
+using Kanabol.Api.Tests.Support;
+using Kanabol.Application.Abstractions.Messaging;
+using Kanabol.Application.Features.Chat.Tools;
+using Kanabol.Application.Features.Search.Commands.EmbedTasks;
+using Kanabol.Domain.Authorization;
+using Kanabol.Tests.Shared.Fakes;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Kanabol.Api.Tests.Chat;
+
+/// <summary>
+/// SPEC section 20: POST /api/chat/answers, for chat.use, answers one question with the text, how it ended, the
+/// sources, the searches and the tokens. 409 Chat.TurnedOff with the chat off, 503 Chat.ModelFailed when the model
+/// doesn't answer, 400 without a question, and no text of the question or of the answer in the logs. Against the
+/// second API, which has the chat on with the tests' fake models.
+/// </summary>
+public sealed class ChatEndpointTests(ApiFixture api) : ProjectApiTest(api)
+{
+    private const string Answers = "/api/chat/answers";
+    private const string Question = "Avem vreun task despre raportul lunar?";
+    private const string Query = "raport lunar";
+
+    private HttpClient _chatting = null!;
+
+    private FakeChatModel Model => Api.ChatModel;
+
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Api.EmbeddingModel = new FakeEmbeddingModel().Give(Query, 1f, 0f);
+        Api.ChatModel = new FakeChatModel();
+        _chatting = Api.Searching.CreateClient();
+    }
+
+    public override async Task DisposeAsync()
+    {
+        _chatting.Dispose();
+        await base.DisposeAsync();
+    }
+
+    private static async Task<HttpResponseMessage> Post(HttpClient client, string token, object body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Answers) { Content = JsonContent.Create(body) };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await client.SendAsync(request);
+    }
+
+    /// <summary>One task made through the API, then its vector, as the worker would make it.</summary>
+    private async Task<string> ATask()
+    {
+        var (owner, token) = await SignedIn(Permissions.TasksCreate);
+        var project = await CreateProject(builder => builder.WithKey("CHT").WithName("Chat").OwnedBy(owner));
+        Api.EmbeddingModel.Give("Raport lunar pentru client", 1f, 0f);
+        var created = await Send(HttpMethod.Post, $"{Projects}/{project.Id}/tasks", token, new { title = "Raport lunar pentru client", priority = "Medium" });
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        await using var scope = Api.Searching.Services.CreateAsyncScope();
+        var embedded = await scope.ServiceProvider.GetRequiredService<ICommandHandler<EmbedTasksCommand, EmbeddedTasks>>()
+            .Handle(new EmbedTasksCommand(64), CancellationToken.None);
+        embedded.IsSuccess.Should().BeTrue();
+        return $"{project.Key}-1";
+    }
+
+    [Fact]
+    public async Task Ask_WithChatUse_AnswersTheText_TheSources_TheSearches_AndTheTokens()
+    {
+        var key = await ATask();
+        var token = await TokenWith(Permissions.ChatUse);
+        Model.AskFor((SearchTasksTool.Name, $$"""{"query":"{{Query}}"}""")).Answer($"Da, {key}.");
+
+        var response = await Post(_chatting, token, new { question = Question });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await JsonFrom(response);
+        var answer = json.RootElement;
+        answer.GetProperty("text").GetString().Should().Be($"Da, {key}.");
+        answer.GetProperty("outcome").GetString().Should().Be("Answered");
+        var source = answer.GetProperty("sources").EnumerateArray().Should().ContainSingle().Subject;
+        source.GetProperty("key").GetString().Should().Be(key);
+        source.GetProperty("title").GetString().Should().Be("Raport lunar pentru client");
+        source.GetProperty("projectName").GetString().Should().Be("Chat");
+        var search = answer.GetProperty("searches").EnumerateArray().Should().ContainSingle().Subject;
+        search.GetProperty("query").GetString().Should().Be(Query);
+        search.GetProperty("date").GetString().Should().Be("Created");
+        search.GetProperty("includeArchived").GetBoolean().Should().BeFalse();
+        search.GetProperty("found").GetInt32().Should().Be(1);
+        var tokens = answer.GetProperty("tokens");
+        tokens.GetProperty("search").GetInt32().Should().Be(FakeEmbeddingModel.TokensOf(Query));
+        tokens.GetProperty("input").GetInt32().Should().BePositive();
+        tokens.GetProperty("output").GetInt32().Should().BePositive();
+    }
+
+    [Fact]
+    public async Task Ask_WithoutChatUse_Returns403_AndAsksNoModel()
+    {
+        var token = await TokenWith([.. Permissions.All.Where(permission => permission != Permissions.ChatUse)]);
+
+        var response = await Post(_chatting, token, new { question = Question });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await CodeFrom(response)).Should().Be("Auth.PermissionRequired");
+        Model.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Ask_WithoutAToken_Returns401()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Answers) { Content = JsonContent.Create(new { question = Question }) };
+
+        var response = await _chatting.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Ask_OnTheApiWithTheChatOff_Returns409ChatTurnedOff()
+    {
+        var token = await TokenWith(Permissions.ChatUse);
+
+        var response = await Post(Client, token, new { question = Question });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await CodeFrom(response)).Should().Be("Chat.TurnedOff");
+    }
+
+    [Fact]
+    public async Task Ask_WhenTheModelDoesntAnswer_Returns503ChatModelFailed()
+    {
+        var token = await TokenWith(Permissions.ChatUse);
+        Model.Fail();
+
+        var response = await Post(_chatting, token, new { question = Question });
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        (await CodeFrom(response)).Should().Be("Chat.ModelFailed");
+    }
+
+    [Fact]
+    public async Task Ask_WithoutAQuestion_Returns400OnQuestion_AndAsksNoModel()
+    {
+        var token = await TokenWith(Permissions.ChatUse);
+
+        var response = await Post(_chatting, token, new { includeArchived = true });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var json = await JsonFrom(response);
+        json.RootElement.GetProperty("errors").TryGetProperty("question", out _).Should().BeTrue();
+        Model.Calls.Should().BeEmpty();
+    }
+
+    // SPEC section 20.7: the logs hold numbers, never the question, the search's text or the answer.
+    [Fact]
+    public async Task Ask_KeepsTheQuestionAndTheAnswerOutOfTheApisLogs()
+    {
+        var key = await ATask();
+        var token = await TokenWith(Permissions.ChatUse);
+        const string Written = "Răspunsul scris de model";
+        Model.AskFor((SearchTasksTool.Name, $$"""{"query":"{{Query}}"}""")).Answer($"{Written}: {key}.");
+
+        (await Post(_chatting, token, new { question = Question })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var logs = Api.Searching.Logs.Events;
+        logs.Should().Contain(entry => entry.RenderMessage(null).StartsWith("The chat ended as Answered after 1 tool rounds and 1 searches", StringComparison.Ordinal));
+        foreach (var text in new[] { Question, Query, Written })
+        {
+            logs.Should().NotContain(entry =>
+                entry.RenderMessage(null).Contains(text, StringComparison.OrdinalIgnoreCase)
+                || entry.Properties.Values.Any(value => value.ToString().Contains(text, StringComparison.OrdinalIgnoreCase)));
+        }
+    }
+}

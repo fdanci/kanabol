@@ -1,5 +1,6 @@
 using Kanabol.Application.Abstractions;
 using Kanabol.Domain.Authorization;
+using Kanabol.Domain.Chat;
 using Kanabol.Domain.Common;
 using Kanabol.Domain.Notifications;
 using Kanabol.Domain.Projects;
@@ -44,6 +45,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<TaskEmbedding> TaskEmbeddings => Set<TaskEmbedding>();
 
     public DbSet<EmbeddingCall> EmbeddingCalls => Set<EmbeddingCall>();
+
+    public DbSet<ChatCall> ChatCalls => Set<ChatCall>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

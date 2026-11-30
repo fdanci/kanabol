@@ -340,6 +340,7 @@ Project ──< TaskItem ──< Comment
 - `WorkSchedule` (grupul 22): programul de lucru, un singur rând în `work_schedules`: `WorkDays` (zilele ISO, `work_days` ca text, „1,2,3,4,5”), `StartTime` și `EndTime` (`start_time`, `end_time`, de tip `time`), `UpdatedAt`, `UpdatedById?`; migrarea îl pune cu luni–vineri, 08:30–16:30 (§4.4 „Setările generale”).
 - `TaskEmbedding` (grupul 25, `Domain/Search`): vectorul unui text din task, în `task_embeddings`: `TaskId` (cascadă: rândul pleacă odată cu task-ul), `Source` (enum `Task`, ca text; comentariile din pasul 6), `Content` (textul trimis la model), `Embedding` (în Domain o listă de `float`, în bază `vector` fără lungime fixă, prin conversia din configurația EF), `Model` (numele modelului, nu al deployment-ului), `EmbeddedAt`. Un rând pe task și sursă (`ux_task_embeddings_task_id_source`). `Replace` îl reface pentru alt text sau alt model. Distanța în LINQ: `EF.Property<Vector>(row, "Embedding").CosineDistance(intrebare)`, cu întrebarea ca `Vector` într-o variabilă locală (ca `float[]` ar pleca drept `real[]`, pe care `<=>` nu-l primește); §19.2.
 - `EmbeddingCall` (grupul 25, `Domain/Search`): un apel la modelul de vectorizare, în `embedding_calls`, fără legătură cu alte tabele: `Purpose` (enum `Vectorization|Search`, ca text: vectorizarea task-urilor sau întrebarea unei căutări, §19.6), `Model` (numele modelului, ca lângă vectori), `TextCount` (cel puțin 1), `Tokens` (cât a numărat modelul pe tot apelul, cel puțin 0), `CalledAt`. Niciun text. Pentru calculatorul de costuri din pasul 4; §19.5.
+- `ChatCall` (grupul 26, `Domain/Chat`): un apel la care modelul de chat a răspuns, în `chat_calls`, fără legătură cu alte tabele: `Model` (modelul care a răspuns, pentru că el dă prețul), `InputTokens` și `OutputTokens` (cel puțin 0, ținuți separat, pentru că au prețuri diferite), `CalledAt`. Niciun text. Pentru calculatorul de costuri din pasul 4; §20.7.
 
 **Arhivare, nu ștergere.** `DELETE /api/tasks/{id}` arhivează (`ArchivedAt = now`), nu șterge rânduri. Global query filter `HasQueryFilter(t => t.ArchivedAt == null)` pe `TaskItem`; comentariile, atașamentele și istoricul rămân intacte și intră în rapoarte. Admin (permisiunea `tasks.archive`) vede task-urile arhivate cu `?includeArchived=true` (handler cu `IgnoreQueryFilters()`) și le poate restaura (`POST /api/tasks/{id}/restore`). Nu există hard delete în API; curățarea fizică (dacă va fi vreodată nevoie) e o operațiune de DBA, nu o funcție de produs. Proiectele urmează aceeași regulă (`archived_at` pe `projects`).
 
@@ -1056,7 +1057,7 @@ Regulile de aici sunt noi. Secțiunile existente pe care le ating (§2 pachetele
 - **Apelul întrebării** se scrie în `embedding_calls`, cu scopul `Search`, înainte de căutare, ca să fie numărat orice ar urma.
 - **Erorile:** cu vectorizarea oprită, 409 `Search.TurnedOff`. Dacă modelul nu răspunde, 503 `Search.ModelFailed`; atunci nu se caută nimic și nu se scrie niciun apel.
 - **Permisiunea `chat.use`** cere căutarea și, din pasul 2, chat-ul. Dă singură citire peste toate proiectele, fără `projects.view_all`, deci se dă doar cui are voie să vadă tot. Regula „nimeni nu dă mai mult decât are” (§4.4) se aplică și ei. Se citește din token, ca `reports.view`.
-- **Datele de probă:** `scripts/search-data.sh` rulează întâi `scripts/demo-data.sh`, apoi adaugă prin API proiectele a cinci echipe ale unei firme și site-ul ei vechi, arhivat, cu cele 262 de task-uri din `scripts/search-data.txt`. Sunt scrise cum scriu oamenii: unele doar cu titlu, unele fără diacritice, iar aceleași idei revin în alte proiecte, cu alte cuvinte. Scriptul nu cheamă modelul, vectorii îi face worker-ul. Toate task-urile primesc data creării de la rulare, deci filtrul pe perioadă nu se poate judeca pe ele.
+- **Datele de probă:** `scripts/search-data.sh` rulează întâi `scripts/demo-data.sh`, apoi adaugă prin API proiectele a cinci echipe ale unei firme și site-ul ei vechi, arhivat, cu cele 263 de task-uri din `scripts/search-data.txt`. Sunt scrise cum scriu oamenii: unele doar cu titlu, unele fără diacritice, iar aceleași idei revin în alte proiecte, cu alte cuvinte. Scriptul nu cheamă modelul, vectorii îi face worker-ul. Toate task-urile primesc data creării de la rulare, deci filtrul pe perioadă nu se poate judeca pe ele.
 - **Verificările pasului:** `scripts/check-search.sh` (§14.7). Pe API-ul real, clientul Azure vorbește prin HTTP cu un înlocuitor al lui Azure, în Node, deci nicio verificare și nicio rulare din CI nu cheamă Azure. Proba pe Azure-ul real rămâne de mână, cu `KANABOL_AZURE_PROBE=1`.
 
 ### 19.7 Pentru pașii următori
@@ -1077,13 +1078,13 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 - Fiecare întrebare e de sine stătătoare. Cererea nu primește nimic din întrebările dinainte, și nicio conversație nu se salvează până în pasul 4.
 - Răspunsul e scris doar din ce întorc uneltele. În pasul 2 e o singură unealtă, căutarea task-urilor după înțeles.
 - Cere `chat.use`, din token, ca și căutarea (§19.6).
-- Întrebarea vine în body-ul unui `POST`, din același motiv ca la căutare: adresa ajunge în access log, iar textele trimise la un model nu ajung în niciun log. Numele rutei se alege la implementare.
+- Întrebarea vine în body-ul unui `POST`, din același motiv ca la căutare: adresa ajunge în access log, iar textele trimise la un model nu ajung în niciun log. Ruta e `POST /api/chat/answers`, cu `question` (1–1000 de caractere, fără caractere ascunse) și `includeArchived`.
 
 ### 20.2 Bucla de unelte
 
 - Aplicația trimite modelului instrucțiunile ei, întrebarea omului și descrierea uneltelor. Modelul întoarce textul final sau o cerere de unealtă, cu parametrii completați de el. Aplicația execută unealta, îi trimite rezultatul și cheamă modelul din nou, până la un răspuns sau până la limita de runde.
 - **Modelul nu atinge baza.** El cere, iar aplicația execută, în codul ei. Nu primește SQL, nu primește o conexiune și nu hotărăște ce are voie să vadă. Permisiunile, filtrele și limitele rămân ale aplicației.
-- **Limite pe fiecare cerere:** câte runde de unelte, câți tokeni are răspunsul și cât e așteptat modelul. Sunt setări (§20.6): `Chat:MaxToolRounds` (1–20, 5 implicit), `Chat:MaxAnswerTokens` (256–16000, 4096 implicit, cu tot cu gândirea modelului) și `Chat:Timeout` (între 5 secunde și 5 minute, un minut implicit, pentru un apel la model). Ce primește omul când se atinge limita de runde se alege la implementarea buclei.
+- **Limite pe fiecare cerere:** câte runde de unelte, câți tokeni are răspunsul și cât e așteptat modelul. Sunt setări (§20.6): `Chat:MaxToolRounds` (1–20, 5 implicit), `Chat:MaxAnswerTokens` (256–16000, 4096 implicit, cu tot cu gândirea modelului) și `Chat:Timeout` (între 5 secunde și 5 minute, un minut implicit, pentru un apel la model). Când modelul cere unelte și după ultima rundă permisă, cererea aceea nu se mai execută, iar omul primește un răspuns fără text, încheiat ca `RoundLimit`, cu căutările făcute până atunci.
 - Bucla stă în Application, într-un command, și nu știe ce furnizor e în spatele interfeței.
 
 ### 20.3 Unealta de căutare
@@ -1105,6 +1106,8 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 - **Sursele:** doar task-urile pe care răspunsul le numește și pe care o căutare a cererii chiar le-a întors (decis 2026-11-26). Le stabilește aplicația, din rezultatele uneltelor, nu modelul: o cheie pe care modelul o scrie fără s-o fi primit nu ajunge sursă.
 - **Filtrele folosite:** proiectul, omul, perioada cu felul datei, arhivatele.
 - **Tokenii:** ai căutărilor și ai modelului de chat, la intrare și la ieșire.
+- **Cum s-a încheiat** (`outcome`): `Answered`, cu răspunsul întreg; `CutShort`, cu începutul lui, tăiat la limita de tokeni; `RoundLimit` și `Refused`, fără text. Sursele se caută doar într-un text scris de model.
+- **O cheie e numită** când apare întreagă în text: `SUP-1` nu e numit de `SUP-12`.
 
 ### 20.5 Ce nu face
 
@@ -1125,7 +1128,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 
 ### 20.7 Tokenii și logurile
 
-- Fiecare apel la care modelul de chat a răspuns își scrie tokenii, cei de intrare separat de cei de ieșire, pentru că au prețuri diferite. Rândul se scrie imediat după răspuns, ca la vectorizare (§19.5), și nu ține niciun text. Căutările cererii își scriu apelurile ca până acum, cu scopul `Search`. Unde se scriu apelurile de chat, într-o tabelă nouă sau în `embedding_calls` lărgită, se alege la implementare.
+- Fiecare apel la care modelul de chat a răspuns își scrie tokenii, cei de intrare separat de cei de ieșire, pentru că au prețuri diferite. Rândul se scrie imediat după răspuns, ca la vectorizare (§19.5), și nu ține niciun text. Căutările cererii își scriu apelurile ca până acum, cu scopul `Search`. Apelurile de chat se scriu într-o tabelă a lor, `chat_calls` (§5.1), pentru că au două numere de tokeni și niciun scop. Se scrie și apelul care a atins limita de runde: modelul a răspuns, deci e plătit.
 - La fiecare rundă modelul primește din nou tot ce s-a spus până atunci: instrucțiunile, întrebarea, cererile lui și rezultatele. Tokenii de intrare cresc deci cu fiecare rundă, iar limita de runde e și o limită de cost.
 - **Logurile nu țin** întrebarea, răspunsul, cererile de unealtă sau rezultatele lor (§19.5). Țin cifre: câte runde, câte căutări, câți tokeni, cât a durat.
 

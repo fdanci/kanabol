@@ -14,7 +14,7 @@ public sealed class ApiFixture : IAsyncLifetime
     {
         _searching = new(() =>
         {
-            var searching = new ApiFactory(Postgres.ConnectionString, () => EmbeddingModel);
+            var searching = new ApiFactory(Postgres.ConnectionString, () => EmbeddingModel, () => ChatModel);
             _ = searching.Services;
             return searching;
         });
@@ -27,9 +27,12 @@ public sealed class ApiFixture : IAsyncLifetime
     /// <summary>The model the search's API answers with: each of the search's tests gives it a new one.</summary>
     public FakeEmbeddingModel EmbeddingModel { get; set; } = new();
 
+    /// <summary>The chat model that API answers with: each of the chat's tests lines up its replies in a new one.</summary>
+    public FakeChatModel ChatModel { get; set; } = new();
+
     /// <summary>
-    /// A second API on the same database, for the search (SPEC section 19.6): the vectorization on, with
-    /// EmbeddingModel, and no worker. Started on first use, since only the search's tests need it; the tests of
+    /// A second API on the same database, for the search and the chat (SPEC sections 19.6 and 20): the vectorization
+    /// on, with EmbeddingModel, no worker, and the chat on, with ChatModel. Started on first use, since only the search's tests need it; the tests of
     /// one collection run one after another, so the two APIs never serve a test at the same time.
     /// </summary>
     public ApiFactory Searching => _searching.Value;

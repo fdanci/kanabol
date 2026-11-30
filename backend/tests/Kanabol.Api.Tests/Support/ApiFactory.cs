@@ -22,7 +22,8 @@ namespace Kanabol.Api.Tests.Support;
 /// vectorization is on, with that model and without the worker (SPEC section 19.6), for the search's tests;
 /// otherwise it's off, as by default.
 /// </summary>
-public sealed class ApiFactory(string connectionString, Func<IEmbeddingModel>? embeddingModel = null) : WebApplicationFactory<Program>
+public sealed class ApiFactory(string connectionString, Func<IEmbeddingModel>? embeddingModel = null, Func<IChatModel>? chatModel = null)
+    : WebApplicationFactory<Program>
 {
     /// <summary>What the API has logged, across every test that shares this factory.</summary>
     public RecordingLogSink Logs { get; } = new();
@@ -91,6 +92,15 @@ public sealed class ApiFactory(string connectionString, Func<IEmbeddingModel>? e
                 services.Remove(services.Single(service =>
                     service.ServiceType == typeof(IHostedService) && service.ImplementationType == typeof(EmbeddingsWorker)));
             });
+        }
+
+        if (chatModel is not null)
+        {
+            // The same for the chat, which needs the vectorization on: the test's model replaces the Claude API.
+            builder.UseSetting("Chat:Enabled", "true");
+            builder.UseSetting("Chat:Model", FakeChatModel.DefaultName);
+            builder.UseSetting("Chat:Anthropic:ApiKey", "unused-in-tests");
+            builder.ConfigureTestServices(services => services.AddScoped(_ => chatModel()));
         }
     }
 }

@@ -274,7 +274,18 @@ In Docker and production, settings come from environment variables:
 
 ## Chat
 
-No endpoint yet: the settings (`Chat:*`, off by default) and the model behind an interface (`docs/SPEC.md` §20).
+One question, one answer, with no history (`docs/SPEC.md` §20), off unless `Chat:Enabled` is true.
+
+| Endpoint                 | Does                                                                                                                                                                                                                 | Needs      |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `POST /api/chat/answers` | The answer to `question`, written by the chat model only from what its searches find: `text`, `outcome`, `sources`, `searches` and `tokens`. `includeArchived` lets every search of the question read archived tasks | `chat.use` |
+
+- `AskChatCommandHandler` is the tool loop: it asks the model, runs every tool the reply asked for, sends all the results back in one message, and stops at an answer or after `Chat:MaxToolRounds` rounds of tools (`outcome` `RoundLimit`, with no text). `outcome` is also `CutShort` at `Chat:MaxAnswerTokens` and `Refused` when the provider declines.
+- `sources` are set by the application: the tasks the text names by their whole key, among those a search of this question gave back. A key the model only wrote is never one.
+- `ChatInstructions` is the system prompt, the application's alone, with today's date in the schedule's time zone. The question is a message of its own and the tasks' texts reach the model only as tool results, never inside the instructions.
+- Each call the model answered is a row in `chat_calls` (model, tokens read, tokens written), saved at once; each search still records its call in `embedding_calls`. The logs hold numbers: rounds, searches, tokens, milliseconds.
+- With the chat off it answers 409 `Chat.TurnedOff`. When the chat model fails, 503 `Chat.ModelFailed`; when the embedding model fails during a search, 503 `Search.ModelFailed`.
+- API tests ask through `ApiFixture.Searching`, which also has the chat on, with `ApiFixture.ChatModel` as its model.
 
 - `IChatModel` in `Application/Abstractions` takes the instructions, the messages so far and the tools, and gives a `ChatReply`: a text or the tool calls, how it ended (`ChatEnd`), the model that answered and the tokens read and written. It keeps nothing between calls, and it runs no tool: the application does.
 - A reply that asked for tools goes back unchanged, as `ChatMessage.FromModel`, followed by one `ChatMessage.ToolResults` with a result for every call. `ProviderContent` is the provider's own form of the reply, read by nothing else and never logged.
