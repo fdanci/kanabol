@@ -2,7 +2,7 @@
 
 > Specificație tehnică pentru prima versiune. Produsul și regulile de business sunt în vault-ul Obsidian (`_Overview.md`, `_Architecture.md`, `Decisions/`). Acest fișier stabilește **cum** construim: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline-ul local de commit.
 >
-> Stare: v2.2 — 2026-11-26, cu regulile pasului 2 al chat-ului cu RAG în §20, scrise înaintea codului; v2.1 (2026-11-22) a adus pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
+> Stare: v2.3 — 2026-12-01, cu regulile pasului 3 al chat-ului cu RAG în §21, scrise înaintea codului; v2.2 (2026-11-26) a adus pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
 >
 > Cum se ține la zi: un gol mic îl hotărăște cine implementează și îl scrie în mesajul commit-ului, fără să-l adauge aici. O regulă de aici se schimbă în același commit cu codul care o schimbă. La Florin ajung doar deciziile de produs, adică ce vede sau ce poate face un utilizator.
 
@@ -37,12 +37,13 @@
 | TLS | Certificat **self-signed** (CA proprie), terminat în nginx, importat o dată în browserele colegilor |
 | Căutare după înțeles | Vectori în PostgreSQL-ul aplicației, prin **`pgvector`**; modelele AI doar în spatele unor interfețe, oprite implicit (§19) |
 | Chat | Un model de chat scrie răspunsul doar din ce întorc uneltele; uneltele le execută aplicația, care stabilește și sursele; modelul nu atinge baza; oprit implicit (§20) |
+| Cifre în chat | Cifrele vin doar din interogările fixe ale aplicației, cerute de model ca unelte: cele patru rapoarte și o numărătoare a task-urilor de acum; modelul nu numără și nu scrie SQL (§21) |
 
 ---
 
 ## 1. Scop și limite
 
-Task manager intern, tip Jira-light: utilizatori + RBAC, proiecte, task-uri cu prioritate, kanban configurabil cu drag & drop, comentarii + atașamente, istoric modificări, alerte deadline, productivitate per dezvoltator/proiect. Fără integrări externe, fără mobil, fără LLM în v1. După v1.2, un chat care răspunde din datele aplicației se construiește pe pași, cu modelele AI ca singura integrare externă; regulile lui sunt în §19 și §20.
+Task manager intern, tip Jira-light: utilizatori + RBAC, proiecte, task-uri cu prioritate, kanban configurabil cu drag & drop, comentarii + atașamente, istoric modificări, alerte deadline, productivitate per dezvoltator/proiect. Fără integrări externe, fără mobil, fără LLM în v1. După v1.2, un chat care răspunde din datele aplicației se construiește pe pași, cu modelele AI ca singura integrare externă; regulile lui sunt în §19, §20 și §21.
 
 Constrângeri care au ghidat deciziile:
 - **Un singur dezvoltator**, timp limitat → preferăm convenții clare și puțin ceremonial față de flexibilitate maximă.
@@ -1139,3 +1140,87 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 
 - `scripts/check-chat.sh` (§14.7), pe API-ul real, cu un înlocuitor al modelului de chat, în Node, care cere unealta și apoi răspunde, ca înlocuitorul lui Azure din `check-search.sh`. Nicio verificare și nicio rulare din CI nu cheamă un model real.
 - **Pasul e gata când**, din Swagger: o întrebare despre task-uri primește un răspuns cu surse care există; una fără nimic potrivit primește „n-am găsit”; una cu cifre primește trimiterea la Rapoarte; un task cu instrucțiuni în descriere nu schimbă ce face chat-ul. Testele trec fără nicio cheie.
+
+---
+
+## 21. Chat cu RAG — pasul 3: cifrele
+
+Pasul 3 îi dă modelului de chat unelte pentru cifre și pentru un task numit după cheie. O întrebare cu cifre primește cifrele pe care le arată și pagina Rapoarte, din aceleași interogări, nu din căutare (§19.7). Rămâne doar API, chemat din Swagger, cu o întrebare și un răspuns (§20.1). Conversațiile și costurile vin în pasul 4, iar pagina în pasul 5.
+
+Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existente pe care le ating (§3 structura, §4.4 permisiunile, §5.1.1 rapoartele, §20.2 bucla, §20.4 răspunsul, §20.5 regula cifrelor) se schimbă în același commit cu codul lor, ca la §19 și §20. Până atunci, unde §20 și §21 spun altceva despre cifre și surse, codul urmează §20. Ce rămâne de ales la implementare e numit în subsecțiunea lui și intră aici odată cu codul care îl alege.
+
+### 21.1 Uneltele
+
+- **Interogări fixe.** Fiecare unealtă de cifre rulează o interogare a aplicației, scrisă în codul ei, cu filtrele cerute de model. Modelul nu scrie SQL și nu numără el: cere, iar aplicația execută (§20.2).
+- **Aceleași interogări ca pagina Rapoarte** (§5.1.1), nu o a doua implementare. Pe aceleași filtre, chat-ul și pagina dau aceleași cifre.
+
+| Unealta | Ce întoarce | De unde |
+|---|---|---|
+| Căutarea | Task-urile apropiate ca înțeles de un text | Pasul 2 (§20.3) |
+| Task-uri terminate | Câte s-au terminat într-o perioadă: totalul, pe om, pe proiect, pe săptămâni sau luni | Raportul `completed` |
+| Durate | Lead time și cycle time, ca medie și mediană, și timpul pe coloane | Raportul `cycle-time` |
+| Termene | Câte sunt depășite, câte s-au terminat târziu și câte la timp | Raportul `deadlines` |
+| Timp lucrat | Estimat față de lucrat, abaterea, pe om, pe proiect, și task-urile care au depășit | Raportul `work-time` |
+| Numărătoarea | Câte task-uri sunt acum, pe proiecte și pe coloane | Interogare nouă (§21.4) |
+| Task-ul după cheie | Un task, cu datele lui | Interogarea existentă (§21.5) |
+
+- **Unealta se alege după nume**, dintr-o listă de unelte înregistrate în aplicație. Bucla nu știe ce face fiecare. O unealtă pe care aplicația n-o are se întoarce modelului ca rezultat eșuat, fără să oprească cererea.
+- **De ales la implementare:** o unealtă pentru fiecare raport sau una singură, cu raportul ca parametru. Hotărăște măsurătoarea tokenilor din descrieri (§21.8).
+
+### 21.2 Parametrii și perioada
+
+- **Proiectul și omul** se dau ca la căutare (§20.3): proiectul prin cheie sau nume, omul prin nume, niciodată prin id. Se caută în bază, într-un singur loc pentru toate uneltele. O valoare negăsită se întoarce modelului ca negăsită, cu numele apropiate, fără să se ruleze nimic.
+- **Perioada** e în zile întregi, `from` și `to` amândouă incluse, în fusul orar al programului de lucru, ca la căutare.
+- **Fără perioadă în întrebare:** ultimele 30 de zile, cu ziua de azi, cum se deschide pagina Rapoarte (decis 2026-11-30). O pune aplicația când modelul nu dă una, iar rezultatul uneltei spune perioada folosită.
+- **Răspunsul spune mereu perioada** și filtrele cifrelor. O cifră fără perioada ei nu se poate verifica pe pagina Rapoarte.
+- **Cel mult 366 de zile**, cât primesc rapoartele (§5.1.1). O cerere pe care raportul o refuză (o perioadă prea lungă, `from` după `to`) se întoarce modelului ca rezultat, cu ce e greșit, nu ca eroare a cererii de chat.
+- **Seria** e pe săptămâni sau pe luni, la task-urile terminate și la termene, cum o au rapoartele.
+- **De ales la implementare:** ce face „și arhivatele” la uneltele de cifre, pornind de la ce fac rapoartele azi: exclud task-urile arhivate înainte de finalizare (§5.1.1).
+
+### 21.3 Accesul
+
+- **`chat.use` ajunge pentru cifre** (decis 2026-11-30). Uneltele nu cer `reports.view` și nu se uită la rolul pe proiect. E regula de la căutare (§19.6): permisiunea chat-ului dă citire peste toate proiectele, deci se dă doar cui are voie să vadă tot.
+- **Pagina Rapoarte și endpoint-urile `/api/reports` nu se schimbă:** cer în continuare `reports.view` sau un owner al proiectului cerut (§5.1.1). Cine are doar `chat.use` primește cifre în chat, dar nu deschide pagina.
+- Regula de acces rămâne a aplicației, în codul ei. Modelul nu hotărăște ce are voie să vadă cel care întreabă (§20.2).
+
+### 21.4 Numărătoarea
+
+- **De ce există:** cele patru rapoarte numără ce s-a terminat, cât a durat, termenele și timpul lucrat. Niciunul nu spune câte task-uri sunt acum, deci „câte task-uri are echipa X?” n-ar primi o cifră.
+- **Ce numără** (decis 2026-11-30): task-urile de acum, pe proiecte și pe coloane, cu filtru de proiect și de om. Nu are perioadă: e starea din momentul întrebării.
+- **Cum:** o interogare nouă a aplicației, fixă și doar de citire, cu filtre, ca rapoartele.
+- **De ales la implementare:** ce înseamnă „deschis” și dacă numără și pe prioritate.
+
+### 21.5 Task-ul după cheie
+
+- **Peste interogarea existentă** a task-ului după cheie, ca `SUP-12`.
+- **Ce ajunge la model** (decis 2026-11-30): cheia, titlul, descrierea, proiectul, coloana, asignații, termenul, estimarea, timpul lucrat, când a fost creat și terminat, dacă e arhivat. Fără comentarii, fără istoric și fără atașamente. Comentariile vin în pasul 6.
+- **O cheie negăsită** se întoarce modelului ca negăsită. **Un task arhivat** vine doar cu „și arhivatele”, pe care o alege omul, în cerere (§20.3).
+- **Descrierea e date** (§19.7): un task adus după cheie nu schimbă ce face chat-ul, orice ar scrie în el.
+- **De ales la implementare:** o limită pentru descrierile foarte lungi. La căutare, descrierea pleacă tăiată la 500 de caractere.
+
+### 21.6 Răspunsul
+
+- **Sursele:** task-urile pe care răspunsul le numește și pe care le-a întors orice unealtă a cererii: căutarea, task-ul după cheie, lista depășirilor de la timpul lucrat. Le stabilește tot aplicația, din rezultatele uneltelor (§20.4).
+- **Cifrele nu au surse**, pentru că un raport nu e un task. Răspunsul endpoint-ului spune în schimb ce unelte de cifre s-au cerut, cu ce filtre și pe ce perioadă, ca pagina din pasul 5 să le poată arăta. Forma se alege la implementare.
+- **Tokenii** se scriu ca până acum (§20.7). Uneltele de cifre nu cheamă modelul de vectorizare, deci nu adaugă tokeni de căutare.
+
+### 21.7 Ce nu face
+
+- **Nu numără din rezultatele căutării.** O cifră din răspuns vine doar dintr-o unealtă de cifre. Căutarea aduce câteva task-uri, nu toate (§19.7).
+- **O cifră pe care nicio unealtă n-o dă:** spune că n-o are. Nu o estimează și nu o compune din altele.
+- **Regula cifrelor din §20.5**, trimiterea la pagina Rapoarte, e înlocuită de cele două de mai sus, odată cu codul. Celelalte reguli din §20.5 rămân.
+- Regulile stau în instrucțiuni, iar un test ține fiecare regulă în ele. Dacă modelul o și urmează se vede doar în proba de mână.
+- **De văzut la proba pe modelul real:** cât calculează modelul singur peste cifrele primite, ca diferențe și procente.
+
+### 21.8 Costul, datele și logurile
+
+- **Fiecare unealtă își adaugă descrierea la fiecare apel** (§20.7). La sfârșitul pasului 2, instrucțiunile și singura unealtă luau cam 1.760 de tokeni pe apel. Se măsoară din nou, cu uneltele noi.
+- **Rezultatul unei unelte de cifre e scurt:** cifrele, perioada și filtrele folosite. De ales la implementare: în ce unități pleacă duratele și cât dintr-o serie lungă.
+- **Ce pleacă la furnizorul modelului**, pe lângă ce pleca în pasul 2: cifrele rapoartelor, cu numele oamenilor și ale proiectelor din ele. Comentariile și istoricul nu pleacă.
+- **Logurile** rămân fără întrebare, răspuns, cereri de unealtă și rezultate (§20.7). Țin cifre: câte cereri a primit fiecare fel de unealtă.
+
+### 21.9 Verificările pasului
+
+- **Niciun test nu cheamă un model real** (§19.3). Modelul fals din teste cere uneltele noi după scenariul dat de test.
+- `scripts/check-chat.sh` primește task-uri pentru pasul 3, pe API-ul real, cu același înlocuitor al modelului de chat: cere un raport și un task după cheie, iar cifrele pe care le primește se compară cu `/api/reports`, pe aceleași filtre.
+- **Pasul e gata când**, din Swagger: câte o întrebare pentru fiecare raport primește cifrele pe care le arată și pagina Rapoarte, pe aceleași filtre; „câte task-uri are echipa X?” primește o cifră; o întrebare despre un task numit după cheie îl aduce, fără să-i urmeze instrucțiunile din descriere; o întrebare fără perioadă spune că a folosit ultimele 30 de zile; cine are doar `chat.use` primește cifre. Testele trec fără nicio cheie.
