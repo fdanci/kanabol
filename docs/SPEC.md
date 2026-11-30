@@ -1092,11 +1092,12 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 - **Textul căutării îl scrie modelul**, din întrebarea omului, și poate căuta de mai multe ori pentru o întrebare. Proba pe modelul real a arătat că o întrebare vagă ratează task-ul, iar una care numește lucrul îl găsește.
 - **Parametrii modelului:** textul, proiectul (cheie sau nume), omul (nume), perioada și câte rezultate. Modelul nu primește și nu trimite id-uri.
 - **Proiectul și omul se caută în bază.** O valoare negăsită se întoarce modelului ca negăsită, cu numele apropiate, niciodată sărită în tăcere: o căutare fără filtrul cerut ar răspunde la altă întrebare.
-- **Perioada:** modelul alege, după întrebare, între data creării și data finalizării task-ului, iar răspunsul spune ce dată a folosit (decis 2026-11-26). Endpoint-ul de căutare primește aceeași alegere odată cu codul ei.
+- **Perioada:** modelul alege, după întrebare, între data creării și data finalizării task-ului, iar răspunsul spune ce dată a folosit (decis 2026-11-26). Modelul scrie zile întregi (`from`, `to`, amândouă incluse), în fusul orar al programului de lucru. Un task neterminat n-are dată de finalizare, deci rămâne în afara oricărei perioade de finalizare. Endpoint-ul de căutare primește aceeași alegere, în câmpul `date` (`Created` implicit, sau `Completed`).
 - **„Și arhivatele” nu e parametru al modelului.** O alege omul, în cerere, iar unealta o aplică la fiecare căutare a cererii.
 - **Ce întoarce:** datele task-ului, nu doar titlul: cheia, titlul, descrierea, proiectul, coloana, asignații, când a fost creat și terminat, dacă e arhivat.
 - **Distanța nu e prag.** Nicio căutare nu taie rezultatele după distanță: în probă, cea mai mică distanță a fost a unui rezultat greșit. Modelul primește rezultatele și judecă el.
-- De ales la implementare: cât din descriere pleacă la model, câte rezultate primește implicit și dacă primește și distanța.
+- **Cât pleacă la model:** 5 task-uri dacă nu cere altfel, cel mult 10; descrierea, tăiată la 500 de caractere; fără distanță și fără id-uri. Fiecare rezultat se plătește din nou ca intrare la fiecare rundă următoare.
+- **Argumente care nu se pot citi** (fără text de căutat, o zi scrisă altfel, o perioadă întoarsă) se întorc modelului ca greșeală a cererii, cu ce e greșit, fără să se caute nimic. Căutarea oprită sau modelul de vectorizare care nu răspunde opresc tot răspunsul.
 
 ### 20.4 Răspunsul
 

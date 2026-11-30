@@ -31,6 +31,7 @@ public sealed class SearchController : ControllerBase
                 request.From,
                 request.To,
                 request.IncludeArchived,
-                request.Limit),
+                request.Limit,
+                request.Date),
             ct)).ToActionResult();
 }

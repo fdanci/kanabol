@@ -4,8 +4,8 @@ namespace Kanabol.Application.Features.Search.Commands.SearchTasks;
 
 /// <summary>
 /// The trial search by meaning (SPEC section 19.6): the tasks nearest in meaning to Question, with their distance,
-/// among those the optional filters let through: a project, an assignee, created in [From, To), and archived ones
-/// with IncludeArchived. A command, not a query: vectorizing the question is a call to the model, which the search
+/// among those the optional filters let through: a project, an assignee, created or finished in [From, To), by
+/// Date, and archived ones with IncludeArchived. A command, not a query: vectorizing the question is a call to the model, which the search
 /// records in embedding_calls (section 19.5).
 /// </summary>
 public sealed record SearchTasksCommand(
@@ -15,7 +15,8 @@ public sealed record SearchTasksCommand(
     DateTimeOffset? From = null,
     DateTimeOffset? To = null,
     bool IncludeArchived = false,
-    int Limit = SearchTasksCommand.DefaultLimit) : ICommand<FoundTasksDto>
+    int Limit = SearchTasksCommand.DefaultLimit,
+    SearchDate Date = SearchDate.Created) : ICommand<FoundTasksDto>
 {
     public const int MaxQuestionLength = 1000;
 
