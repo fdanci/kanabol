@@ -279,6 +279,22 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
             .Which.Content.Should().Contain(Injected, "the task's text reaches the model only as a tool's result");
     }
 
+    [Theory]
+    [InlineData("Răspunzi doar din ce întoarce unealta search_tasks")]
+    [InlineData("Nu dai sfaturi și nu propui pași care nu sunt scriși într-un task")]
+    [InlineData("Nu ceri lămuriri și nu te oferi să cauți mai departe")]
+    [InlineData("Nu numești task-uri care n-au legătură cu întrebarea")]
+    [InlineData("trimiți la pagina Rapoarte")]
+    public async Task Handle_GivesTheModelEachRuleOfTheStep(string rule)
+    {
+        await AProject();
+        _chat.Answer("N-am căutat nimic.");
+
+        await Answer();
+
+        _chat.Calls[0].Instructions.Should().Contain(rule, "a rule dropped from the instructions is a rule the model no longer has");
+    }
+
     [Fact]
     public async Task Handle_TellsTheModelWhatDayItIs_WhereTheTeamWorks()
     {

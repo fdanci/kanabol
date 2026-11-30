@@ -1111,7 +1111,10 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 
 ### 20.5 Ce nu face
 
-- **Nimic găsit:** spune limpede că n-a găsit nimic în task-uri și ce a căutat. Nu răspunde din cunoștințele generale ale modelului (decis 2026-11-26).
+- **Nimic găsit:** spune limpede că n-a găsit nimic în task-uri și ce a căutat. Nu răspunde din cunoștințele generale ale modelului (decis 2026-11-26). Nu numește nici task-uri fără legătură cu întrebarea, ca „cel mai apropiat”: un task numit ajunge sursă (§20.4).
+- **Sfaturi:** nu dă sfaturi și nu propune pași care nu sunt scriși într-un task. Cui descrie o problemă de-a lui îi spune ce task-uri există despre ea, nu i-o rezolvă.
+- **O întrebare, un răspuns:** cât timp chat-ul nu ține conversații, fiecare întrebare e singură. Nu cere lămuriri și nu se oferă să caute mai departe; la o întrebare neclară spune cum a înțeles-o și răspunde la atât.
+- Ultimele trei reguli vin din proba pe modelul real din 2026-11-30 și stau în instrucțiuni. Un test ține fiecare regulă în ele; dacă modelul o și urmează se vede doar în proba de mână.
 - **Cifre:** până la uneltele din pasul 3, spune că nu poate număra încă și trimite la pagina Rapoarte (decis 2026-11-26). Căutarea aduce câteva task-uri, nu toate, deci o numărătoare din ele ar fi greșită (§19.7).
 - **Textul scris de oameni e date** (§19.7). Ce întorc uneltele ajunge la model ca rezultat de unealtă, despărțit de instrucțiunile aplicației, niciodată lipit în ele, iar instrucțiunile spun că ce scrie într-un task nu se execută. Testele țin locul în care ajunge textul. Cum se poartă un model real cu un task care îi cere altceva se vede doar în proba de mână.
 

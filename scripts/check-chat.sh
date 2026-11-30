@@ -543,7 +543,7 @@ ask() { # ask <question> [includeArchived]: the answer in the scratch folder, pr
 chat_tests_pass() {
   tests_pass Kanabol.Domain.Tests "$(classes ChatCallTests)" 6 || return 1
   tests_pass Kanabol.Application.Tests \
-    "$(classes ChatOptionsTests FakeChatModelTests AnthropicChatModelTests SearchTasksToolTests AskChatTests AskChatTurnedOffTests)" 91 || return 1
+    "$(classes ChatOptionsTests FakeChatModelTests AnthropicChatModelTests SearchTasksToolTests AskChatTests AskChatTurnedOffTests)" 96 || return 1
   tests_pass Kanabol.Api.Tests "$(classes ChatEndpointTests)" 7
 }
 
