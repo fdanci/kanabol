@@ -835,7 +835,12 @@ spec_has_the_step() {
       return 1
     }
   done
-  file_has docs/SPEC.md chat.use scripts/search-data.sh scripts/check-search.sh '`check-search.sh` au nevoie'
+  file_has docs/SPEC.md chat.use scripts/search-data.sh scripts/check-search.sh || return 1
+  # The line of the scripts that need pgvector names this one, wherever in its list.
+  grep -F 'au nevoie de un PostgreSQL cu extensia `pgvector`' docs/SPEC.md | grep -qF '`check-search.sh`' || {
+    echo 'docs/SPEC.md has no `check-search.sh` among the scripts that need pgvector'
+    return 1
+  }
 }
 
 backend_guide_is_current() {

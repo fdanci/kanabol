@@ -469,8 +469,8 @@ var invalid = Error.Validation(fields);
 Check.That(invalid.Type == ErrorType.Validation, "a validation error has the Validation type");
 Check.That(invalid.Errors["Title"].Single() == "Required.", "a validation error keeps its fields");
 
-string[] expected = ["Validation", "NotFound", "Conflict", "Forbidden", "Unauthorized", "Failure"];
-Check.That(Enum.GetNames<ErrorType>().Order().SequenceEqual(expected.Order()), "ErrorType has the spec's six values");
+string[] expected = ["Validation", "NotFound", "Conflict", "Forbidden", "Unauthorized", "Failure", "Unavailable"];
+Check.That(Enum.GetNames<ErrorType>().Order().SequenceEqual(expected.Order()), "ErrorType has the spec's seven values");
 
 Check.That(Unit.Value == default, "Unit has one value");
 
