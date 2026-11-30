@@ -38,6 +38,11 @@ public sealed class ArchitectureTests
     public void Application_WhenInspected_DoesNotDependOnAzureOrOpenAi() =>
         ShouldNotDependOn(_application, "Azure", "OpenAI");
 
+    // The chat model is behind IChatModel: the Claude API or a fake one, and Application knows neither (SPEC section 20.6).
+    [Fact]
+    public void Application_WhenInspected_DoesNotDependOnAnthropic() =>
+        ShouldNotDependOn(_application, "Anthropic");
+
     [Fact]
     public void Infrastructure_WhenInspected_DoesNotDependOnApi() =>
         ShouldNotDependOn(_infrastructure, Api);

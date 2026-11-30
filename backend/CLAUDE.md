@@ -272,6 +272,14 @@ In Docker and production, settings come from environment variables:
 - With the vectorization off it answers 409 `Search.TurnedOff`. When the model doesn't answer, 503 `Search.ModelFailed` (`ErrorType.Unavailable`), with nothing searched and no call recorded.
 - API tests search through `ApiFixture.Searching`, a second API on the same database with the vectorization on, `ApiFixture.EmbeddingModel` as its model and no `EmbeddingsWorker`. The shared API keeps the vectorization off, as by default.
 
+## Chat
+
+No endpoint yet: the settings (`Chat:*`, off by default) and the model behind an interface (`docs/SPEC.md` §20).
+
+- `IChatModel` in `Application/Abstractions` takes the instructions, the messages so far and the tools, and gives a `ChatReply`: a text or the tool calls, how it ended (`ChatEnd`), the model that answered and the tokens read and written. It keeps nothing between calls, and it runs no tool: the application does.
+- A reply that asked for tools goes back unchanged, as `ChatMessage.FromModel`, followed by one `ChatMessage.ToolResults` with a result for every call. `ProviderContent` is the provider's own form of the reply, read by nothing else and never logged.
+- Tests use `FakeChatModel` (`tests/Shared/Fakes`): replies lined up with `AskFor`, `Answer`, `CutShort` and `Refuse`, each request kept in `Calls`, `Fail` and `Recover`. It refuses what the provider refuses, so a loop that breaks the rules of tool use fails in a test.
+
 ## General settings
 
 | Endpoint                          | Does                                                                                                                            | Needs             |

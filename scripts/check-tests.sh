@@ -174,8 +174,12 @@ task_6() {
     'namespace Kanabol.Infrastructure.Probing { public sealed class Thing; } namespace Kanabol.Application { public sealed class Probe { public Kanabol.Infrastructure.Probing.Thing? Used { get; set; } } }'
   check "OpenAI in Application is caught (docs/SPEC.md §19.3)" architecture_tests_catch application-openai Kanabol.Application/Probe.cs \
     'namespace OpenAI.Probing { public sealed class Client; } namespace Kanabol.Application { public sealed class Probe { public OpenAI.Probing.Client? Used { get; set; } } }'
+  check "Anthropic in Application is caught (docs/SPEC.md §20.6)" architecture_tests_catch application-anthropic Kanabol.Application/Probe.cs \
+    'namespace Anthropic.Probing { public sealed class Client; } namespace Kanabol.Application { public sealed class Probe { public Anthropic.Probing.Client? Used { get; set; } } }'
   check "the fake model's tests pass: same text same vector, given vectors, order, calls, failure, token limit" \
     tests_pass Kanabol.Application.Tests 'FullyQualifiedName~FakeEmbeddingModelTests' 8
+  check "the fake chat model's tests pass: lined-up replies, calls kept, tokens growing, failure, the rules of tool use" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~FakeChatModelTests' 13
   check "the Azure model's tests pass on a fake answer: what it sends, order, tokens, failures without a key, 8191 tokens" \
     tests_pass Kanabol.Application.Tests 'FullyQualifiedName~AzureEmbeddingModelTests' 16
   check "the probe on the real Azure is skipped without KANABOL_AZURE_PROBE=1" azure_probe_is_skipped
