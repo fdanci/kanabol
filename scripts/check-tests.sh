@@ -252,6 +252,8 @@ task_2() {
   check "CI's PostgreSQL gets pgvector" in_file 'postgresql-17-pgvector' .github/actions/setup/action.yml
   check "the vectorization's settings: off by default, checked only when on, never printing a value" \
     tests_pass Kanabol.Application.Tests 'FullyQualifiedName~EmbeddingsOptionsTests' 21
+  check "the chat's settings: off by default, checked only when on, the vectorization needed, never printing a value" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~ChatOptionsTests' 19
   check "task_embeddings keeps a vector of any length, one row per task and source, gone with the task, with <=> in SQL" \
     tests_pass Kanabol.Application.Tests 'FullyQualifiedName~TaskEmbeddingPersistenceTests' 5
   check "a call to the model keeps its purpose, model, number of texts and tokens, and refuses wrong counts" \

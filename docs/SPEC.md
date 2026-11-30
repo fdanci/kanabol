@@ -738,6 +738,10 @@ services:
       Embeddings__Azure__Endpoint: ${EMBEDDINGS_AZURE_ENDPOINT:-}
       Embeddings__Azure__Deployment: ${EMBEDDINGS_AZURE_DEPLOYMENT:-}
       Embeddings__Azure__ApiKey: ${EMBEDDINGS_AZURE_API_KEY:-}
+      # The chat is off unless CHAT_ENABLED=true in .env, which then needs the vectorization on, the model and the key (docs/SPEC.md §20.6, group 26)
+      Chat__Enabled: ${CHAT_ENABLED:-false}
+      Chat__Model: ${CHAT_MODEL:-}
+      Chat__Anthropic__ApiKey: ${CHAT_ANTHROPIC_API_KEY:-}
     volumes: [attachments:/data/attachments]
     depends_on:
       postgres: { condition: service_healthy }
@@ -940,7 +944,7 @@ Gate-ul întreg îl rulează `scripts/gate.sh` (local `scripts/gate.sh --fresh <
 ## 15. Configurare și secrete
 
 - `appsettings.json` (valori comune) + `appsettings.Development.json` (loguri verbose, Swagger). Fără CORS: în dev `proxy.conf.json`, în prod nginx — același origin peste tot.
-- Secrete în dev: `dotnet user-secrets` (`Jwt:Secret`, `ConnectionStrings:Default`, `Admin:InitialPassword` și, doar cu vectorizarea pornită, `Embeddings:Azure:Endpoint`, `Embeddings:Azure:Deployment`, `Embeddings:Azure:ApiKey`, §19.4). Override-uri locale **nesecrete** pot sta în `appsettings.Development.local.json` (deja în `.gitignore`), încărcat explicit în `Program.cs` după cel standard. În Docker/prod: variabile de mediu (`__` ca separator).
+- Secrete în dev: `dotnet user-secrets` (`Jwt:Secret`, `ConnectionStrings:Default`, `Admin:InitialPassword` și, doar cu vectorizarea pornită, `Embeddings:Azure:Endpoint`, `Embeddings:Azure:Deployment`, `Embeddings:Azure:ApiKey`, §19.4, iar doar cu chat-ul pornit, `Chat:Anthropic:ApiKey`, §20.6). Override-uri locale **nesecrete** pot sta în `appsettings.Development.local.json` (deja în `.gitignore`), încărcat explicit în `Program.cs` după cel standard. În Docker/prod: variabile de mediu (`__` ca separator).
 - Toate opțiunile tipate (`JwtOptions` etc.) cu `[Required]` și `ValidateOnStart()` → aplicația refuză să pornească cu config incompletă, nu eșuează la primul request.
 - Frontend: `environment.ts` conține doar `apiBaseUrl` (`/api`) și `hubsBaseUrl` (`/hubs`); același build pentru toate mediile, nginx face restul.
 
@@ -1079,7 +1083,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 
 - Aplicația trimite modelului instrucțiunile ei, întrebarea omului și descrierea uneltelor. Modelul întoarce textul final sau o cerere de unealtă, cu parametrii completați de el. Aplicația execută unealta, îi trimite rezultatul și cheamă modelul din nou, până la un răspuns sau până la limita de runde.
 - **Modelul nu atinge baza.** El cere, iar aplicația execută, în codul ei. Nu primește SQL, nu primește o conexiune și nu hotărăște ce are voie să vadă. Permisiunile, filtrele și limitele rămân ale aplicației.
-- **Limite pe fiecare cerere:** câte runde de unelte, câți tokeni are răspunsul și cât e așteptat modelul. Sunt setări (§20.6), cu valorile alese la implementare. Tot atunci se alege ce primește omul când se atinge limita de runde.
+- **Limite pe fiecare cerere:** câte runde de unelte, câți tokeni are răspunsul și cât e așteptat modelul. Sunt setări (§20.6): `Chat:MaxToolRounds` (1–20, 5 implicit), `Chat:MaxAnswerTokens` (256–16000, 4096 implicit, cu tot cu gândirea modelului) și `Chat:Timeout` (între 5 secunde și 5 minute, un minut implicit, pentru un apel la model). Ce primește omul când se atinge limita de runde se alege la implementarea buclei.
 - Bucla stă în Application, într-un command, și nu știe ce furnizor e în spatele interfeței.
 
 ### 20.3 Unealta de căutare
@@ -1112,7 +1116,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 - **O interfață în Application**, `IChatModel`, lângă `IEmbeddingModel`: primește mesajele și descrierea uneltelor și întoarce textul sau cererile de unealtă, plus tokenii, cei de intrare separat de cei de ieșire. Implementarea stă în Infrastructure. Application nu referă pachetul niciunui furnizor; testul de arhitectură din §19.3 îl acoperă și pe acesta.
 - **Furnizorul** e, momentan, Claude API, cu modelul `claude-opus-5-5` (`docs/adr/0023`). E ales fără comparația de mână cu alți candidați: prețul la intrare și la ieșire, chemarea de unelte, data de retragere a modelului și româna. Interfața nu depinde de alegere.
 - **Niciun test nu cheamă un model real** (§19.3). Testele folosesc un model fals, care răspunde după scenariul dat de test: cere o unealtă, apoi scrie un răspuns. Clientul furnizorului se testează pe răspunsuri false, fără rețea. Proba pe modelul real se rulează de mână, cu o variabilă de mediu; altfel e sărită, deci în CI e mereu sărită.
-- **Oprit implicit** (`Chat:Enabled = false`). Oprit, aplicația pornește fără nicio cheie de chat și nu cheamă niciun model de chat. Pornit, cere și vectorizarea pornită (§19.4), pentru că fără ea n-are ce căuta. Setările lui se validează la pornire doar când e pornit, iar mesajele de validare numesc setarea, niciodată valoarea.
+- **Oprit implicit** (`Chat:Enabled = false`). Oprit, aplicația pornește fără nicio cheie de chat și nu cheamă niciun model de chat. Pornit, cere și vectorizarea pornită (§19.4), pentru că fără ea n-are ce căuta. Setările lui se validează la pornire doar când e pornit, ca restul opțiunilor (§15): `Chat:Model` (id-ul modelului, fără valoare implicită, pentru că modelul dă prețul), limitele din §20.2, `Chat:Anthropic:ApiKey` și `Chat:Anthropic:Endpoint` (adresa API-ului, implicit cea reală; https, sau http doar către mașina locală, pentru înlocuitorul din verificări). Mesajele de validare numesc setarea, niciodată valoarea. În compose vin din `.env`: `CHAT_ENABLED`, `CHAT_MODEL` și `CHAT_ANTHROPIC_API_KEY` (§13.3).
 - Cheia stă unde stă și cea de vectorizare (§19.4): `dotnet user-secrets` în dev și `.env` în Docker. Niciodată în git, în loguri sau în răspunsuri.
 - **Erorile** urmează căutarea (§19.6): cu chat-ul oprit, 409 `Chat.TurnedOff`; dacă modelul nu răspunde, 503 `Chat.ModelFailed`.
 

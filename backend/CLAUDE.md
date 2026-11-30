@@ -65,6 +65,11 @@ The vectorization is off unless turned on, and then it needs the Azure deploymen
 - `dotnet user-secrets set "Embeddings:Azure:ApiKey" "<the key, from the Azure portal>" --project src/Kanabol.Api`
 - `Embeddings:Model` (the model the deployment runs, such as `text-embedding-3-small`) and `Embeddings:Enabled=true` aren't secret: `appsettings.Development.local.json`.
 
+The chat is off unless turned on, and then it needs the vectorization on as well and the key of the Claude API (`docs/SPEC.md` §20.6). Only on a machine that should call the chat model:
+
+- `dotnet user-secrets set "Chat:Anthropic:ApiKey" "<the key, from the Claude Console>" --project src/Kanabol.Api`
+- `Chat:Model` (the id of the chat model, such as `claude-opus-5-5`) and `Chat:Enabled=true` aren't secret: `appsettings.Development.local.json`.
+
 The first start creates the permissions, the `Admin` role and the admin user `admin@kanabol.local`, who has to change that password at first login. Later starts don't need the password, and they bring the permissions in line with `Permissions.All` in the code.
 
 ## Configuration
@@ -98,6 +103,13 @@ In Docker and production, settings come from environment variables:
 | `Embeddings__Azure__Endpoint`          | The Azure resource's https address, from `EMBEDDINGS_AZURE_ENDPOINT`                                                                                         |
 | `Embeddings__Azure__Deployment`        | The deployment's name, from `EMBEDDINGS_AZURE_DEPLOYMENT`                                                                                                    |
 | `Embeddings__Azure__ApiKey`            | The deployment's key, from `EMBEDDINGS_AZURE_API_KEY`; never in git                                                                                          |
+| `Chat__Enabled`                        | `false` by default; `true` turns the chat on, from `CHAT_ENABLED` in `.env`, and then needs `Embeddings__Enabled=true`                                       |
+| `Chat__Model`                          | The id of the chat model, such as `claude-opus-5-5`, from `CHAT_MODEL`; no default                                                                           |
+| `Chat__MaxToolRounds`                  | How many times the model may ask for tools in one question, `5` by default, 1 to 20                                                                          |
+| `Chat__MaxAnswerTokens`                | The most tokens one answer of the model may have, its thinking included, `4096` by default, 256 to 16000                                                     |
+| `Chat__Timeout`                        | How long one call to the chat model may take, `00:01:00` by default, at least `00:00:05` and at most `00:05:00`                                              |
+| `Chat__Anthropic__ApiKey`              | The key of the Claude API, from `CHAT_ANTHROPIC_API_KEY`; never in git                                                                                       |
+| `Chat__Anthropic__Endpoint`            | The API's address, `https://api.anthropic.com/` by default; https, or http on this machine only, for a stand-in                                              |
 
 ## Access rules
 

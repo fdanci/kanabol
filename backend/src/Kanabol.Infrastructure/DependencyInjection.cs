@@ -1,4 +1,5 @@
 using Kanabol.Application.Abstractions;
+using Kanabol.Application.Features.Chat;
 using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Settings;
 using Kanabol.Infrastructure.Alerts;
@@ -58,6 +59,7 @@ public static class DependencyInjection
                 auth => auth.RefreshTokenCleanupInterval <= AuthOptions.MaximumInterval,
                 $"Auth:RefreshTokenCleanupInterval must be at most {AuthOptions.MaximumInterval}.");
         AddEmbeddingsOptions(services, configuration);
+        AddChatOptions(services, configuration);
 
         services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
@@ -131,6 +133,38 @@ public static class DependencyInjection
             .Validate<IOptions<EmbeddingsOptions>>(
                 (azure, embeddings) => !embeddings.Value.Enabled || !string.IsNullOrWhiteSpace(azure.ApiKey),
                 $"Embeddings:Azure:ApiKey is needed {WhenOn}.");
+    }
+
+    // Checked only when the chat is on, so a machine without the model's key starts (SPEC section 20.6). On, it
+    // needs the vectorization on too: the chat answers from what the search finds. The messages name the setting,
+    // never its value.
+    private static void AddChatOptions(IServiceCollection services, IConfiguration configuration)
+    {
+        const string WhenOn = "when Chat:Enabled is true";
+        services.AddValidatedOptions<ChatOptions>(configuration, ChatOptions.SectionName)
+            .Validate<IOptions<EmbeddingsOptions>>(
+                (chat, embeddings) => !chat.Enabled || embeddings.Value.Enabled,
+                $"Embeddings:Enabled must be true {WhenOn}: the chat answers from what the search finds.")
+            .Validate(
+                chat => !chat.Enabled || !string.IsNullOrWhiteSpace(chat.Model),
+                $"Chat:Model is needed {WhenOn}: the id of the chat model, such as claude-opus-5-5.")
+            .Validate(
+                chat => !chat.Enabled || chat.MaxToolRounds is >= 1 and <= ChatOptions.MaximumToolRounds,
+                $"Chat:MaxToolRounds must be between 1 and {ChatOptions.MaximumToolRounds}.")
+            .Validate(
+                chat => !chat.Enabled
+                    || chat.MaxAnswerTokens is >= ChatOptions.MinimumAnswerTokens and <= ChatOptions.MaximumAnswerTokens,
+                $"Chat:MaxAnswerTokens must be between {ChatOptions.MinimumAnswerTokens} and {ChatOptions.MaximumAnswerTokens}.")
+            .Validate(
+                chat => !chat.Enabled || (chat.Timeout >= ChatOptions.MinimumTimeout && chat.Timeout <= ChatOptions.MaximumTimeout),
+                $"Chat:Timeout must be between {ChatOptions.MinimumTimeout} and {ChatOptions.MaximumTimeout}.");
+        services.AddValidatedOptions<AnthropicChatOptions>(configuration, AnthropicChatOptions.SectionName)
+            .Validate<IOptions<ChatOptions>>(
+                (anthropic, chat) => !chat.Value.Enabled || ModelEndpoint.IsAllowed(anthropic.Endpoint),
+                $"Chat:Anthropic:Endpoint must be an https address, or an http one on this machine, {WhenOn}.")
+            .Validate<IOptions<ChatOptions>>(
+                (anthropic, chat) => !chat.Value.Enabled || !string.IsNullOrWhiteSpace(anthropic.ApiKey),
+                $"Chat:Anthropic:ApiKey is needed {WhenOn}.");
     }
 
     private static OptionsBuilder<TOptions> AddValidatedOptions<TOptions>(

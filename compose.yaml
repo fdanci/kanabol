@@ -41,6 +41,10 @@ services:
       Embeddings__Azure__Endpoint: ${EMBEDDINGS_AZURE_ENDPOINT:-}
       Embeddings__Azure__Deployment: ${EMBEDDINGS_AZURE_DEPLOYMENT:-}
       Embeddings__Azure__ApiKey: ${EMBEDDINGS_AZURE_API_KEY:-}
+      # The chat is off unless CHAT_ENABLED=true in .env, which then needs the vectorization on, the model and the key (docs/SPEC.md §20.6, group 26)
+      Chat__Enabled: ${CHAT_ENABLED:-false}
+      Chat__Model: ${CHAT_MODEL:-}
+      Chat__Anthropic__ApiKey: ${CHAT_ANTHROPIC_API_KEY:-}
     volumes: [attachments:/data/attachments]
     depends_on:
       postgres: { condition: service_healthy }
