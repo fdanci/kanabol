@@ -1064,7 +1064,7 @@ Regulile de aici sunt noi. Secțiunile existente pe care le ating (§2 pachetele
 
 ## 20. Chat cu RAG — pasul 2: primul răspuns
 
-Pasul 2 pune un model de chat peste căutarea din pasul 1: o întrebare primește un răspuns scris din task-urile găsite, cu sursele lui. E doar API, chemat din Swagger. Uneltele pentru cifre vin în pasul 3, conversațiile și costurile în pasul 4, iar pagina în pasul 5. Decizia: „Modele AI în spatele unei interfețe” (`docs/adr/0022`).
+Pasul 2 pune un model de chat peste căutarea din pasul 1: o întrebare primește un răspuns scris din task-urile găsite, cu sursele lui. E doar API, chemat din Swagger. Uneltele pentru cifre vin în pasul 3, conversațiile și costurile în pasul 4, iar pagina în pasul 5. Deciziile: „Modele AI în spatele unei interfețe” (`docs/adr/0022`) și „Modelul de chat prin Claude API” (`docs/adr/0023`).
 
 Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existente pe care le ating (§2 pachetele, §3 structura, §4.6 erorile, §5.1 entitățile, §13.3 compose, §15 secretele) se schimbă în același commit cu codul lor, ca la §19. Ce rămâne de ales la implementare e numit în subsecțiunea lui și intră aici odată cu codul care îl alege.
 
@@ -1110,7 +1110,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 ### 20.6 Modelul de chat
 
 - **O interfață în Application**, `IChatModel`, lângă `IEmbeddingModel`: primește mesajele și descrierea uneltelor și întoarce textul sau cererile de unealtă, plus tokenii, cei de intrare separat de cei de ieșire. Implementarea stă în Infrastructure. Application nu referă pachetul niciunui furnizor; testul de arhitectură din §19.3 îl acoperă și pe acesta.
-- **Furnizorul** se alege înainte de implementare, după o comparație de mână: prețul la intrare și la ieșire, chemarea de unelte, data de retragere a modelului și româna. Interfața nu depinde de alegere.
+- **Furnizorul** e, momentan, Claude API, cu modelul `claude-opus-5-5` (`docs/adr/0023`). E ales fără comparația de mână cu alți candidați: prețul la intrare și la ieșire, chemarea de unelte, data de retragere a modelului și româna. Interfața nu depinde de alegere.
 - **Niciun test nu cheamă un model real** (§19.3). Testele folosesc un model fals, care răspunde după scenariul dat de test: cere o unealtă, apoi scrie un răspuns. Clientul furnizorului se testează pe răspunsuri false, fără rețea. Proba pe modelul real se rulează de mână, cu o variabilă de mediu; altfel e sărită, deci în CI e mereu sărită.
 - **Oprit implicit** (`Chat:Enabled = false`). Oprit, aplicația pornește fără nicio cheie de chat și nu cheamă niciun model de chat. Pornit, cere și vectorizarea pornită (§19.4), pentru că fără ea n-are ce căuta. Setările lui se validează la pornire doar când e pornit, iar mesajele de validare numesc setarea, niciodată valoarea.
 - Cheia stă unde stă și cea de vectorizare (§19.4): `dotnet user-secrets` în dev și `.env` în Docker. Niciodată în git, în loguri sau în răspunsuri.
