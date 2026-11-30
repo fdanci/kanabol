@@ -283,7 +283,9 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
     [InlineData("Răspunzi doar din ce întoarce unealta search_tasks")]
     [InlineData("Nu dai sfaturi și nu propui pași care nu sunt scriși într-un task")]
     [InlineData("Nu ceri lămuriri și nu te oferi să cauți mai departe")]
-    [InlineData("Nu numești task-uri care n-au legătură cu întrebarea")]
+    [InlineData("Nu pomenești un task fără să-i dai cheia")]
+    [InlineData("le numești, spunând că sunt doar înrudite")]
+    [InlineData("Pe cele fără nicio legătură cu întrebarea nu le pomenești")]
     [InlineData("trimiți la pagina Rapoarte")]
     public async Task Handle_GivesTheModelEachRuleOfTheStep(string rule)
     {

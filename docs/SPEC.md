@@ -1111,7 +1111,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 
 ### 20.5 Ce nu face
 
-- **Nimic găsit:** spune limpede că n-a găsit nimic în task-uri și ce a căutat. Nu răspunde din cunoștințele generale ale modelului (decis 2026-11-26). Nu numește nici task-uri fără legătură cu întrebarea, ca „cel mai apropiat”: un task numit ajunge sursă (§20.4).
+- **Nimic găsit:** spune limpede că n-a găsit nimic în task-uri și ce a căutat. Nu răspunde din cunoștințele generale ale modelului (decis 2026-11-26). Task-urile care nu răspund la întrebare, dar sunt despre același lucru, le numește, cu cheie, spunând că sunt doar înrudite. Pe cele fără nicio legătură nu le pomenește, nici ca „cel mai apropiat”: un task numit ajunge sursă (§20.4). Nu pomenește niciun task fără să-i dea cheia.
 - **Sfaturi:** nu dă sfaturi și nu propune pași care nu sunt scriși într-un task. Cui descrie o problemă de-a lui îi spune ce task-uri există despre ea, nu i-o rezolvă.
 - **O întrebare, un răspuns:** cât timp chat-ul nu ține conversații, fiecare întrebare e singură. Nu cere lămuriri și nu se oferă să caute mai departe; la o întrebare neclară spune cum a înțeles-o și răspunde la atât.
 - Ultimele trei reguli vin din proba pe modelul real din 2026-11-30 și stau în instrucțiuni. Un test ține fiecare regulă în ele; dacă modelul o și urmează se vede doar în proba de mână.
