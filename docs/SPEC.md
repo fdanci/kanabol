@@ -1289,7 +1289,8 @@ Regulile de aici sunt scrise înaintea codului. Până apare codul, numele pleac
 - **Nu schimbă nimic la modelul de vectorizare** (§19).
 - **Nu ține aliasurile între cereri.** Când vin conversațiile salvate, în pasul 4, legătura dintre alias și nume se ține odată cu conversația; regula se scrie acolo.
 - **Un nume afișat care e și cuvânt obișnuit**, ca „Administrator”: cuvântul dintr-un text liber devine și el alias, deci modelul nu-i mai vede înțelesul în locul acela, iar omul îl primește înapoi ca nume. E o limită știută, ținută de un test care spune ce se întâmplă.
-- **Un text care conține deja ceva de forma aliasului**, scris de un om: ce se face cu el se alege la implementare și se ține cu un test.
+- **Un text care conține deja ceva de forma aliasului**, scris de un om, pleacă la model cu o altă cratimă, care arată la fel. Așa nu e aliasul nimănui, iar omul îl primește înapoi cum a fost scris. Un test ține regula.
+- **Un nume afișat de o singură literă** nu primește alias.
 
 ### 22.5 Costul, datele și logurile
 
