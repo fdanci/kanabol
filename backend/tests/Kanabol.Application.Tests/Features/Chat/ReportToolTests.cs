@@ -234,7 +234,7 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
 
         var content = Content(run);
         content["report"]!.GetValue<string>().Should().Be("cycle_time");
-        content["tasks"]!.GetValue<int>().Should().Be(7);
+        content["finished_tasks"]!.GetValue<int>().Should().Be(7);
         // 502,457 and 328,114 seconds on average; 5 days 2 hours and 2 days in the middle.
         content["lead_time"]!.ToJsonString().Should().Be("""{"average":"5 zile 19 h","median":"5 zile 2 h"}""");
         content["cycle_time"]!.ToJsonString().Should().Be("""{"average":"3 zile 19 h","median":"2 zile"}""");
@@ -251,7 +251,7 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
 
         var content = Content(await Run(Asking(FourWeeks + ",\"project\":\"KAN\",\"person\":\"Dan\"", "cycle_time")));
 
-        content["tasks"]!.GetValue<int>().Should().Be(page.Count);
+        content["finished_tasks"]!.GetValue<int>().Should().Be(page.Count);
         content["lead_time"]!["average"]!.GetValue<string>().Should().Be(ToolDurations.Elapsed(page.LeadTime.AverageSeconds));
         content["lead_time"]!["median"]!.GetValue<string>().Should().Be(ToolDurations.Elapsed(page.LeadTime.MedianSeconds));
         content["cycle_time"]!["average"]!.GetValue<string>().Should().Be(ToolDurations.Elapsed(page.CycleTime.AverageSeconds));
@@ -304,7 +304,7 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
         var run = await Run(Asking(FourWeeks, "work_time"));
 
         var content = Content(run);
-        content["tasks"]!.GetValue<int>().Should().Be(6);
+        content["finished_tasks"]!.GetValue<int>().Should().Be(6);
         content["with_estimate_and_work"]!.GetValue<int>().Should().Be(4);
         content["estimated"]!.GetValue<string>().Should().Be("12 h");
         content["worked"]!.GetValue<string>().Should().Be("9 h 30 min");
@@ -341,7 +341,7 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
 
         var content = Content(await Run(Asking(FourWeeks + ",\"project\":\"WTM\",\"person\":\"Dan\"", "work_time")));
 
-        content["tasks"]!.GetValue<int>().Should().Be(page.Count);
+        content["finished_tasks"]!.GetValue<int>().Should().Be(page.Count);
         content["with_estimate_and_work"]!.GetValue<int>().Should().Be(page.EstimatedCount);
         content["estimated"]!.GetValue<string>().Should().Be(ToolDurations.Worked(page.EstimatedSeconds));
         content["worked"]!.GetValue<string>().Should().Be(ToolDurations.Worked(page.WorkedSeconds));
@@ -431,9 +431,9 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
     // SPEC section 21.3: chat.use is enough for the figures, without reports.view and without a role in a project.
     [Theory]
     [InlineData("completed", "total", 7)]
-    [InlineData("cycle_time", "tasks", 7)]
+    [InlineData("cycle_time", "finished_tasks", 7)]
     [InlineData("deadlines", "completed_on_time", 2)]
-    [InlineData("work_time", "tasks", 7)]
+    [InlineData("work_time", "finished_tasks", 7)]
     public async Task Run_ForSomeoneWithOnlyChatUse_GivesTheFiguresOfEveryProject_WhichTheReportsEndpointRefusesThem(string report, string figure, int expected)
     {
         var team = await FinishedWork();

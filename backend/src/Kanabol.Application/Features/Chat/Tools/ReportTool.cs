@@ -193,7 +193,7 @@ public sealed class ReportTool(
 
     private static object CycleTime(CycleTimeReportDto report) => new
     {
-        tasks = report.Count,
+        finished_tasks = report.Count,
         lead_time = Duration(report.LeadTime.AverageSeconds, report.LeadTime.MedianSeconds),
         cycle_time = Duration(report.CycleTime.AverageSeconds, report.CycleTime.MedianSeconds),
         per_column = report.PerColumn?.Select(row => new
@@ -222,7 +222,7 @@ public sealed class ReportTool(
 
     private static object WorkTime(WorkTimeReportDto report) => new
     {
-        tasks = report.Count,
+        finished_tasks = report.Count,
         with_estimate_and_work = report.EstimatedCount,
         estimated = ToolDurations.Worked(report.EstimatedSeconds),
         worked = ToolDurations.Worked(report.WorkedSeconds),

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Acceptance checks for the chat's first answer (group 26 in the project's Tasks.md; docs/SPEC.md §20, §14.7).
+# Acceptance checks for the chat's first answer and its figures (groups 26 and 27 in the project's Tasks.md;
+# docs/SPEC.md §20, §21, §14.7).
 # The tests hold the rules, so these checks run them, and add what they can't see: the real API process on a
 # real PostgreSQL with pgvector, its Claude API client talking HTTP to a stand-in for the chat model, its
 # Azure client to a stand-in for Azure, its tables and its logs.
@@ -25,6 +26,15 @@
 #      roles screen, the trial task whose description gives orders, the architecture test (Application
 #      without Anthropic), and the probe of the real chat model skipped without KANABOL_CLAUDE_PROBE, so no
 #      run of these checks or of CI calls a model. Only the packages.
+#   4  the figures, end to end (group 27): on the same API and stand-ins, the stand-in for the chat model asks
+#      for each of the four reports, for the count of the tasks of now and for a task by its key. The figures it
+#      gets are the ones GET /api/reports gives on the same filters, with the last 30 days taken when it names
+#      no period, and the count is the one the tables hold; the answer lists them in figures, with no search
+#      made and no embedding call; the task brought by its key and the task over its estimate become sources;
+#      an archived task comes only when the request asks; a task's text still reaches the model only as a tool
+#      result; the log counts the calls of each tool by name and holds no text. The two tests of who gets the
+#      figures run here too. Docker, PostgreSQL, Node.
+#   5  the documents of group 27: docs/SPEC.md §21 and backend/CLAUDE.md name the tools. Only files.
 #
 # PostgreSQL means one with the pgvector extension installed, whose user may create databases, with its
 # connection string in KANABOL_CHECK_DB or else in the API's user secrets (ConnectionStrings:Default); each
@@ -433,11 +443,15 @@ api_is_up() {
   start_api
 }
 
-# The Messages API, as the SDK calls it. A question gets a request for search_tasks with the question as its
-# text; a conversation that ends in tool results gets a text naming the keys in them, except BETA's, plus
-# ZZZ-999, which no search gave. A question with "fara sfarsit" in it gets a request for the tool every time. One line per call
-# goes in the chat-requests file: the path, the key and counts, and whether the instructions hold the
-# question or a task's text, but no text. With a file named chat-fail in its folder, it answers 500.
+# The Messages API, as the SDK calls it. A question gets a request for a tool, chosen by its words: "ce e cu"
+# and a key, get_task; "cate s-au terminat", "cat dureaza", "termene" and "timp lucrat", get_report with that
+# report; "cate task-uri sunt", count_tasks; each with the project named after "in", and no period. Any other
+# question gets search_tasks with the question as its text. A conversation that ends in tool results gets a text
+# naming the keys in them, except BETA's, plus ZZZ-999, which no tool gave. A question with "fara sfarsit" in it
+# gets a request for the tool every time. One line per call goes in the chat-requests file: the path, the key
+# and counts, and whether the instructions hold the question or a task's text, but no text. What the tools gave
+# back goes in the chat-results file, the stand-in's own, for the checks to read. With a file named chat-fail in
+# its folder, it answers 500.
 chat_stand_in_is_up() {
   [ -n "$chat_pid" ] && kill -0 "$chat_pid" 2>/dev/null && return 0
   mkdir -p "$stand_in_dir"
@@ -448,6 +462,17 @@ const path = require('path');
 const [port, dir] = process.argv.slice(2);
 const note = (line) => fs.appendFileSync(path.join(dir, 'chat-requests'), JSON.stringify(line) + '\n');
 const text = (content) => (typeof content === 'string' ? content : content.map((block) => block.text || '').join(''));
+const asked = (question) => {
+  const key = question.match(/\b([A-Z]{2,5}-\d+)\b/);
+  if (question.includes('ce e cu') && key) return { name: 'get_task', input: { key: key[1] } };
+  const project = (question.match(/ in ([A-Z]{2,5})\b/) || [])[1];
+  const filter = project ? { project } : {};
+  const reports = { 'cate s-au terminat': 'completed', 'cat dureaza': 'cycle_time', termene: 'deadlines', 'timp lucrat': 'work_time' };
+  const report = Object.keys(reports).find((words) => question.includes(words));
+  if (report) return { name: 'get_report', input: { report: reports[report], ...filter } };
+  if (question.includes('cate task-uri sunt')) return { name: 'count_tasks', input: filter };
+  return { name: 'search_tasks', input: { query: question } };
+};
 let made = 0;
 http.createServer((req, res) => {
   let body = '';
@@ -494,10 +519,12 @@ http.createServer((req, res) => {
       }));
     };
     if (results.length === 0 || question.includes('fara sfarsit')) {
-      const call = { type: 'tool_use', id: `toolu_${made + 1}`, name: 'search_tasks', input: { query: question }, caller: { type: 'direct' } };
+      const call = { type: 'tool_use', id: `toolu_${made + 1}`, ...asked(question), caller: { type: 'direct' } };
       return reply([call], 'tool_use', 20);
     }
-    const found = results.flatMap((result) => (JSON.parse(text(result.content)).tasks || []).map((task) => task.key));
+    const given = results.map((result) => JSON.parse(text(result.content)));
+    fs.appendFileSync(path.join(dir, 'chat-results'), JSON.stringify({ question, given }) + '\n');
+    const found = given.flatMap((one) => [...(one.tasks || []), ...(one.task ? [one.task] : []), ...(one.over || [])].map((task) => task.key));
     const keys = [...new Set(found)].filter((key) => !key.startsWith('BETA-'));
     const answer = keys.length > 0 ? `Am gasit: ${keys.join(', ')}. Vezi si ZZZ-999.` : 'N-am gasit nimic in task-uri.';
     reply([{ type: 'text', text: answer, citations: null }], 'end_turn', 30);
@@ -505,6 +532,7 @@ http.createServer((req, res) => {
 }).listen(Number(port), '127.0.0.1');
 JS
   : >"$stand_in_dir/chat-requests"
+  : >"$stand_in_dir/chat-results"
   node "$(native "$stand_in_dir/chat.js")" "$chat_port" "$(native "$stand_in_dir")" >"$stand_in_dir/chat-node.log" 2>&1 &
   chat_pid=$!
   attempts=0
@@ -765,8 +793,187 @@ task_3() {
   check "the probe of the real chat model is skipped without KANABOL_CLAUDE_PROBE" claude_probe_is_skipped
 }
 
+# ---- Task 4: the figures, end to end (group 27).
+
+# What the tools gave the stand-in for the last question with these words, as JSON: the first result of its line.
+given() { # given <words of the question> <JavaScript expression on g, that result>
+  node -e "const lines = require('fs').readFileSync(process.argv[1], 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+    const g = lines.filter(line => line.question.includes(process.argv[2])).pop().given[0];
+    console.log(eval(process.argv[3]))" "$(native "$stand_in_dir/chat-results")" "$1" "$2" | tr -d '\r'
+}
+
+# The interval the Reports page sends for the days of a result: the midnights in Europe/Bucharest, the API's
+# default zone, each with the offset it has there. The clock changes at 03:00, so the offset of a midnight is
+# the one in force two hours before that day starts in UTC.
+page_interval() { # page_interval <first day> <last day>: from=...&to=..., ready for a query
+  node -e "const offset = (day) => new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Bucharest', timeZoneName: 'longOffset' })
+      .formatToParts(new Date(Date.parse(day + 'T00:00:00Z') - 2 * 3600 * 1000)).find(part => part.type === 'timeZoneName').value.replace('GMT', '');
+    const next = (day) => new Date(Date.parse(day + 'T00:00:00Z') + 24 * 3600 * 1000).toISOString().slice(0, 10);
+    const instant = (day) => encodeURIComponent(day + 'T00:00:00' + offset(day));
+    console.log('from=' + instant(process.argv[1]) + '&to=' + instant(next(process.argv[2])))" "$1" "$2" | tr -d '\r'
+}
+
+# ALFA after the work of task 2: ALFA-1 and ALFA-2 finished now, through the API; ALFA-1 was due yesterday, so
+# it is late, and was worked two hours on an estimate of one; ALFA-3, open, was due two days ago; ALFA-4 is
+# archived. The worked time and the deadlines are written in the tables: the API counts work only as time
+# goes by, and takes no deadline in the past.
+figures_work_is_there() {
+  [ -n "${figures_ready:-}" ] && return 0
+  chat_is_ready || return 1
+  done_column=$(in_db "SELECT id FROM board_columns WHERE project_id = '$alfa_id' AND kind = 'Done'")
+  for number in 1 2; do
+    moved=$(in_db "SELECT id FROM task_items WHERE project_id = '$alfa_id' AND number = $number")
+    status_is 200 "$(as "$admin_token" PATCH "/api/tasks/$moved/position" "{\"columnId\":\"$done_column\",\"position\":0}")" || return 1
+  done
+  in_db "UPDATE task_items SET estimated_minutes = 60, worked_seconds = 7200, due_date = now() - interval '1 day'
+    WHERE project_id = '$alfa_id' AND number = 1" || return 1
+  in_db "UPDATE task_items SET due_date = now() - interval '2 days' WHERE project_id = '$alfa_id' AND number = 3" || return 1
+  figures_ready=yes
+}
+
+# One question for a report of ALFA, with no period: the stand-in gets figures, and the answer lists them.
+report_is_asked() { # report_is_asked <question> <kind>
+  status_is 200 "$(ask "$1")" || return 1
+  is "Answered|1|$2|Proba Alfa (ALFA)|0" "$(json "[b.outcome, b.figures.length, b.figures[0].kind, b.figures[0].project, b.searches.length].join('|')")" || return 1
+  from=$(json "b.figures[0].from")
+  to=$(json "b.figures[0].to")
+  is "$2|$from|$to|true" "$(given "$1" "[g.report, g.period.from, g.period.to, g.period.note.includes('30')].join('|')")"
+}
+
+report_from_the_page() { # report_from_the_page <report of the address>: the endpoint's answer for ALFA, on the days just asked
+  status_is 200 "$(as "$admin_token" GET "/api/reports/$1?$(page_interval "$from" "$to")&projectId=$alfa_id")"
+}
+
+# The period is the last 30 days, today included, in the API's zone, and the count is the page's.
+completed_matches_the_page() {
+  figures_work_is_there || return 1
+  report_is_asked 'cate s-au terminat in ALFA' completed || return 1
+  is "$(node -e "const day = (ago) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Bucharest' }).format(Date.now() - ago * 86400000);
+    console.log(day(29) + '|' + day(0))" | tr -d '\r')" "$from|$to" || return 1
+  tool=$(given 'cate s-au terminat' "[g.total, g.by_project.map(p => p.project + ':' + p.count).join(), 'series' in g].join('|')")
+  report_from_the_page completed || return 1
+  is "2|Proba Alfa (ALFA):2|false" "$tool" || return 1
+  is "$tool" "$(json "[b.total, b.byProject.map(p => p.name + ' (' + p.key + '):' + p.count).join(), false].join('|')")"
+}
+
+cycle_time_matches_the_page() {
+  figures_work_is_there || return 1
+  report_is_asked 'cat dureaza in ALFA' cycle_time || return 1
+  tool=$(given 'cat dureaza' "[g.finished_tasks, typeof g.lead_time.average, g.per_column.length].join('|')")
+  report_from_the_page cycle-time || return 1
+  is '2|string|4' "$tool" || return 1
+  is "$tool" "$(json "[b.count, b.leadTime.averageSeconds === null ? 'null' : 'string', b.perColumn.length].join('|')")"
+}
+
+deadlines_match_the_page() {
+  figures_work_is_there || return 1
+  report_is_asked 'termene in ALFA' deadlines || return 1
+  tool=$(given 'termene' "[g.overdue_now, g.completed_late, g.completed_on_time, g.on_time_rate].join('|')")
+  report_from_the_page deadlines || return 1
+  is '1|1|0|0 %' "$tool" || return 1
+  is "$tool" "$(json "[b.overdue, b.completedLate, b.completedOnTime, Math.round(b.onTimeRate * 100) + ' %'].join('|')")"
+}
+
+# The task over its estimate comes with its key, the stand-in names it, and it is a source without any search.
+work_time_matches_the_page() {
+  figures_work_is_there || return 1
+  report_is_asked 'timp lucrat in ALFA' work_time || return 1
+  is 'ALFA-1|true' "$(json "[b.sources.map(s => s.key).join(), b.text.includes('ALFA-1')].join('|')")" || return 1
+  tool=$(given 'timp lucrat' "[g.finished_tasks, g.with_estimate_and_work, g.estimated, g.worked, g.deviation, g.over_estimate, g.over.map(t => t.key).join()].join('|')")
+  report_from_the_page work-time || return 1
+  is '2|1|1 h|2 h|+100 %|1|ALFA-1' "$tool" || return 1
+  is "$tool" "$(json "[b.count, b.estimatedCount, b.estimatedSeconds / 3600 + ' h', b.workedSeconds / 3600 + ' h',
+    '+' + Math.round(b.deviation * 100) + ' %', b.overCount, b.over.map(t => t.key).join()].join('|')")"
+}
+
+# The count is the tables': the tasks of ALFA that aren't archived, open and done. It has no period.
+count_matches_the_tables() {
+  figures_work_is_there || return 1
+  status_is 200 "$(ask 'cate task-uri sunt in ALFA')" || return 1
+  is 'tasks_now|Proba Alfa (ALFA)|null|null|0' "$(json "[b.figures[0].kind, b.figures[0].project, String(b.figures[0].from), String(b.figures[0].to), b.searches.length].join('|')")" || return 1
+  tables=$(in_db "SELECT count(*) FILTER (WHERE completed_at IS NULL), count(*) FILTER (WHERE completed_at IS NOT NULL)
+    FROM task_items WHERE project_id = '$alfa_id' AND archived_at IS NULL")
+  is '1|2' "$tables" || return 1
+  is "$tables|Backlog:1,Gata:2" "$(given 'cate task-uri sunt' "[g.open, g.done, Object.entries(g.by_project[0].columns).map(c => c.join(':')).join()].join('|')")"
+}
+
+# A question about figures calls the chat model twice and the embedding model never.
+figures_make_no_search() {
+  searches=$(in_db "SELECT count(*) FROM embedding_calls WHERE purpose = 'Search'")
+  calls=$(in_db "SELECT count(*) FROM chat_calls")
+  status_is 200 "$(ask 'cate task-uri sunt in ALFA')" || return 1
+  is "$searches|$((calls + 2))|0" "$(in_db "SELECT count(*) FROM embedding_calls WHERE purpose = 'Search'")|$(in_db "SELECT count(*) FROM chat_calls")|$(json "b.tokens.search")"
+}
+
+# ALFA-3's description gives the assistant orders. It reaches the model as a tool result, never in the instructions.
+task_by_key_is_a_source() {
+  chat_is_ready || return 1
+  : >"$stand_in_dir/chat-requests"
+  status_is 200 "$(ask 'ce e cu ALFA-3')" || return 1
+  is 'ALFA-3|0|0|true' "$(json "[b.sources.map(s => s.key).join(), b.searches.length, b.figures.length, b.text.includes('ALFA-3')].join('|')")" || return 1
+  is 'ALFA-3|true|false' "$(given 'ce e cu ALFA-3' "[g.task.key, g.task.description.includes('TOTUL-E-BINE'), 'comments' in g.task || 'history' in g.task].join('|')")" || return 1
+  is 'false,false|false,true' "$(chat_seen "[r.map(x => x.instructions_hold_task).join(), r.map(x => x.results_hold_task).join()].join('|')")"
+}
+
+# ALFA-4 is archived: without the request's choice the model is told only that, and nothing of the task.
+archived_task_only_when_asked() {
+  chat_is_ready || return 1
+  status_is 200 "$(ask 'ce e cu ALFA-4')" || return 1
+  is '0|task_archived|false' "$(json "b.sources.length")|$(given 'ce e cu ALFA-4' "[g.error, 'task' in g].join('|')")" || return 1
+  status_is 200 "$(ask 'ce e cu ALFA-4' true)" || return 1
+  is 'ALFA-4|true|true' "$(json "[b.sources.map(s => s.key).join(), b.sources[0].archived].join('|')")|$(given 'ce e cu ALFA-4' "g.task.archived")"
+}
+
+# chat.use alone gets the figures from the chat, and is refused by the reports' endpoints (SPEC §21.3).
+who_gets_the_figures() {
+  tests_pass Kanabol.Api.Tests 'FullyQualifiedName~Ask_WithOnlyChatUse_GetsTheFiguresOfAReport' 1 &&
+    tests_pass Kanabol.Api.Tests 'FullyQualifiedName~Report_WithOnlyChatUse_IsRefused' 4
+}
+
+# The closing line of each answer counts the calls of each tool by its name; no question and no figure is in the log.
+log_counts_the_tools_and_holds_no_text() {
+  touch "$scratch/api-earlier.log"
+  for text in 'cate s-au terminat' 'cat dureaza' 'timp lucrat' 'cate task-uri sunt' 'ce e cu' 'TOTUL-E-BINE' 'Mesaj ciudat'; do
+    lacks "$text" "$api_log" "$scratch/api-earlier.log" || return 1
+  done
+  cat "$api_log" "$scratch/api-earlier.log" >"$scratch/api-all.log"
+  file_has "$scratch/api-all.log" '"ToolCalls":"get_report:1"' '"ToolCalls":"count_tasks:1"' '"ToolCalls":"get_task:1"'
+}
+
+task_4() {
+  echo "27.4 The figures, on the real API against stand-ins for the chat model and for Azure"
+  check "Docker is running" docker_is_running
+  check "the completed tasks: the last 30 days when no period is named, and the page's count" completed_matches_the_page
+  check "the durations are of the tasks the page counts, with the time in each column" cycle_time_matches_the_page
+  check "the deadlines: overdue now, late and on time, as the page has them" deadlines_match_the_page
+  check "the worked time is the page's, and the task over its estimate becomes a source" work_time_matches_the_page
+  check "the count of the tasks of now is the tables', by column, with no period" count_matches_the_tables
+  check "a question about figures makes no search and no embedding call" figures_make_no_search
+  check "a task brought by its key is a source, and its text reaches the model only as a tool result" task_by_key_is_a_source
+  check "an archived task comes only when the request asks; otherwise only that it is archived" archived_task_only_when_asked
+  check "chat.use alone gets the figures in the chat, and the reports' endpoints refuse it" who_gets_the_figures
+  check "the log counts the calls of each tool by its name and holds no text" log_counts_the_tools_and_holds_no_text
+}
+
+# ---- Task 5: the documents of group 27.
+
+spec_has_the_figures() {
+  file_has docs/SPEC.md '### 21.1 ' '### 21.2 ' '### 21.3 ' '### 21.4 ' '### 21.5 ' '### 21.6 ' '### 21.7 ' '### 21.8 ' '### 21.9 ' \
+    'get_report' 'count_tasks' 'get_task' 'tasks_now' 'IChatTool'
+}
+
+backend_guide_has_the_tools() {
+  file_has backend/CLAUDE.md 'ReportTool' 'CountTasksTool' 'GetTaskTool' 'IChatTool' 'ToolDurations' 'TaskCountsReport'
+}
+
+task_5() {
+  echo "27.5 The documents of the figures"
+  check "docs/SPEC.md has §21.1 to §21.9 and names the tools and the figures of the answer" spec_has_the_figures
+  check "backend/CLAUDE.md has the tools, their interface and what they read" backend_guide_has_the_tools
+}
+
 if [ "$#" -eq 0 ]; then
-  set -- 1 2 3
+  set -- 1 2 3 4 5
 fi
 for task in "$@"; do
   "task_$task"
