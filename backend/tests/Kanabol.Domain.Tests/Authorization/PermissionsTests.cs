@@ -18,7 +18,8 @@ public sealed class PermissionsTests
             "reports.view",
             "settings.manage",
             "columns.manage",
-            "chat.use");
+            "chat.use",
+            "chat.costs");
 
     [Fact]
     public void All_WhenRead_HasNoDuplicates() =>

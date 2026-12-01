@@ -20,19 +20,23 @@ describe('permissionGroups', () => {
       ['projects.create', 'projects.view_all', 'projects.manage', 'columns.manage'],
       ['tasks.create', 'tasks.archive'],
       ['reports.view'],
-      ['chat.use'],
+      ['chat.use', 'chat.costs'],
       ['settings.manage'],
     ]);
   });
 
-  // docs/UI_UX_SPEC.md §7.7, group 26.
-  it('says what chat.use lets someone do, in a group of its own', () => {
+  // docs/UI_UX_SPEC.md §7.7, groups 26 and 28.
+  it('says what chat.use and chat.costs let someone do, in a group of their own', () => {
     const chat = permissionGroups(all).find((group) => group.title === 'Chat')!;
 
     expect(chat.permissions).toEqual([
       {
         name: 'chat.use',
         label: 'Caută și întreabă prin chat peste toate proiectele și rapoartele',
+      },
+      {
+        name: 'chat.costs',
+        label: 'Vede cât costă chat-ul și vectorizarea și limita lunară',
       },
     ]);
   });

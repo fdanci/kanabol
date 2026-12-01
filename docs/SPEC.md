@@ -239,10 +239,12 @@ Reguli:
 users.manage        roles.manage        projects.create
 projects.view_all   projects.manage     tasks.create
 tasks.archive       reports.view        settings.manage
-columns.manage      chat.use
+columns.manage      chat.use            chat.costs
 ```
 
 `chat.use` (grupul 25) e a căutării după sens și, din pasul 2, a chat-ului. Citește singură peste toate proiectele, fără `projects.view_all`, deci se dă doar cui are voie să vadă tot (§19.6). Din pasul 3 dă în chat și cifrele rapoartelor, fără `reports.view`; pagina Rapoarte și endpoint-urile ei rămân cu `reports.view` (§21.3).
+
+`chat.costs` (grupul 28) arată cât au costat chat-ul și vectorizarea și limita lunară. Nu arată textul niciunei întrebări, doar modele, tokeni și dolari. Adminul o are prin seed; un alt rol o primește doar dacă i-o dă cineva.
 
 `tasks.create` se verifică pe lângă apartenența la proiect: creezi task-uri doar în proiectele în care ești membru și doar dacă rolul tău are permisiunea (UI §7.4). Apartenența e cea reală, un rând în `project_members`, nu cea derivată din `projects.view_all` sau `projects.manage`: cine administrează un proiect străin se adaugă întâi ca membru. Un rol poate deci vedea un proiect fără să poată adăuga task-uri în el.
 

@@ -11,6 +11,7 @@ export const PERMISSIONS = {
   settingsManage: 'settings.manage',
   columnsManage: 'columns.manage',
   chatUse: 'chat.use',
+  chatCosts: 'chat.costs',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

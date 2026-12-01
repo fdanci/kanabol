@@ -23,6 +23,12 @@ public static class Permissions
     /// </summary>
     public const string ChatUse = "chat.use";
 
+    /// <summary>
+    /// What the chat and the vectorization have cost, and the monthly limit (group 28, SPEC section 4.4). It shows
+    /// no text of any question: only models, tokens and dollars.
+    /// </summary>
+    public const string ChatCosts = "chat.costs";
+
     public static IReadOnlyList<string> All { get; } =
     [
         UsersManage,
@@ -36,5 +42,6 @@ public static class Permissions
         SettingsManage,
         ColumnsManage,
         ChatUse,
+        ChatCosts,
     ];
 }
