@@ -2,7 +2,7 @@
 
 > Specificație tehnică pentru prima versiune. Produsul și regulile de business sunt în vault-ul Obsidian (`_Overview.md`, `_Architecture.md`, `Decisions/`). Acest fișier stabilește **cum** construim: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline-ul local de commit.
 >
-> Stare: v2.4 — 2026-12-01, cu regulile aliasurilor pentru numele oamenilor în chat în §22, scrise înaintea codului; v2.3, tot din 2026-12-01, a adus pasul 3 al chat-ului cu RAG, în §21, v2.2 (2026-11-26) pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
+> Stare: v2.5 — 2026-12-01, cu regulile pasului 4 al chat-ului cu RAG, conversațiile și costurile, în §23, scrise înaintea codului; v2.4, tot din 2026-12-01, a adus aliasurile pentru numele oamenilor, în §22, v2.3 pasul 3 al chat-ului cu RAG, în §21, v2.2 (2026-11-26) pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
 >
 > Cum se ține la zi: un gol mic îl hotărăște cine implementează și îl scrie în mesajul commit-ului, fără să-l adauge aici. O regulă de aici se schimbă în același commit cu codul care o schimbă. La Florin ajung doar deciziile de produs, adică ce vede sau ce poate face un utilizator.
 
@@ -39,12 +39,13 @@
 | Chat | Un model de chat scrie răspunsul doar din ce întorc uneltele; uneltele le execută aplicația, care stabilește și sursele; modelul nu atinge baza; oprit implicit (§20) |
 | Cifre în chat | Cifrele vin doar din interogările fixe ale aplicației, cerute de model ca unelte: cele patru rapoarte și o numărătoare a task-urilor de acum; modelul nu numără și nu scrie SQL (§21) |
 | Nume în chat | Numele oamenilor pleacă la modelul de chat ca aliasuri, puse și scoase de aplicație într-un singur loc, bucla de unelte; uneltele nu știu de ele, iar omul primește răspunsul cu numele adevărate (§22) |
+| Conversații și costuri în chat | Întrebările se salvează în conversații pe care le vede doar cine le-a purtat, fără istoric trimis la model; fiecare apel la un model își scrie costul în dolari, cu prețul de atunci, iar o limită lunară pe toată aplicația oprește doar chat-ul (§23) |
 
 ---
 
 ## 1. Scop și limite
 
-Task manager intern, tip Jira-light: utilizatori + RBAC, proiecte, task-uri cu prioritate, kanban configurabil cu drag & drop, comentarii + atașamente, istoric modificări, alerte deadline, productivitate per dezvoltator/proiect. Fără integrări externe, fără mobil, fără LLM în v1. După v1.2, un chat care răspunde din datele aplicației se construiește pe pași, cu modelele AI ca singura integrare externă; regulile lui sunt în §19, §20, §21 și §22.
+Task manager intern, tip Jira-light: utilizatori + RBAC, proiecte, task-uri cu prioritate, kanban configurabil cu drag & drop, comentarii + atașamente, istoric modificări, alerte deadline, productivitate per dezvoltator/proiect. Fără integrări externe, fără mobil, fără LLM în v1. După v1.2, un chat care răspunde din datele aplicației se construiește pe pași, cu modelele AI ca singura integrare externă; regulile lui sunt în §19, §20, §21, §22 și §23.
 
 Constrângeri care au ghidat deciziile:
 - **Un singur dezvoltator**, timp limitat → preferăm convenții clare și puțin ceremonial față de flexibilitate maximă.
@@ -1290,7 +1291,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **Nu ascunde textul task-urilor.** Căutarea răspunde chiar din el (§19.7).
 - **Nu prinde nume din afara listei de utilizatori**, ca numele unui client scris într-o descriere.
 - **Nu schimbă nimic la modelul de vectorizare** (§19).
-- **Nu ține aliasurile între cereri.** Când vin conversațiile salvate, în pasul 4, legătura dintre alias și nume se ține odată cu conversația; regula se scrie acolo.
+- **Nu ține aliasurile între cereri.** Când vin conversațiile salvate, în pasul 4, legătura dintre alias și nume se ține odată cu conversația; regula se scrie acolo. Pasul 4 nu trimite istoricul la model, deci nu e nimic de ținut (§23.1).
 - **Un nume afișat care e și cuvânt obișnuit**, ca „Administrator”: cuvântul dintr-un text liber devine și el alias, deci modelul nu-i mai vede înțelesul în locul acela, iar omul îl primește înapoi ca nume. E o limită știută, ținută de un test care spune ce se întâmplă.
 - **Un text care conține deja ceva de forma aliasului**, scris de un om, pleacă la model cu o altă cratimă, care arată la fel. Așa nu e aliasul nimănui, iar omul îl primește înapoi cum a fost scris. Un test ține regula.
 - **Un nume afișat de o singură literă** nu primește alias.
@@ -1307,3 +1308,74 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **Niciun test nu cheamă un model real** (§19.3). Modelul fals din teste ține ce a primit, iar testele buclei caută acolo numele utilizatorilor.
 - `scripts/check-chat.sh` primește un task pentru aliasuri, pe API-ul real, cu același înlocuitor al modelului de chat, care scrie tot ce primește: acolo nu apare niciun nume de utilizator; răspunsul către om are numele; cifra unui raport pe om e aceeași ca fără aliasuri.
 - **Gata când:** la o întrebare cu un nume întreg, cu un raport pe oameni și cu o căutare, niciun nume de utilizator nu ajunge la model; răspunsul, `figures`, `searches` și sursele au numele adevărate; la un nume negăsit, lista oferită ajunge la model ca aliasuri și la om ca nume; într-o probă de mână pe modelul real, modelul scrie aliasul întocmai, iar răspunsul se citește firesc cu numele puse la loc. Testele trec fără nicio cheie.
+
+---
+
+## 23. Chat cu RAG — pasul 4: conversații și costuri
+
+Pasul 4 salvează fiecare întrebare cu răspunsul ei, într-o conversație pe care o vede doar cine a purtat-o, și ține socoteala banilor: costul fiecărui apel la un model, un calculator care îl arată și o limită lunară care oprește chat-ul. Rămâne doar API, chemat din Swagger; pagina vine în pasul 5.
+
+Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care le ating (§4.6 erorile, §5.1 entitățile, §13.3 compose, §15 secretele, §20.1 și §20.6) se schimbă în același commit cu codul lor, ca la §19–§22. Permisiunea `chat.costs` e deja în §4.4. Ce rămâne de ales la implementare e numit în subsecțiunea lui și intră aici odată cu codul care îl alege.
+
+### 23.1 Conversațiile
+
+- **Istoricul nu pleacă la model** (decis 2026-12-01). O conversație e un șir de întrebări salvate împreună, dar fiecare întrebare pleacă la model singură, ca în §20.1. Regula din instrucțiuni „o întrebare, un răspuns” (§20.5) rămâne. De aceea nu se ține nicio legătură între alias și nume de la o întrebare la alta (§22.4).
+- **Modelul nu află cine întreabă** (decis 2026-12-01). Instrucțiunile nu se schimbă.
+- **O conversație e a celui care a început-o.** Doar el o vede, o continuă și o șterge (decis 2026-11-19). Nicio permisiune nu dă acces la conversațiile altcuiva, nici Adminului.
+- **Conversația altcuiva** primește același răspuns ca una care nu există, 404, ca să nu se afle că există.
+- **Totul cere `chat.use`**, din token: întrebarea, citirea conversațiilor și ștergerea lor.
+- **Cererea de chat** (§20.1) primește opțional conversația; fără ea începe una nouă. Răspunsul spune în ce conversație a intrat întrebarea. Titlul conversației e începutul primei întrebări; lungimea, la implementare.
+- **Se salvează doar o întrebare care a primit răspuns**, oricum s-a încheiat (`outcome`, §20.4). Chat-ul oprit, limita lunară, argumentele greșite sau modelul care nu răspunde nu lasă nimic în conversație, iar o conversație nouă nu se creează. Apelurile plătite rămân oricum în `chat_calls` și `embedding_calls`.
+- **Ce se salvează** e ce a primit omul: întrebarea, „și arhivatele”, textul, `outcome`, sursele, `searches`, `figures`, tokenii și costul, cu numele adevărate. Aliasurile nu se salvează. Sursele se țin cum au fost date, ca o întrebare veche să se citească la fel și după ce task-ul s-a schimbat.
+- **Ștergerea e definitivă** (decis 2026-12-01): conversația, cu toate întrebările ei. E o excepție de la arhivare (§0), pentru că textele sunt ale omului care le-a scris. Rândurile din `chat_calls` și `embedding_calls` rămân, pentru că nu țin niciun text și dau costurile.
+- **Citirea:** lista conversațiilor proprii, cele cu ultima întrebare mai nouă întâi, în pagini; o conversație, cu întrebările ei în ordinea în care au fost puse. Rutele, la implementare.
+
+### 23.2 Tokenii și costul pe întrebare
+
+- **Fiecare întrebare salvată** are tokenii ei, ai căutărilor și ai modelului de chat, la intrare și la ieșire, și costul ei în dolari, adică suma apelurilor ei.
+- **Rândurile de apel se scriu imediat după fiecare răspuns al modelului** (§19.5, §20.7), deci înainte să existe întrebarea salvată. Cum se leagă de ea, la implementare.
+
+### 23.3 Prețurile și costul
+
+- **În dolari** (decis 2026-12-01), cum își dau prețurile furnizorii.
+- **Prețul fiecărui model stă în configurație**, în dolari pe milionul de tokeni: pentru modelul de chat unul la intrare și unul la ieșire, pentru modelul de vectorizare unul singur. Se validează la pornire doar când modelul lui e pornit, ca restul opțiunilor (§15): un model pornit fără preț oprește pornirea, iar mesajul numește setarea. Numele setărilor, la implementare.
+- **Costul se scrie pe rândul apelului**, când se scrie rândul, cu prețul de atunci. O schimbare de preț nu rescrie trecutul. Suma se ține exact, ca număr zecimal, nu ca `double`: un apel de vectorizare costă sub o miime de cent.
+- **Rândurile de dinainte de pasul 4** rămân fără cost; calculatorul le arată tokenii, fără bani.
+- **E o estimare din tokeni, nu factura.** Un furnizor poate factura în altă monedă sau poate avea prețuri separate pentru părți ale cererii; ce numără fiecare se citește pe pagina lui la implementare.
+
+### 23.4 Calculatorul de costuri
+
+- **Cere `chat.costs`** (§4.4), din token, nu `chat.use`.
+- **Nu arată niciun text:** doar modele, tokeni, dolari și luni.
+- **Ce arată:** pe luni, chat-ul separat de vectorizare, iar vectorizarea task-urilor (`Vectorization`) separat de a întrebărilor (`Search`); tokenii și dolarii; luna curentă față de limită. Dacă arată și costul pe om se hotărăște cu Florin la implementare.
+- **Luna** e cea calendaristică, în fusul orar al programului de lucru, ca la rapoarte.
+- Ruta, la implementare. Pagina vine în pasul 5.
+
+### 23.5 Limita lunară
+
+- **O sumă în dolari pe lună, pentru toată aplicația** (decis 2026-12-01), în configurație. E obligatorie când chat-ul e pornit și n-are valoare implicită, ca `Chat:Model`: cine pornește chat-ul spune și cât are voie să cheltuie.
+- **Suma lunii** e tot ce s-a scris cu cost în luna curentă (§23.4): chat-ul și vectorizarea, a task-urilor și a întrebărilor.
+- **Se verifică înaintea fiecărei întrebări.** Peste limită, 409 cu o eroare nouă, ca `Chat.TurnedOff` (§20.6), fără niciun apel la vreun model și fără nimic salvat. O întrebare începută nu se oprește la jumătate, deci luna poate trece de limită cu cel mult costul unei întrebări.
+- **Peste limită se oprește doar chat-ul** (decis 2026-12-01). Vectorizarea task-urilor și căutarea de probă (§19.6) merg mai departe și intră în sumă: costă de mii de ori mai puțin decât chat-ul, iar fără ele căutarea ar rămâne în urmă până luna următoare.
+- **Limita din aplicație e înaintea celei a furnizorului.** Furnizorul oprește cererile când se termină banii contului, fără să spună omului de ce; limita din aplicație oprește înainte și îi spune limpede.
+
+### 23.6 Ce nu face
+
+- **Nu trimite istoricul la model** și nu spune cine întreabă (§23.1).
+- **Nu limitează pe om.** Limita e una, a aplicației.
+- **Nu e factura furnizorului** (§23.3).
+- **Nu ține texte** în rândurile de cost sau în loguri.
+- **Nu arată nimănui conversațiile altcuiva** (§23.1).
+
+### 23.7 Costul, datele și logurile
+
+- **Niciun apel în plus la model.** La fiecare întrebare, o citire a sumei lunii și o scriere a întrebării salvate.
+- **La furnizor nu pleacă nimic nou** față de §22.5.
+- **Partea fixă a unui apel**, instrucțiunile și descrierile uneltelor, e de cam 3.400 de tokeni, măsurat, și se plătește de cel puțin două ori pe întrebare. Calculatorul o face vizibilă. Cache-ul de prompt al furnizorului se încearcă în pasul ăsta, pe proba de mână; dacă se folosește, regula lui intră aici odată cu codul.
+- **Logurile** rămân fără texte (§20.7): fără întrebare, răspuns sau titlul conversației. Țin cifre și id-uri.
+
+### 23.8 Verificările
+
+- **Niciun test nu cheamă un model real** (§19.3).
+- `scripts/check-chat.sh` primește task-uri pentru pasul 4, pe API-ul real, cu aceiași înlocuitori: o întrebare se salvează cu tot ce a întors, într-o conversație nouă sau numită; altcineva primește 404; o conversație ștearsă dispare, iar rândurile ei de cost rămân; costul fiecărui apel e cel din prețurile din configurație; calculatorul se potrivește cu rândurile din bază; cu limita pusă jos, chat-ul răspunde 409 fără să cheme înlocuitorul, iar vectorizarea merge mai departe; logul nu ține niciun text.
+- **Pasul e gata când**, din Swagger: câteva întrebări într-o conversație se salvează și se văd doar de cine le-a pus; o conversație ștearsă nu mai există, iar costurile ei rămân; calculatorul dă, pentru o zi de probă, tokenii pe care îi arată consola furnizorului; cu limita pusă jos, chat-ul se oprește, iar vectorizarea merge. Testele trec fără nicio cheie.
