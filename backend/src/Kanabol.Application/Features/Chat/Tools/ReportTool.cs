@@ -14,7 +14,9 @@ namespace Kanabol.Application.Features.Chat.Tools;
 /// today included, as the page opens, and the result always says the period it used. The figures are the reports':
 /// tasks archived after they were finished and those of archived projects are counted, so an archived project
 /// can be named too, whatever the request says about archived tasks. Durations and shares go in words, rounded
-/// as the page rounds them (ToolDurations).
+/// as the page rounds them (ToolDurations). The result stays short, because it is paid again at every later round
+/// (SPEC section 21.8): the series comes only when asked for, a series of more than 26 weeks is stepped by months,
+/// a list has 20 rows at most, and what isn't there isn't written.
 /// </summary>
 public sealed class ReportTool(
     ToolNames names,
@@ -30,14 +32,20 @@ public sealed class ReportTool(
     /// <summary>The days a report covers when the question gives no period, as the Reports page opens.</summary>
     public const int DefaultDays = 30;
 
+    /// <summary>Half a year of weeks. A longer period asked by the week is stepped by months, 13 of them at most.</summary>
+    public const int MaxWeeks = 26;
+
+    /// <summary>The rows of a list by person or by project, the first ones in the report's order; the result says how many are left out.</summary>
+    public const int MaxRows = 20;
+
     public static ChatTool Definition { get; } = new(
         Name,
         "Întoarce cifrele unui raport, pe o perioadă. Sunt cifrele de pe pagina Rapoarte. "
-        + "completed: câte task-uri s-au terminat în perioadă, în total, pe om, pe proiect și pe săptămâni sau luni. "
+        + "completed: câte task-uri s-au terminat în perioadă, în total, pe om și pe proiect. "
         + "cycle_time: cât au durat task-urile terminate în perioadă, de la creare (lead time) și de la intrarea în lucru (cycle time), "
         + "ca medie și mediană; cu un proiect, și timpul petrecut pe fiecare coloană. "
         + "deadlines: câte task-uri au acum termenul depășit, oricare ar fi perioada, și câte s-au terminat în perioadă după termen "
-        + "și câte la timp, pe săptămâni sau luni. "
+        + "și câte la timp. "
         + "work_time: timpul lucrat față de cel estimat la task-urile terminate în perioadă, în orele programului de lucru: abaterea, "
         + "pe om, pe proiect, și task-urile care au depășit estimarea. "
         + "Un task cu mai mulți asignați se numără la fiecare dintre ei, deci suma pe oameni poate depăși totalul.",
@@ -50,7 +58,7 @@ public sealed class ReportTool(
             "person": { "type": "string", "description": "Numele omului. Doar dacă întrebarea numește un om." },
             "from": { "type": "string", "description": "Prima zi a perioadei, ca AAAA-LL-ZZ. Fără perioadă se iau ultimele 30 de zile." },
             "to": { "type": "string", "description": "Ultima zi a perioadei, inclusă, ca AAAA-LL-ZZ." },
-            "by": { "type": "string", "enum": ["week", "month"], "description": "Pasul seriei: săptămâni sau luni. Doar la completed și deadlines. Implicit week." }
+            "by": { "type": "string", "enum": ["week", "month"], "description": "Doar la completed și deadlines, și doar dacă întrebarea cere evoluția în timp: cifrele și pe săptămâni sau pe luni. Fără el nu vine nicio serie." }
           },
           "required": ["report"]
         }
@@ -84,19 +92,19 @@ public sealed class ReportTool(
         }
 
         var filter = new Filter(start, end, named.Project?.Id, named.Person?.Id);
-        var hasSeries = asked.Report is ReportKind.Completed or ReportKind.Deadlines;
-        var filters = new ReportFilters(
-            Written(asked.Report),
-            named.Project?.Label,
-            named.Person?.Name,
-            period.From!.Value,
-            period.To!.Value,
-            hasSeries ? asked.By : null);
+        // The step of the series: none unless asked for, and months for a period too long for weeks.
+        var days = period.To!.Value.DayNumber - period.From!.Value.DayNumber + 1;
+        var tooLongForWeeks = asked.By == ReportGranularity.Week && days > MaxWeeks * 7;
+        var by = asked.Report is ReportKind.Completed or ReportKind.Deadlines
+            ? tooLongForWeeks ? ReportGranularity.Month : asked.By
+            : null;
+        var step = by is null ? null : new Step(by.Value, tooLongForWeeks ? $"Perioada are peste {MaxWeeks} de săptămâni: seria e pe luni." : null);
+        var filters = new ReportFilters(Written(asked.Report), named.Project?.Label, named.Person?.Name, period.From.Value, period.To.Value, by);
         var figures = asked.Report switch
         {
-            ReportKind.Completed => Completed(await completed.ReadAsync(filter, asked.By, ct), asked.By),
+            ReportKind.Completed => Completed(await completed.ReadAsync(filter, by ?? ReportGranularity.Week, ct), step),
             ReportKind.CycleTime => CycleTime(await cycleTime.ReadAsync(filter, ct)),
-            ReportKind.Deadlines => Deadlines(await deadlines.ReadAsync(filter, asked.By, ct), asked.By),
+            ReportKind.Deadlines => Deadlines(await deadlines.ReadAsync(filter, by ?? ReportGranularity.Week, ct), step),
             _ => WorkTime(await workTime.ReadAsync(filter, ct)),
         };
         var content = ToolJson.Write(
@@ -116,16 +124,22 @@ public sealed class ReportTool(
         return new ReportToolRun(content, Failed: false, filters);
     }
 
-    private static object Completed(CompletedReportDto report, ReportGranularity by) => new
+    private static object Completed(CompletedReportDto report, Step? step) => new
     {
         report.Total,
-        by_person = report.ByUser.Select(row => new { row.Name, row.Count }),
-        by_project = report.ByProject.Select(row => new { project = Project(row.Name, row.Key), row.Count }),
-        series = new
-        {
-            by = Written(by),
-            periods = report.Series.Select(row => new { from = PeriodDay(row.PeriodStart), row.Count }),
-        },
+        by_person = report.ByUser.Take(MaxRows).Select(row => new { row.Name, row.Count }),
+        people_not_listed = NotListed(report.ByUser.Count),
+        by_project = report.ByProject.Take(MaxRows).Select(row => new { project = Project(row.Name, row.Key), row.Count }),
+        projects_not_listed = NotListed(report.ByProject.Count),
+        series = step is null
+            ? null
+            : new
+            {
+                by = Written(step.By),
+                step.Note,
+                // Each period by the day it starts on, with its count: half the length of a list of objects.
+                periods = report.Series.ToDictionary(row => PeriodDay(row.PeriodStart), row => row.Count),
+            },
     };
 
     private static object CycleTime(CycleTimeReportDto report) => new
@@ -141,17 +155,20 @@ public sealed class ReportTool(
         }),
     };
 
-    private static object Deadlines(DeadlinesReportDto report, ReportGranularity by) => new
+    private static object Deadlines(DeadlinesReportDto report, Step? step) => new
     {
         overdue_now = report.Overdue,
         report.CompletedLate,
         report.CompletedOnTime,
         on_time_rate = ToolDurations.Share(report.OnTimeRate),
-        series = new
-        {
-            by = Written(by),
-            periods = report.Series.Select(row => new { from = PeriodDay(row.PeriodStart), row.OnTime, row.Late }),
-        },
+        series = step is null
+            ? null
+            : new
+            {
+                by = Written(step.By),
+                step.Note,
+                periods = report.Series.ToDictionary(row => PeriodDay(row.PeriodStart), row => new { row.OnTime, row.Late }),
+            },
     };
 
     private static object WorkTime(WorkTimeReportDto report) => new
@@ -162,7 +179,7 @@ public sealed class ReportTool(
         worked = ToolDurations.Worked(report.WorkedSeconds),
         deviation = ToolDurations.Deviation(report.EstimatedSeconds, report.WorkedSeconds),
         over_estimate = report.OverCount,
-        by_person = report.ByUser.Select(row => new
+        by_person = report.ByUser.Take(MaxRows).Select(row => new
         {
             row.Name,
             row.Count,
@@ -170,7 +187,8 @@ public sealed class ReportTool(
             worked = ToolDurations.Worked(row.WorkedSeconds),
             deviation = ToolDurations.Deviation(row.EstimatedSeconds, row.WorkedSeconds),
         }),
-        by_project = report.ByProject.Select(row => new
+        people_not_listed = NotListed(report.ByUser.Count),
+        by_project = report.ByProject.Take(MaxRows).Select(row => new
         {
             project = Project(row.Name, row.Key),
             row.Count,
@@ -178,6 +196,7 @@ public sealed class ReportTool(
             worked = ToolDurations.Worked(row.WorkedSeconds),
             deviation = ToolDurations.Deviation(row.EstimatedSeconds, row.WorkedSeconds),
         }),
+        projects_not_listed = NotListed(report.ByProject.Count),
         over = report.Over.Select(row => new
         {
             row.Key,
@@ -191,6 +210,9 @@ public sealed class ReportTool(
         new { average = ToolDurations.Elapsed(averageSeconds), median = ToolDurations.Elapsed(medianSeconds) };
 
     private static string Project(string name, string key) => $"{name} ({key})";
+
+    /// <summary>How many rows a list leaves out, or nothing when it has them all.</summary>
+    private static int? NotListed(int rows) => rows > MaxRows ? rows - MaxRows : null;
 
     /// <summary>
     /// The day on the clock the period started with: past a change of the clock a start is an hour off
@@ -225,10 +247,13 @@ public sealed class ReportTool(
         WorkTime,
     }
 
+    /// <summary>The step a series is given by, with what the application changed about it, when it did.</summary>
+    private sealed record Step(ReportGranularity By, string? Note);
+
     /// <summary>What the readings take: the instants of the period and the ids the names came to.</summary>
     private sealed record Filter(DateTimeOffset? From, DateTimeOffset? To, Guid? ProjectId, Guid? UserId) : IReportFilter;
 
-    private sealed record Arguments(ReportKind Report, string? Project, string? Person, ToolPeriod Period, ReportGranularity By)
+    private sealed record Arguments(ReportKind Report, string? Project, string? Person, ToolPeriod Period, ReportGranularity? By)
     {
         public static bool TryRead(string json, out Arguments arguments, out string problem)
         {
@@ -258,7 +283,7 @@ public sealed class ReportTool(
                 return false;
             }
 
-            var by = ReportGranularity.Week;
+            ReportGranularity? by = null;
             if (ToolJson.Text(root, "by") is { } step)
             {
                 if (step is not ("week" or "month"))
@@ -288,6 +313,6 @@ public sealed record ReportToolRun(string Content, bool Failed, ReportFilters? F
 
 /// <summary>
 /// The filters one report ran with, in the words the answer shows: names and days, both included. By is the step
-/// of the series, null for a report that has none.
+/// the series was given by, null when the result has no series.
 /// </summary>
 public sealed record ReportFilters(string Report, string? Project, string? Person, DateOnly From, DateOnly To, ReportGranularity? By);

@@ -6,6 +6,7 @@ using Kanabol.Application.Features.Reports.Queries.GetCycleTimeReport;
 using Kanabol.Application.Features.Reports.Queries.GetDeadlinesReport;
 using Kanabol.Application.Features.Reports.Queries.GetWorkTimeReport;
 using Kanabol.Application.Tests.Features.Reports;
+using Kanabol.Tests.Shared.Builders;
 using Kanabol.Tests.Shared.Database;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -17,13 +18,16 @@ namespace Kanabol.Application.Tests.Features.Chat;
 /// by name, and one that isn't found goes back as not found, with nothing counted. The period is whole days in the
 /// schedule's zone; without one it is the last 30 days, today included, and the result says so. A period the reports
 /// don't take goes back to the model with what is wrong. The content has names, never ids, and durations in words,
-/// rounded as the page rounds them. On the work of ReportsHandlerTest: seven tasks finished between 5 October and
+/// rounded as the page rounds them. It stays short (SPEC section 21.8): a series only when asked for, by months
+/// when the weeks would be more than 26, lists of 20 rows at most, and nothing written for what isn't there. On the work of ReportsHandlerTest: seven tasks finished between 5 October and
 /// 1 November 2026, an eighth on 2 November; and, for the worked time, its tasks with estimates.
 /// </summary>
 public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTest(postgres)
 {
     /// <summary>The four weeks from Monday 5 October 2026, as days.</summary>
     private const string FourWeeks = "\"from\":\"2026-10-05\",\"to\":\"2026-11-01\"";
+
+    private const string ByWeek = ",\"by\":\"week\"";
 
     private async Task<ReportToolRun> Run(string arguments)
     {
@@ -45,7 +49,7 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
         string.Join(", ", content[list]!.AsArray().Select(row => $"{row![name]!.GetValue<string>()}:{row["count"]!.GetValue<int>()}"));
 
     private static string Series(JsonNode content) =>
-        string.Join(' ', content["series"]!["periods"]!.AsArray().Select(row => $"{row!["from"]!.GetValue<string>()[5..]}:{row["count"]!.GetValue<int>()}"));
+        string.Join(' ', content["series"]!["periods"]!.AsObject().Select(period => $"{period.Key[5..]}:{period.Value!.GetValue<int>()}"));
 
     [Fact]
     public void Definition_DescribesTheToolToTheModel_WithTheReportAsTheOnlyRequiredArgument()
@@ -64,7 +68,7 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
     {
         await FinishedWork();
 
-        var run = await Run(Asking(FourWeeks));
+        var run = await Run(Asking(FourWeeks + ByWeek));
 
         run.Failed.Should().BeFalse();
         var content = Content(run);
@@ -98,7 +102,7 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
             ReportGranularity.Week));
         var filters = (project is null ? "" : $",\"project\":\"{project}\"") + (person is null ? "" : $",\"person\":\"{person}\"");
 
-        var content = Content(await Run(Asking(FourWeeks + filters)));
+        var content = Content(await Run(Asking(FourWeeks + ByWeek + filters)));
 
         var page = fromThePage.Value;
         content["total"]!.GetValue<int>().Should().Be(page.Total);
@@ -217,7 +221,7 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
         var run = await Run(Asking("\"from\":\"2026-01-01\",\"to\":\"2027-01-01\",\"by\":\"month\""));
 
         run.Failed.Should().BeFalse();
-        Content(run)["series"]!["periods"]!.AsArray().Should().HaveCount(13, "twelve months and the first day of the thirteenth");
+        Content(run)["series"]!["periods"]!.AsObject().Should().HaveCount(13, "twelve months and the first day of the thirteenth");
     }
 
     [Fact]
@@ -261,7 +265,7 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
     {
         await FinishedWork();
 
-        var run = await Run(Asking(FourWeeks, "deadlines"));
+        var run = await Run(Asking(FourWeeks + ByWeek, "deadlines"));
 
         var content = Content(run);
         content["overdue_now"]!.GetValue<int>().Should().Be(2);
@@ -269,7 +273,7 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
         content["completed_late"]!.GetValue<int>().Should().Be(2);
         content["on_time_rate"]!.GetValue<string>().Should().Be("50 %");
         content["series"]!["by"]!.GetValue<string>().Should().Be("week");
-        string.Join(' ', content["series"]!["periods"]!.AsArray().Select(row => $"{row!["from"]!.GetValue<string>()[5..]}:{row["on_time"]!.GetValue<int>()}/{row["late"]!.GetValue<int>()}"))
+        string.Join(' ', content["series"]!["periods"]!.AsObject().Select(period => $"{period.Key[5..]}:{period.Value!["on_time"]!.GetValue<int>()}/{period.Value["late"]!.GetValue<int>()}"))
             .Should().Be("10-05:1/1 10-12:0/1 10-19:0/0 10-26:1/0");
         run.Filters!.By.Should().Be(ReportGranularity.Week);
     }
@@ -286,7 +290,7 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
         content["completed_on_time"]!.GetValue<int>().Should().Be(page.CompletedOnTime);
         content["completed_late"]!.GetValue<int>().Should().Be(page.CompletedLate);
         content["on_time_rate"]!.GetValue<string>().Should().Be(ToolDurations.Share(page.OnTimeRate));
-        content["series"]!["periods"]!.AsArray().Select(row => (row!["on_time"]!.GetValue<int>(), row["late"]!.GetValue<int>()))
+        content["series"]!["periods"]!.AsObject().Select(period => (period.Value!["on_time"]!.GetValue<int>(), period.Value["late"]!.GetValue<int>()))
             .Should().Equal(page.Series.Select(row => (row.OnTime, row.Late)));
         (page.Overdue, page.CompletedOnTime, page.CompletedLate).Should().Be((1, 1, 2), "Dan has one overdue, one on time and two late");
     }
@@ -329,6 +333,83 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
         content["over_estimate"]!.GetValue<int>().Should().Be(page.OverCount);
         content["over"]!.AsArray().Select(row => row!["key"]!.GetValue<string>()).Should().Equal(page.Over.Select(row => row.Key));
         page.EstimatedCount.Should().BePositive("a comparison of two empty reports would prove nothing");
+    }
+
+    [Fact]
+    public async Task Run_WithoutBy_GivesNoSeries_AndWritesNothingForWhatIsntThere()
+    {
+        await FinishedWork();
+
+        var completed = await Run(Asking(FourWeeks));
+        var deadlines = await Run(Asking(FourWeeks, "deadlines"));
+
+        Content(completed).AsObject().Select(property => property.Key).Should().Equal("report", "period", "total", "by_person", "by_project");
+        Content(completed)["period"]!.AsObject().Select(property => property.Key).Should().Equal("from", "to");
+        Content(deadlines).AsObject().Should().NotContainKey("series");
+        completed.Content.Should().NotContain("null");
+        completed.Filters!.By.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Run_ByTheWeek_GivesAtMost26Weeks_AndStepsALongerPeriodByMonths_SayingSo()
+    {
+        var halfAYear = await Run(Asking("\"from\":\"2026-05-04\",\"to\":\"2026-11-01\"" + ByWeek));
+        var aDayMore = await Run(Asking("\"from\":\"2026-05-03\",\"to\":\"2026-11-01\"" + ByWeek));
+
+        Content(halfAYear)["series"]!["by"]!.GetValue<string>().Should().Be("week");
+        Content(halfAYear)["series"]!["periods"]!.AsObject().Should().HaveCount(ReportTool.MaxWeeks);
+        Content(halfAYear)["series"]!.AsObject().Should().NotContainKey("note");
+        Content(aDayMore)["series"]!["by"]!.GetValue<string>().Should().Be("month");
+        Content(aDayMore)["series"]!["note"]!.GetValue<string>().Should().Contain("26 de săptămâni");
+        Content(aDayMore)["series"]!["periods"]!.AsObject().Select(period => period.Key)
+            .Should().Equal("2026-05-03", "2026-06-03", "2026-07-03", "2026-08-03", "2026-09-03", "2026-10-03");
+        aDayMore.Filters!.By.Should().Be(ReportGranularity.Month, "the filters say the step the series was given by");
+    }
+
+    [Fact]
+    public async Task Run_ListsAtMost20People_TheOnesWithMost_AndSaysHowManyAreLeftOut()
+    {
+        var ana = await CreatePerson("Ana Pop", "ana.pop@example.com");
+        var project = await CreateProject(builder => builder.WithKey("MUL").WithName("Mulți").OwnedBy(ana));
+        var tasks = new List<Kanabol.Domain.Tasks.TaskItem>();
+        for (var number = 1; number <= 22; number++)
+        {
+            var person = await CreatePerson($"Om {number:00}", $"om{number:00}@example.com");
+            // Om 22 finishes two tasks, so the first row is theirs.
+            for (var task = 0; task < (number == 22 ? 2 : 1); task++)
+            {
+                tasks.Add(Through(
+                    new TaskItemBuilder().InProject(project).CreatedBy(ana).WithTitle($"Task {number}.{task}").AssignedTo(person),
+                    October(5),
+                    ana,
+                    (DoneColumn(project), October(6))));
+            }
+        }
+
+        await AddTasks(project, [.. tasks]);
+
+        var completed = Content(await Run(Asking(FourWeeks)));
+        var workTime = Content(await Run(Asking(FourWeeks, "work_time")));
+
+        completed["total"]!.GetValue<int>().Should().Be(23);
+        completed["by_person"]!.AsArray().Should().HaveCount(ReportTool.MaxRows);
+        completed["by_person"]![0]!["name"]!.GetValue<string>().Should().Be("Om 22");
+        completed["people_not_listed"]!.GetValue<int>().Should().Be(2);
+        completed.AsObject().Should().NotContainKey("projects_not_listed", "the one project is listed");
+        workTime["by_person"]!.AsArray().Should().HaveCount(ReportTool.MaxRows);
+        workTime["people_not_listed"]!.GetValue<int>().Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("completed", 700)]
+    [InlineData("deadlines", 800)]
+    public async Task Run_OverAWholeYear_ByTheWeek_StaysShort(string report, int atMost)
+    {
+        await FinishedWork();
+
+        var run = await Run(Asking("\"from\":\"2025-11-02\",\"to\":\"2026-11-01\"" + ByWeek, report));
+
+        run.Content.Length.Should().BeLessThan(atMost, "a result is paid again at every later round; by the week it was over 2,000 characters");
     }
 
     private static string WorkRows(JsonNode content, string list, string name) =>

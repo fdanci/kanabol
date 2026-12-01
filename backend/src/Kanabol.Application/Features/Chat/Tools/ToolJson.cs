@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Kanabol.Application.Features.Chat.Tools;
 
@@ -18,18 +19,27 @@ public static class ToolJson
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
     };
 
+    private static readonly JsonSerializerOptions _withoutNulls = new(_options)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
     public static string Write(object value) => JsonSerializer.Serialize(value, _options);
 
-    /// <summary>Two objects written as one, the first one's names first: what every result of a tool starts with, then its own.</summary>
+    /// <summary>
+    /// Two objects written as one, the first one's names first: what every result of a tool starts with, then its
+    /// own. What isn't there isn't written: a null costs tokens at every later round and says nothing a missing
+    /// name doesn't.
+    /// </summary>
     public static string Write(object first, object second)
     {
-        var whole = JsonSerializer.SerializeToNode(first, _options)!.AsObject();
-        foreach (var (name, value) in JsonSerializer.SerializeToNode(second, _options)!.AsObject())
+        var whole = JsonSerializer.SerializeToNode(first, _withoutNulls)!.AsObject();
+        foreach (var (name, value) in JsonSerializer.SerializeToNode(second, _withoutNulls)!.AsObject())
         {
             whole[name] = value?.DeepClone();
         }
 
-        return whole.ToJsonString(_options);
+        return whole.ToJsonString(_withoutNulls);
     }
 
     /// <summary>False when the arguments aren't JSON. What is read may still be something other than an object.</summary>
