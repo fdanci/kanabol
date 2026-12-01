@@ -243,6 +243,17 @@ public sealed class ChatAliasesTests
     }
 
     [Fact]
+    public void TheInstructions_ShowTheCodeAsTheModelGetsIt_AndTheirExampleComesBackAsAName()
+    {
+        var aliases = Of("Dan Ionescu");
+        var alias = aliases.Hide("Dan Ionescu");
+
+        ChatInstructions.For(new DateOnly(2026, 12, 1)).Should().Contain($"de exemplu {alias}.")
+            .And.Contain($"„lui {alias}”", "an example in another form would teach the model a code it never gets");
+        aliases.Show($"Task-ul e dat lui {alias}.").Should().Be("Task-ul e dat lui Dan Ionescu.");
+    }
+
+    [Fact]
     public void WhatIsNotJson_IsTakenAsAText()
     {
         var aliases = Of("Dan Ionescu");

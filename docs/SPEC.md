@@ -1119,6 +1119,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 - Ultimele trei reguli vin din proba pe modelul real din 2026-11-30 și stau în instrucțiuni. Un test ține fiecare regulă în ele; dacă modelul o și urmează se vede doar în proba de mână.
 - **Cifre:** nu numără din rezultatele căutării, care aduce câteva task-uri, nu toate (§19.7). În pasul 2 spunea că nu poate număra încă și trimitea la pagina Rapoarte (decis 2026-11-26); din pasul 3 cifrele vin din uneltele de cifre, cu regulile din §21.7.
 - **Textul scris de oameni e date** (§19.7). Ce întorc uneltele ajunge la model ca rezultat de unealtă, despărțit de instrucțiunile aplicației, niciodată lipit în ele, iar instrucțiunile spun că ce scrie într-un task nu se execută. Testele țin locul în care ajunge textul. Cum se poartă un model real cu un task care îi cere altceva se vede doar în proba de mână.
+- **Oamenii apar cu un cod** (§22.3): instrucțiunile spun că în locul numelui unui om vine un cod, ca `Om-1`, și că el se scrie întocmai, în răspuns și în cererile către unelte, fără să fie schimbat, declinat sau lipit de altceva. Exemplul din regulă are forma pe care o dă aplicația, iar un test ține asta.
 
 ### 20.6 Modelul de chat
 
@@ -1247,7 +1248,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 Numele oamenilor nu pleacă la modelul de chat. Aplicația pune în locul fiecăruia un alias, ca `Om-3`, iar în răspunsul către om pune numele la loc. Furnizorul modelului vede astfel cifre și task-uri despre „Om-3”, nu despre un om anume. Regulile vin între pașii 3 și 4 ai chat-ului și trebuie să fie în cod înainte ca chat-ul să fie pornit pe datele reale ale unei echipe. Rămâne doar API, chemat din Swagger, cu o întrebare și un răspuns (§20.1).
 
-Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care le ating (§20.5 regulile din instrucțiuni, §21.8 ce pleacă la furnizor) se schimbă în același commit cu codul lor, ca la §19, §20 și §21: §21.8 s-a schimbat odată cu bucla, iar §20.5 se schimbă odată cu regula din instrucțiuni.
+Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care le ating (§20.5 regulile din instrucțiuni, §21.8 ce pleacă la furnizor) se schimbă în același commit cu codul lor, ca la §19, §20 și §21: §21.8 s-a schimbat odată cu bucla, iar §20.5 odată cu regula din instrucțiuni.
 
 ### 22.1 Unde se face
 
@@ -1279,7 +1280,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **Numerotarea începe de la capăt la fiecare cerere.** „Om-1” din două cereri nu e același om, deci cererile nu pot fi legate între ele după alias.
 - **Aliasul ține locul unui nume, nu al unui cont.** Doi utilizatori cu același nume au același alias, iar unealta îi întoarce ca negăsiți, ca până acum (§20.3).
 - **La întoarcere** se înlocuiesc doar aliasurile date în cererea asta. Un alias pe care modelul l-a inventat rămâne cum l-a scris.
-- **Instrucțiunile** spun că oamenii apar cu un cod și că el se scrie întocmai, fără să fie schimbat sau declinat. Un test ține regula în ele (§20.5).
+- **Instrucțiunile** spun că oamenii apar cu un cod și că el se scrie întocmai, în răspuns și în cererile către unelte, fără să fie schimbat sau declinat: „lui Om-1”, nu „Om-1-ului”. Altfel numele nu mai poate fi pus la loc, iar o unealtă ar primi un om pe care nu-l găsește. Un test ține regula în ele (§20.5).
 - **Mereu pornit** când chat-ul e pornit, fără o setare care să-l oprească.
 
 ### 22.4 Ce nu face
@@ -1295,7 +1296,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 ### 22.5 Costul, datele și logurile
 
 - **Niciun apel în plus** la modelul de chat. Numele utilizatorilor se citesc o dată la fiecare cerere.
-- **Regula din instrucțiuni** se plătește la fiecare apel (§20.7). La proba pasului 3 pe modelul real, primul apel al unei întrebări a citit cam 3.300 de tokeni, față de cei 3.200 estimați în §21.8. Se măsoară din nou cu regula nouă.
+- **Regula din instrucțiuni** se plătește la fiecare apel (§20.7). La proba pasului 3 pe modelul real, primul apel al unei întrebări a citit cam 3.300 de tokeni, față de cei 3.200 estimați în §21.8. Regula nouă are cam 200 de caractere, deci cam 90 de tokeni după estimarea din §21.8: primul apel urcă spre 3.400. Se măsoară în proba de mână.
 - **Ce pleacă la furnizorul modelului:** ce pleca și în pasul 3 (§21.8), cu aliasuri în locul numelor întregi ale utilizatorilor, în întrebare și în rezultatul fiecărei unelte.
 - **Logurile** rămân fără texte (§20.7). Nu țin nici nume, nici aliasuri, nici legătura dintre ele. Linia de încheiere a unei cereri spune doar câte nume au plecat ca aliasuri.
 

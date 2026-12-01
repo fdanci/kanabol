@@ -407,6 +407,9 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
     [InlineData("le spui cum le-ai primit, fără să le recalculezi")]
     [InlineData("spui că n-o ai: nu o estimezi și n-o compui din altele")]
     [InlineData("spui doar că e arhivat")]
+    [InlineData("Oamenii apar cu un cod în locul numelui")]
+    [InlineData("Scrii codul întocmai, și în răspuns, și în cererile către unelte")]
+    [InlineData("nu-l schimbi, nu-l declini și nu-i lipești nimic")]
     public async Task Handle_GivesTheModelEachRuleOfTheStep(string rule)
     {
         await AProject();
