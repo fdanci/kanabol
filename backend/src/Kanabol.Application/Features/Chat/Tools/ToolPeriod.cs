@@ -34,6 +34,19 @@ public sealed record ToolPeriod(DateOnly? From, DateOnly? To)
         return true;
     }
 
+    /// <summary>
+    /// The period with both its days, for a tool that can't run without them (SPEC section 21.2). With neither, the
+    /// last days of that count, today included, as the Reports page opens. With From alone, up to today, or that
+    /// one day when it is still to come. With To alone, the days of that count which end on it.
+    /// </summary>
+    public ToolPeriod Whole(DateOnly today, int days) => (From, To) switch
+    {
+        (not null, not null) => this,
+        (null, null) => new ToolPeriod(today.AddDays(1 - days), today),
+        ({ } from, null) => new ToolPeriod(from, from > today ? from : today),
+        (null, { } to) => new ToolPeriod(to.AddDays(1 - days), to),
+    };
+
     /// <summary>The midnight From starts at, on the zone's clock. Null without From.</summary>
     public DateTimeOffset? Start(TimeZoneInfo zone) => From is { } day ? StartOf(day, zone) : null;
 

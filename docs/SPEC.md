@@ -1165,17 +1165,18 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 | Task-ul după cheie | Un task, cu datele lui | Interogarea existentă (§21.5) |
 
 - **Unealta se alege după nume**, dintr-o listă de unelte înregistrate în aplicație. Bucla nu știe ce face fiecare. O unealtă pe care aplicația n-o are se întoarce modelului ca rezultat eșuat, fără să oprească cererea.
-- **De ales la implementare:** o unealtă pentru fiecare raport sau una singură, cu raportul ca parametru. Hotărăște măsurătoarea tokenilor din descrieri (§21.8).
+- **O singură unealtă pentru rapoarte**, `get_report`, cu raportul ca parametru (`report`), nu câte una pentru fiecare. Proiectul, omul și perioada sunt aceleași la toate patru, iar descrierea lor s-ar plăti de patru ori la fiecare apel: pe textele schițate, cam 710 tokeni pentru una singură, față de cam 1.540 pentru patru (§21.8). Rapoartele intră în ea pe rând, odată cu codul lor; primul e `completed`.
+- **Citirea unui raport e una singură**, într-o clasă a lui (`CompletedReport`), pe care o cheamă și handler-ul endpoint-ului, după ce verifică accesul, și unealta.
 
 ### 21.2 Parametrii și perioada
 
 - **Proiectul și omul** se dau ca la căutare (§20.3): proiectul prin cheie sau nume, omul prin nume, niciodată prin id. Se caută în bază, într-un singur loc pentru toate uneltele. O valoare negăsită se întoarce modelului ca negăsită, cu numele apropiate, fără să se ruleze nimic.
 - **Perioada** e în zile întregi, `from` și `to` amândouă incluse, în fusul orar al programului de lucru, ca la căutare.
-- **Fără perioadă în întrebare:** ultimele 30 de zile, cu ziua de azi, cum se deschide pagina Rapoarte (decis 2026-11-30). O pune aplicația când modelul nu dă una, iar rezultatul uneltei spune perioada folosită.
+- **Fără perioadă în întrebare:** ultimele 30 de zile, cu ziua de azi, cum se deschide pagina Rapoarte (decis 2026-11-30). O pune aplicația când modelul nu dă una, iar rezultatul uneltei spune perioada folosită și că a pus-o aplicația. Ziua de azi e cea din fusul programului de lucru. Doar cu prima zi, perioada ține până azi; doar cu ultima, sunt cele 30 de zile de până la ea.
 - **Răspunsul spune mereu perioada** și filtrele cifrelor. O cifră fără perioada ei nu se poate verifica pe pagina Rapoarte.
 - **Cel mult 366 de zile**, cât primesc rapoartele (§5.1.1). O cerere pe care raportul o refuză (o perioadă prea lungă, `from` după `to`) se întoarce modelului ca rezultat, cu ce e greșit, nu ca eroare a cererii de chat.
-- **Seria** e pe săptămâni sau pe luni, la task-urile terminate și la termene, cum o au rapoartele.
-- **De ales la implementare:** ce face „și arhivatele” la uneltele de cifre, pornind de la ce fac rapoartele azi: exclud task-urile arhivate înainte de finalizare (§5.1.1).
+- **Seria** e pe săptămâni sau pe luni (`by`, implicit săptămâni), la task-urile terminate și la termene, cum o au rapoartele. Fiecare perioadă a ei e numită după ziua de pe ceasul cu care a început perioada cerută, deci săptămâna de după schimbarea orei începe tot lunea.
+- **„Și arhivatele” nu schimbă cifrele.** Uneltele de rapoarte numără ce numără rapoartele (§5.1.1): și task-urile arhivate după ce au fost terminate, și pe cele din proiectele arhivate. Un proiect arhivat poate fi deci numit în cerere, orice ar fi ales omul la arhivate.
 
 ### 21.3 Accesul
 
@@ -1214,7 +1215,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 
 ### 21.8 Costul, datele și logurile
 
-- **Fiecare unealtă își adaugă descrierea la fiecare apel** (§20.7). La sfârșitul pasului 2, instrucțiunile și singura unealtă luau cam 1.760 de tokeni pe apel. Se măsoară din nou, cu uneltele noi.
+- **Fiecare unealtă își adaugă descrierea la fiecare apel** (§20.7). La sfârșitul pasului 2, primul apel al unei întrebări lua cam 1.830 de tokeni: instrucțiunile, singura unealtă și întrebarea. Se măsoară din nou, cu uneltele noi, pe modelul real. Până atunci tokenii unei descrieri se estimează din lungimea ei: adăugarea regulilor din 2026-11-30 a arătat cam 2,2 caractere la un token pentru textul românesc.
 - **Rezultatul unei unelte de cifre e scurt:** cifrele, perioada și filtrele folosite. De ales la implementare: în ce unități pleacă duratele și cât dintr-o serie lungă.
 - **Ce pleacă la furnizorul modelului**, pe lângă ce pleca în pasul 2: cifrele rapoartelor, cu numele oamenilor și ale proiectelor din ele. Comentariile și istoricul nu pleacă.
 - **Logurile** rămân fără întrebare, răspuns, cereri de unealtă și rezultate (§20.7). Țin cifre: câte cereri a primit fiecare fel de unealtă.

@@ -28,9 +28,11 @@ public static class DependencyInjection
             .AddScoped<WorkedTime>()
             .AddScoped<TaskVisibility>()
             .AddScoped<ReportAccess>()
+            .AddScoped<CompletedReport>()
             .AddScoped<TaskFinder>()
             .AddScoped<ToolNames>()
             .AddScoped<SearchTasksTool>()
+            .AddScoped<ReportTool>()
             .AddHandlersFrom(typeof(DependencyInjection).Assembly);
 
     public static IServiceCollection AddHandlersFrom(this IServiceCollection services, Assembly assembly)

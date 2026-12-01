@@ -80,6 +80,19 @@ public sealed class ToolPeriodTests
         open.End(_bucharest).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("{}", "2026-11-02", "2026-12-01", "neither day: the last 30, today included")]
+    [InlineData("""{"from":"2026-11-10"}""", "2026-11-10", "2026-12-01", "the first day alone: up to today")]
+    [InlineData("""{"from":"2026-12-24"}""", "2026-12-24", "2026-12-24", "a first day still to come: that one day")]
+    [InlineData("""{"to":"2026-10-31"}""", "2026-10-02", "2026-10-31", "the last day alone: the 30 that end on it")]
+    [InlineData("""{"from":"2026-01-01","to":"2026-03-31"}""", "2026-01-01", "2026-03-31", "both days: as they are")]
+    public void Whole_FillsInTheDaysThePeriodLacks(string json, string from, string to, string because)
+    {
+        var whole = Read(json).Whole(today: new DateOnly(2026, 12, 1), days: 30);
+
+        whole.Should().Be(new ToolPeriod(DateOnly.ParseExact(from, ToolPeriod.DayFormat), DateOnly.ParseExact(to, ToolPeriod.DayFormat)), because);
+    }
+
     [Fact]
     public void Day_IsTheDayInTheZone_NotInUtc()
     {
