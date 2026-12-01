@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Kanabol.Application.Abstractions.Messaging;
+using Kanabol.Application.Features.Reports;
 using Kanabol.Application.Features.Search;
 
 namespace Kanabol.Application.Features.Chat.Commands.AskChat;
@@ -15,14 +16,15 @@ public sealed record AskChatCommand(string Question, bool IncludeArchived = fals
 }
 
 /// <summary>
-/// The answer (SPEC section 20.4): the text, how it ended, the tasks it leans on, the searches it made, with the
-/// filters each ran with, and the tokens used.
+/// The answer (SPEC sections 20.4 and 21.6): the text, how it ended, the tasks it leans on, the searches it made
+/// and the figures it asked for, with the filters each ran with, and the tokens used.
 /// </summary>
 public sealed record ChatAnswerDto(
     string Text,
     [property: JsonConverter(typeof(JsonStringEnumConverter<ChatOutcome>))] ChatOutcome Outcome,
     IReadOnlyList<ChatSourceDto> Sources,
     IReadOnlyList<ChatSearchDto> Searches,
+    IReadOnlyList<ChatFiguresDto> Figures,
     ChatTokensDto Tokens);
 
 /// <summary>How the answer ended.</summary>
@@ -57,6 +59,20 @@ public sealed record ChatSearchDto(
     [property: JsonConverter(typeof(JsonStringEnumConverter<SearchDate>))] SearchDate Date,
     bool IncludeArchived,
     int Found);
+
+/// <summary>
+/// The figures one call of the model got, with the filters they are of: a figure has no source, since a report
+/// isn't a task, so the answer says where each came from. Kind is completed, cycle_time, deadlines or work_time
+/// for a report, and tasks_now for the count of the tasks as they are, which has no period. From and To are
+/// whole days, both included. By is the step of the series, null when the figures came without one.
+/// </summary>
+public sealed record ChatFiguresDto(
+    string Kind,
+    string? Project,
+    string? Person,
+    DateOnly? From,
+    DateOnly? To,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<ReportGranularity>))] ReportGranularity? By);
 
 /// <summary>The tokens of the question: the searches' texts, and what the chat model read and wrote over all its rounds.</summary>
 public sealed record ChatTokensDto(int Search, int Input, int Output);

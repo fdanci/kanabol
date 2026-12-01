@@ -1,5 +1,6 @@
 using Kanabol.Application.Abstractions;
 using Kanabol.Application.Common;
+using Kanabol.Application.Features.Reports;
 
 namespace Kanabol.Application.Features.Chat.Tools;
 
@@ -32,4 +33,17 @@ public sealed record ToolRun(string Content, bool Failed)
 
     /// <summary>The filters a search ran with, null for a call that searched nothing.</summary>
     public SearchFilters? Search { get; init; }
+
+    /// <summary>The figures a call gave and the filters they are of, null for a call that gave none.</summary>
+    public FigureFilters? Figures { get; init; }
+}
+
+/// <summary>
+/// The figures one call gave, in the words the answer shows (SPEC section 21.6). Kind is the report, as the model
+/// names it (completed, cycle_time, deadlines, work_time), or tasks_now for the count of the tasks as they are,
+/// which has no period. The days are both included. By is the step of the series, null when there was none.
+/// </summary>
+public sealed record FigureFilters(string Kind, string? Project, string? Person, DateOnly? From, DateOnly? To, ReportGranularity? By)
+{
+    public const string TasksNow = "tasks_now";
 }

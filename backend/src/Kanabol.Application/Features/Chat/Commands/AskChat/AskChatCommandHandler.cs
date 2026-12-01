@@ -82,17 +82,18 @@ public sealed class AskChatCommandHandler(
                 var text = ended is ChatOutcome.Answered or ChatOutcome.CutShort ? reply.Text : "";
                 var sources = Sources(text, runs);
                 logger.LogInformation(
-                    "The chat ended as {Outcome} after {RoundCount} tool rounds and {SearchCount} searches, with {InputTokens} tokens read and {OutputTokens} written, {SearchTokens} for the searches, {SourceCount} sources, in {ElapsedMs:0} ms; tools asked for: {ToolCalls}",
+                    "The chat ended as {Outcome} after {RoundCount} tool rounds, {SearchCount} searches and {FigureCount} calls for figures, with {InputTokens} tokens read and {OutputTokens} written, {SearchTokens} for the searches, {SourceCount} sources, in {ElapsedMs:0} ms; tools asked for: {ToolCalls}",
                     ended,
                     rounds,
                     runs.Count(run => run.Search is not null),
+                    runs.Count(run => run.Figures is not null),
                     input,
                     output,
                     runs.Sum(run => run.SearchTokens),
                     sources.Count,
                     Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                     string.Join(' ', asked.OrderBy(tool => tool.Key, StringComparer.Ordinal).Select(tool => $"{tool.Key}:{tool.Value}")));
-                return new ChatAnswerDto(text, ended, sources, Searches(runs), new ChatTokensDto(runs.Sum(run => run.SearchTokens), input, output));
+                return new ChatAnswerDto(text, ended, sources, Searches(runs), Figures(runs), new ChatTokensDto(runs.Sum(run => run.SearchTokens), input, output));
             }
 
             rounds++;
@@ -162,6 +163,13 @@ public sealed class AskChatCommandHandler(
         var match = Regex.Match(text, $@"(?<![\p{{L}}\p{{N}}-]){Regex.Escape(key)}(?![\p{{N}}])", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
         return match.Success ? match.Index : -1;
     }
+
+    /// <summary>The figures the model got, in the order it asked for them; a call that ran nothing isn't one.</summary>
+    private static List<ChatFiguresDto> Figures(IReadOnlyList<ToolRun> runs) =>
+    [
+        .. runs.Where(run => run.Figures is not null)
+            .Select(run => new ChatFiguresDto(run.Figures!.Kind, run.Figures.Project, run.Figures.Person, run.Figures.From, run.Figures.To, run.Figures.By)),
+    ];
 
     private static List<ChatSearchDto> Searches(IReadOnlyList<ToolRun> runs) =>
     [

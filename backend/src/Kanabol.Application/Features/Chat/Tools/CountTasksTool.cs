@@ -37,7 +37,10 @@ public sealed class CountTasksTool(ToolNames names, TaskCountsReport counts) : I
     async Task<Result<ToolRun>> IChatTool.RunAsync(string arguments, bool includeArchived, CancellationToken ct)
     {
         var run = await RunAsync(arguments, ct);
-        return new ToolRun(run.Content, run.Failed);
+        return new ToolRun(run.Content, run.Failed)
+        {
+            Figures = run.Filters is { } ran ? new FigureFilters(FigureFilters.TasksNow, ran.Project, ran.Person, null, null, null) : null,
+        };
     }
 
     /// <summary>One call of the model. Arguments that can't be read and a name that isn't found are results for the model to read.</summary>

@@ -4,6 +4,7 @@ using Kanabol.Application.Common;
 using Kanabol.Application.Features.Chat;
 using Kanabol.Application.Features.Chat.Commands.AskChat;
 using Kanabol.Application.Features.Chat.Tools;
+using Kanabol.Application.Features.Reports;
 using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Search.Commands.EmbedTasks;
 using Kanabol.Application.Features.Tasks;
@@ -285,6 +286,41 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
         answer.Sources.Select(source => source.Key).Should().Equal("WRK-1", asked.Key);
         answer.Sources[0].Should().Be(new ChatSourceDto(over.Id, "WRK-1", "Migrarea bazei", other.Id, "WRK", "Lucru", false));
         answer.Searches.Should().BeEmpty("no search was made, and the answer still has sources");
+    }
+
+    // SPEC section 21.6: a figure has no source, so the answer says which figures were asked for, and of what.
+    [Fact]
+    public async Task Handle_SaysWhichFiguresTheModelGot_WithTheFiltersEachRanWith_AndNotTheCallsThatRanNothing()
+    {
+        await AProject();
+        _chat.AskFor(
+                (ReportTool.Name, """{"report":"deadlines","project":"sup","from":"2026-10-05","to":"2026-11-01","by":"week"}"""),
+                (CountTasksTool.Name, "{}"),
+                (ReportTool.Name, """{"report":"completed","project":"Contabilitate"}"""),
+                (ReportTool.Name, """{"report":"sales"}"""))
+            .AskFor((ReportTool.Name, """{"report":"cycle_time","from":"2026-10-05","to":"2026-11-01"}"""))
+            .Answer("Niciun task terminat și niciunul deschis.");
+
+        var answer = await Answer();
+
+        answer.Figures.Should().Equal(
+            new ChatFiguresDto("deadlines", "Suport (SUP)", null, new DateOnly(2026, 10, 5), new DateOnly(2026, 11, 1), ReportGranularity.Week),
+            new ChatFiguresDto("tasks_now", null, null, null, null, null),
+            new ChatFiguresDto("cycle_time", null, null, new DateOnly(2026, 10, 5), new DateOnly(2026, 11, 1), null));
+        answer.Searches.Should().BeEmpty();
+        answer.Sources.Should().BeEmpty("a figure has no source");
+    }
+
+    [Fact]
+    public async Task Handle_PastTheLimitOfRounds_StillSaysTheFiguresItGot()
+    {
+        await AProject();
+        _chat.AskFor((CountTasksTool.Name, "{}")).AskFor((CountTasksTool.Name, """{"project":"SUP"}""")).AskFor((CountTasksTool.Name, "{}"));
+
+        var answer = await Answer();
+
+        answer.Outcome.Should().Be(ChatOutcome.RoundLimit);
+        answer.Figures.Select(figures => figures.Project).Should().Equal(null, "Suport (SUP)");
     }
 
     // SPEC section 21.1: the loop picks each tool by the name the call gives, and knows nothing more about it.

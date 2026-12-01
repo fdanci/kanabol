@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Kanabol.Api.Tests.Projects;
 using Kanabol.Api.Tests.Support;
 using Kanabol.Application.Abstractions;
@@ -101,7 +102,8 @@ public sealed class ChatEndpointTests(ApiFixture api) : ProjectApiTest(api)
     {
         await ATask();
         var token = await TokenWith(Permissions.ChatUse);
-        Model.AskFor((ReportTool.Name, """{"report":"completed"}"""), (CountTasksTool.Name, "{}")).Answer("Un task deschis, niciunul terminat.");
+        Model.AskFor((ReportTool.Name, """{"report":"completed","from":"2026-10-05","to":"2026-11-01","by":"month"}"""), (CountTasksTool.Name, "{}"))
+            .Answer("Un task deschis, niciunul terminat.");
 
         var response = await Post(_chatting, token, new { question = "Câte task-uri sunt deschise și câte s-au terminat?" });
 
@@ -112,6 +114,16 @@ public sealed class ChatEndpointTests(ApiFixture api) : ProjectApiTest(api)
         results.Should().HaveCount(2).And.OnlyContain(result => !result.Failed);
         results[0].Content.Should().Contain("\"total\":0");
         results[1].Content.Should().Contain("\"open\":1").And.Contain("Chat (CHT)");
+        var figures = json.RootElement.GetProperty("figures").EnumerateArray().ToList();
+        figures.Should().HaveCount(2);
+        figures[0].GetProperty("kind").GetString().Should().Be("completed");
+        figures[0].GetProperty("from").GetString().Should().Be("2026-10-05");
+        figures[0].GetProperty("to").GetString().Should().Be("2026-11-01");
+        figures[0].GetProperty("by").GetString().Should().Be("Month");
+        figures[0].GetProperty("project").ValueKind.Should().Be(JsonValueKind.Null);
+        figures[1].GetProperty("kind").GetString().Should().Be("tasks_now");
+        figures[1].GetProperty("from").ValueKind.Should().Be(JsonValueKind.Null);
+        json.RootElement.GetProperty("searches").GetArrayLength().Should().Be(0);
     }
 
     [Fact]
@@ -184,7 +196,7 @@ public sealed class ChatEndpointTests(ApiFixture api) : ProjectApiTest(api)
         (await Post(_chatting, token, new { question = Question })).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var logs = Api.Searching.Logs.Events;
-        logs.Should().Contain(entry => entry.RenderMessage(null).StartsWith("The chat ended as Answered after 1 tool rounds and 1 searches", StringComparison.Ordinal));
+        logs.Should().Contain(entry => entry.RenderMessage(null).StartsWith("The chat ended as Answered after 1 tool rounds, 1 searches and 0 calls for figures", StringComparison.Ordinal));
         foreach (var text in new[] { Question, Query, Written })
         {
             logs.Should().NotContain(entry =>

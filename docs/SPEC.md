@@ -1105,7 +1105,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 
 - **Textul**, în română.
 - **Sursele:** doar task-urile pe care răspunsul le numește și pe care o unealtă a cererii chiar le-a întors (decis 2026-11-26; din pasul 3, orice unealtă, nu doar căutarea, §21.6). Le stabilește aplicația, din rezultatele uneltelor, nu modelul: o cheie pe care modelul o scrie fără s-o fi primit nu ajunge sursă.
-- **Filtrele folosite:** proiectul, omul, perioada cu felul datei, arhivatele.
+- **Filtrele folosite:** proiectul, omul, perioada cu felul datei, arhivatele, pentru fiecare căutare (`searches`). Din pasul 3, și cifrele cerute, cu filtrele lor (`figures`, §21.6).
 - **Tokenii:** ai căutărilor și ai modelului de chat, la intrare și la ieșire.
 - **Cum s-a încheiat** (`outcome`): `Answered`, cu răspunsul întreg; `CutShort`, cu începutul lui, tăiat la limita de tokeni; `RoundLimit` și `Refused`, fără text. Sursele se caută doar într-un text scris de model.
 - **O cheie e numită** când apare întreagă în text: `SUP-1` nu e numit de `SUP-12`.
@@ -1209,7 +1209,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 ### 21.6 Răspunsul
 
 - **Sursele:** task-urile pe care răspunsul le numește și pe care le-a întors orice unealtă a cererii: căutarea, task-ul după cheie, lista depășirilor de la timpul lucrat. Le stabilește tot aplicația, din rezultatele uneltelor (§20.4). Fiecare unealtă îi dă buclei, pe lângă textul pentru model, task-urile din el; un răspuns poate avea deci surse fără nicio căutare. O unealtă care doar numără nu dă niciun task.
-- **Cifrele nu au surse**, pentru că un raport nu e un task. Răspunsul endpoint-ului spune în schimb ce unelte de cifre s-au cerut, cu ce filtre și pe ce perioadă, ca pagina din pasul 5 să le poată arăta. Forma se alege la implementare.
+- **Cifrele nu au surse**, pentru că un raport nu e un task. Răspunsul endpoint-ului spune în schimb, în `figures`, ce cifre a primit modelul, în ordinea în care le-a cerut, ca pagina din pasul 5 să le poată arăta. Fiecare are `kind` (`completed`, `cycle_time`, `deadlines` sau `work_time` pentru un raport, `tasks_now` pentru numărătoarea task-urilor de acum), `project` și `person`, cu numele găsite, `from` și `to`, zile întregi amândouă incluse, și `by`, pasul seriei. Ce n-a fost dat e `null`: numărătoarea n-are perioadă, iar un raport fără serie n-are `by`. O cerere care n-a rulat nimic, cu un nume negăsit sau cu argumente greșite, nu apare, ca la căutări. La limita de runde, cifrele primite până atunci rămân în răspuns.
 - **Tokenii** se scriu ca până acum (§20.7). Uneltele de cifre nu cheamă modelul de vectorizare, deci nu adaugă tokeni de căutare.
 
 ### 21.7 Ce nu face

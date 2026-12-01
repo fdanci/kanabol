@@ -166,7 +166,11 @@ public sealed class ReportTool(
     async Task<Result<ToolRun>> IChatTool.RunAsync(string arguments, bool includeArchived, CancellationToken ct)
     {
         var run = await RunAsync(arguments, ct);
-        return new ToolRun(run.Content, run.Failed) { Tasks = run.Tasks };
+        return new ToolRun(run.Content, run.Failed)
+        {
+            Tasks = run.Tasks,
+            Figures = run.Filters is { } ran ? new FigureFilters(ran.Report, ran.Project, ran.Person, ran.From, ran.To, ran.By) : null,
+        };
     }
 
     private static object Completed(CompletedReportDto report, Step? step) => new
