@@ -244,6 +244,23 @@ public sealed class ReportsEndpointTests(ApiFixture api) : ProjectApiTest(api)
             .Should().Be(HttpStatusCode.OK);
     }
 
+    // SPEC section 21.3: chat.use gives the figures in the chat, through its tool, never on these endpoints.
+    [Theory]
+    [InlineData(Completed)]
+    [InlineData(CycleTime)]
+    [InlineData(Deadlines)]
+    [InlineData(WorkTime)]
+    public async Task Report_WithOnlyChatUse_IsRefused_AsForAnyoneWithoutReportsView(string report)
+    {
+        var (_, _, kan, _) = await OctobersWork();
+        var token = await TokenOf(await Person("Carla Chat", Permissions.ChatUse));
+
+        (await FieldErrorsFrom(await Send(HttpMethod.Get, $"{report}?{October}", token))).Should().Equal("projectId");
+        var ofAProject = await Send(HttpMethod.Get, $"{report}?{October}&projectId={kan.Id}", token);
+        ofAProject.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await CodeFrom(ofAProject)).Should().Be("Project.OwnerRequired");
+    }
+
     [Fact]
     public async Task Report_ForAnOutsider_Returns403OwnerRequired()
     {

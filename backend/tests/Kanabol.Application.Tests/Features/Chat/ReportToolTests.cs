@@ -6,6 +6,7 @@ using Kanabol.Application.Features.Reports.Queries.GetCycleTimeReport;
 using Kanabol.Application.Features.Reports.Queries.GetDeadlinesReport;
 using Kanabol.Application.Features.Reports.Queries.GetWorkTimeReport;
 using Kanabol.Application.Tests.Features.Reports;
+using Kanabol.Domain.Authorization;
 using Kanabol.Tests.Shared.Builders;
 using Kanabol.Tests.Shared.Database;
 using Microsoft.Extensions.DependencyInjection;
@@ -410,6 +411,29 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
         var run = await Run(Asking("\"from\":\"2025-11-02\",\"to\":\"2026-11-01\"" + ByWeek, report));
 
         run.Content.Length.Should().BeLessThan(atMost, "a result is paid again at every later round; by the week it was over 2,000 characters");
+    }
+
+    // SPEC section 21.3: chat.use is enough for the figures, without reports.view and without a role in a project.
+    [Theory]
+    [InlineData("completed", "total", 7)]
+    [InlineData("cycle_time", "tasks", 7)]
+    [InlineData("deadlines", "completed_on_time", 2)]
+    [InlineData("work_time", "tasks", 7)]
+    public async Task Run_ForSomeoneWithOnlyChatUse_GivesTheFiguresOfEveryProject_WhichTheReportsEndpointRefusesThem(string report, string figure, int expected)
+    {
+        var team = await FinishedWork();
+        SignIn(await CreatePerson("Carla Chat", "carla@example.com"));
+        HoldsInToken(Permissions.ChatUse);
+        var fromThePage = await Ask<GetCompletedReportQuery, CompletedReportDto>(new GetCompletedReportQuery(_pageFrom, _pageTo, team.Kan.Id, null, ReportGranularity.Week));
+
+        var ofEveryProject = await Run(Asking(FourWeeks, report));
+        var ofOneProject = await Run(Asking(FourWeeks + ",\"project\":\"KAN\"", report));
+
+        fromThePage.IsFailure.Should().BeTrue("the Reports page stays on reports.view, or an owner of the project");
+        fromThePage.Error.Code.Should().Be("Project.OwnerRequired");
+        ofEveryProject.Failed.Should().BeFalse();
+        Content(ofEveryProject)[figure]!.GetValue<int>().Should().Be(expected, "the figures are of every project, as with reports.view");
+        ofOneProject.Filters!.Project.Should().Be("Kanabol (KAN)", "a project they aren't in can be named too");
     }
 
     private static string WorkRows(JsonNode content, string list, string name) =>

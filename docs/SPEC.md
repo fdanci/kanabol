@@ -241,7 +241,7 @@ tasks.archive       reports.view        settings.manage
 columns.manage      chat.use
 ```
 
-`chat.use` (grupul 25) e a căutării după sens și, din pasul 2, a chat-ului. Citește singură peste toate proiectele, fără `projects.view_all`, deci se dă doar cui are voie să vadă tot (§19.6).
+`chat.use` (grupul 25) e a căutării după sens și, din pasul 2, a chat-ului. Citește singură peste toate proiectele, fără `projects.view_all`, deci se dă doar cui are voie să vadă tot (§19.6). Din pasul 3 dă în chat și cifrele rapoartelor, fără `reports.view`; pagina Rapoarte și endpoint-urile ei rămân cu `reports.view` (§21.3).
 
 `tasks.create` se verifică pe lângă apartenența la proiect: creezi task-uri doar în proiectele în care ești membru și doar dacă rolul tău are permisiunea (UI §7.4). Apartenența e cea reală, un rând în `project_members`, nu cea derivată din `projects.view_all` sau `projects.manage`: cine administrează un proiect străin se adaugă întâi ca membru. Un rol poate deci vedea un proiect fără să poată adăuga task-uri în el.
 
@@ -1184,6 +1184,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 - **`chat.use` ajunge pentru cifre** (decis 2026-11-30). Uneltele nu cer `reports.view` și nu se uită la rolul pe proiect. E regula de la căutare (§19.6): permisiunea chat-ului dă citire peste toate proiectele, deci se dă doar cui are voie să vadă tot.
 - **Pagina Rapoarte și endpoint-urile `/api/reports` nu se schimbă:** cer în continuare `reports.view` sau un owner al proiectului cerut (§5.1.1). Cine are doar `chat.use` primește cifre în chat, dar nu deschide pagina.
 - Regula de acces rămâne a aplicației, în codul ei. Modelul nu hotărăște ce are voie să vadă cel care întreabă (§20.2).
+- **Unde stă fiecare verificare:** `chat.use` se cere pe endpoint-ul chat-ului, din token. Unealta de rapoarte nu trece prin `ReportAccess`, verificarea endpoint-urilor `/api/reports`: citește raportul direct, din clasa lui (§21.1). Testele țin amândouă părțile, pentru fiecare dintre cele patru rapoarte: cine are doar `chat.use` primește cifrele tuturor proiectelor de la unealtă și e refuzat de endpoint-ul raportului.
 
 ### 21.4 Numărătoarea
 
