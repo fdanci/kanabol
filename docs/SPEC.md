@@ -1191,7 +1191,10 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 - **De ce există:** cele patru rapoarte numără ce s-a terminat, cât a durat, termenele și timpul lucrat. Niciunul nu spune câte task-uri sunt acum, deci „câte task-uri are echipa X?” n-ar primi o cifră.
 - **Ce numără** (decis 2026-11-30): task-urile de acum, pe proiecte și pe coloane, cu filtru de proiect și de om. Nu are perioadă: e starea din momentul întrebării.
 - **Cum:** o interogare nouă a aplicației, fixă și doar de citire, cu filtre, ca rapoartele.
-- **De ales la implementare:** ce înseamnă „deschis” și dacă numără și pe prioritate.
+- **Deschis** înseamnă neterminat: în orice coloană în afară de „Gata”. **Terminat** înseamnă în „Gata” și încă pe board. Rezultatul le dă pe amândouă, ca „câte task-uri are echipa X?” să primească un răspuns limpede.
+- **Arhivatele nu se numără**, nici task-urile arhivate, nici proiectele arhivate, orice ar fi ales omul la „și arhivatele”: un proiect arhivat nu mai are nimic în lucru, ca la task-urile cu termenul depășit (§5.1.1). Un proiect arhivat numit în cerere se întoarce deci ca negăsit.
+- **Pe prioritate** se numără doar task-urile deschise, de la cea mai mare, și doar prioritățile care au ceva.
+- **Unealta** e `count_tasks`, cu proiectul și omul ca singuri parametri. Proiectul cerut apare și când n-are niciun task: zero e un răspuns. Rezultatul are marginile din §21.8: cel mult 20 de proiecte, cele cu mai multe task-uri deschise întâi, iar din fiecare doar coloanele care au ceva.
 
 ### 21.5 Task-ul după cheie
 

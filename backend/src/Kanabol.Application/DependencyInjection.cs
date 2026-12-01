@@ -32,10 +32,12 @@ public static class DependencyInjection
             .AddScoped<CycleTimeReport>()
             .AddScoped<DeadlinesReport>()
             .AddScoped<WorkTimeReport>()
+            .AddScoped<TaskCountsReport>()
             .AddScoped<TaskFinder>()
             .AddScoped<ToolNames>()
             .AddScoped<SearchTasksTool>()
             .AddScoped<ReportTool>()
+            .AddScoped<CountTasksTool>()
             .AddHandlersFrom(typeof(DependencyInjection).Assembly);
 
     public static IServiceCollection AddHandlersFrom(this IServiceCollection services, Assembly assembly)
