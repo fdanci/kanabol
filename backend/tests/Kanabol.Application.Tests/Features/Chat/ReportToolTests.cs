@@ -318,6 +318,21 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
         run.Filters!.By.Should().BeNull();
     }
 
+    // SPEC section 21.6: the tasks over their estimate can become sources of the answer, so the run keeps them.
+    [Fact]
+    public async Task Run_WorkTime_KeepsTheTasksOverTheirEstimate_WithWhatASourceShows()
+    {
+        var work = await WorkDone();
+
+        var run = await Run(Asking(FourWeeks, "work_time"));
+        var completed = await Run(Asking(FourWeeks));
+
+        run.Tasks.Should().Equal(
+            new ToolTask(work.WtmTasks[0].Id, "WTM-1", "Peste estimare", work.Wtm.Id, "WTM", "Timp", false),
+            new ToolTask(work.WtmTasks[4].Id, "WTM-5", "Peste, peste weekend", work.Wtm.Id, "WTM", "Timp", false));
+        completed.Tasks.Should().BeEmpty("a count names no task");
+    }
+
     [Fact]
     public async Task Run_WorkTime_GivesTheNumbersTheReportsEndpointGives_OnTheSameFilters()
     {

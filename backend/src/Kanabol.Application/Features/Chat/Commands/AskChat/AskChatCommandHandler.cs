@@ -19,7 +19,7 @@ namespace Kanabol.Application.Features.Chat.Commands.AskChat;
 /// The tools are the ones registered, each picked by the name a call gives; the loop doesn't know what any of them
 /// does, and a name none of them has goes back as a failed result. The model never touches the database: it asks,
 /// and this code runs. Each call the model answered is recorded with its tokens, at once, so a later failure
-/// doesn't lose it. The sources are set here, from what the searches gave back, not by the model. The logs hold
+/// doesn't lose it. The sources are set here, from the tasks the tools gave back, not by the model. The logs hold
 /// numbers and the tools' own names, never a text.
 /// </summary>
 public sealed class AskChatCommandHandler(
@@ -127,8 +127,9 @@ public sealed class AskChatCommandHandler(
     }
 
     /// <summary>
-    /// The tasks the text names by key, among those a search of this question gave back, in the order the text
-    /// names them. A key the model wrote without having got it matches nothing here.
+    /// The tasks the text names by key, among those a tool of this question gave back, in the order the text names
+    /// them: found by a search, brought by their key, or listed as over their estimate (SPEC section 21.6). A key
+    /// the model wrote without having got it matches nothing here.
     /// </summary>
     private static List<ChatSourceDto> Sources(string text, IReadOnlyList<ToolRun> runs)
     {

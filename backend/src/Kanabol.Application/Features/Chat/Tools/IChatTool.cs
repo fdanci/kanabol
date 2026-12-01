@@ -24,6 +24,7 @@ public interface IChatTool
 /// </summary>
 public sealed record ToolRun(string Content, bool Failed)
 {
+    /// <summary>Found by a search, brought by its key, or listed as over its estimate: any of them the answer may name.</summary>
     public IReadOnlyList<ToolTask> Tasks { get; init; } = [];
 
     /// <summary>The tokens the embedding model used for a search's text; nothing for the other tools.</summary>

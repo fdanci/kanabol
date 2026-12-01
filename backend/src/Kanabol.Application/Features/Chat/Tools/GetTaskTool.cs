@@ -41,7 +41,7 @@ public sealed class GetTaskTool(IAppDbContext db, ICurrentUser currentUser, Work
     async Task<Result<ToolRun>> IChatTool.RunAsync(string arguments, bool includeArchived, CancellationToken ct)
     {
         var run = await RunAsync(arguments, includeArchived, ct);
-        return new ToolRun(run.Content, run.Failed);
+        return new ToolRun(run.Content, run.Failed) { Tasks = run.Task is null ? [] : [run.Task] };
     }
 
     /// <summary>

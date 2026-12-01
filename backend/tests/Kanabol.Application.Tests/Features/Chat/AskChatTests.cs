@@ -11,7 +11,10 @@ using Kanabol.Application.Features.Tasks.Commands.ArchiveTask;
 using Kanabol.Application.Tests.Features.Tasks;
 using Kanabol.Domain.Chat;
 using Kanabol.Domain.Projects;
+using Kanabol.Domain.Settings;
+using Kanabol.Domain.Tasks;
 using Kanabol.Domain.Users;
+using Kanabol.Tests.Shared.Builders;
 using Kanabol.Tests.Shared.Database;
 using Kanabol.Tests.Shared.Fakes;
 using Microsoft.EntityFrameworkCore;
@@ -256,6 +259,32 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
         results.Should().ContainSingle().Which.Should().Match<ChatToolResult>(result => result.Failed && result.Content.Contains("unknown_tool"));
         results[0].Content.Should().ContainAll("search_tasks", "get_report", "count_tasks", "get_task").And.NotContain("delete_tasks");
         answer.Searches.Should().BeEmpty();
+    }
+
+    // SPEC section 21.6: a source is a task the answer names and any tool gave back, not only a search.
+    [Fact]
+    public async Task Handle_TakesItsSourcesFromAnyTool_TheTaskBroughtByItsKey_AndTheOnesOverTheirEstimate()
+    {
+        var project = await AProject();
+        var asked = await ATask(project, "Raport lunar pentru client", _east);
+        var other = await AProject("WRK", "Lucru");
+        var over = new TaskItemBuilder().InProject(other).CreatedBy(_owner!).WithNumber(1).WithTitle("Migrarea bazei").Build();
+        var hours = new WorkingHours(WorkSchedule.Default(), TimeZoneInfo.Utc);
+        over.CreatedAt = new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero);
+        over.SetEstimate(60, _owner!.Id, over.CreatedAt);
+        over.MoveTo(ColumnAt(other, 1), 0, _owner.Id, new DateTimeOffset(2026, 10, 5, 9, 0, 0, TimeSpan.Zero), hours: hours);
+        over.MoveTo(DoneColumn(other), 0, _owner.Id, new DateTimeOffset(2026, 10, 5, 13, 0, 0, TimeSpan.Zero), hours: hours);
+        await AddTasks(other, over);
+        _chat.AskFor(
+                (GetTaskTool.Name, $$"""{"key":"{{asked.Key}}"}"""),
+                (ReportTool.Name, """{"report":"work_time","from":"2026-10-05","to":"2026-10-11"}"""))
+            .Answer($"WRK-1 a depășit estimarea; {asked.Key} e raportul lunar. Despre SUP-99 nu știu nimic.");
+
+        var answer = await Answer();
+
+        answer.Sources.Select(source => source.Key).Should().Equal("WRK-1", asked.Key);
+        answer.Sources[0].Should().Be(new ChatSourceDto(over.Id, "WRK-1", "Migrarea bazei", other.Id, "WRK", "Lucru", false));
+        answer.Searches.Should().BeEmpty("no search was made, and the answer still has sources");
     }
 
     // SPEC section 21.1: the loop picks each tool by the name the call gives, and knows nothing more about it.

@@ -42,7 +42,7 @@ public enum ChatOutcome
 }
 
 /// <summary>
-/// A task the answer names and a search of this question gave back: the application sets the sources, not the
+/// A task the answer names and a tool of this question gave back: the application sets the sources, not the
 /// model, so a key the model only wrote is never one.
 /// </summary>
 public sealed record ChatSourceDto(Guid Id, string Key, string Title, Guid ProjectId, string ProjectKey, string ProjectName, bool Archived);

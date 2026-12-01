@@ -2,6 +2,7 @@ using Kanabol.Application.Abstractions;
 using Kanabol.Application.Common;
 using Kanabol.Application.Features.Reports;
 using Kanabol.Application.Features.Settings;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Kanabol.Application.Features.Chat.Tools;
@@ -20,6 +21,7 @@ namespace Kanabol.Application.Features.Chat.Tools;
 /// a list has 20 rows at most, and what isn't there isn't written.
 /// </summary>
 public sealed class ReportTool(
+    IAppDbContext db,
     ToolNames names,
     CompletedReport completed,
     CycleTimeReport cycleTime,
@@ -101,13 +103,25 @@ public sealed class ReportTool(
             : null;
         var step = by is null ? null : new Step(by.Value, tooLongForWeeks ? $"Perioada are peste {MaxWeeks} de săptămâni: seria e pe luni." : null);
         var filters = new ReportFilters(Written(asked.Report), named.Project?.Label, named.Person?.Name, period.From.Value, period.To.Value, by);
-        var figures = asked.Report switch
+        IReadOnlyList<ToolTask> tasks = [];
+        object figures;
+        switch (asked.Report)
         {
-            ReportKind.Completed => Completed(await completed.ReadAsync(filter, by ?? ReportGranularity.Week, ct), step),
-            ReportKind.CycleTime => CycleTime(await cycleTime.ReadAsync(filter, ct)),
-            ReportKind.Deadlines => Deadlines(await deadlines.ReadAsync(filter, by ?? ReportGranularity.Week, ct), step),
-            _ => WorkTime(await workTime.ReadAsync(filter, ct)),
-        };
+            case ReportKind.Completed:
+                figures = Completed(await completed.ReadAsync(filter, by ?? ReportGranularity.Week, ct), step);
+                break;
+            case ReportKind.CycleTime:
+                figures = CycleTime(await cycleTime.ReadAsync(filter, ct));
+                break;
+            case ReportKind.Deadlines:
+                figures = Deadlines(await deadlines.ReadAsync(filter, by ?? ReportGranularity.Week, ct), step);
+                break;
+            default:
+                var worked = await workTime.ReadAsync(filter, ct);
+                figures = WorkTime(worked);
+                tasks = await Named(worked.Over, ct);
+                break;
+        }
         var content = ToolJson.Write(
             new
             {
@@ -122,7 +136,28 @@ public sealed class ReportTool(
                 person = filters.Person,
             },
             figures);
-        return new ReportToolRun(content, Failed: false, filters);
+        return new ReportToolRun(content, Failed: false, filters) { Tasks = tasks };
+    }
+
+    /// <summary>
+    /// The tasks over their estimate, which the model gets by key and title, with what a source of the answer
+    /// shows: the answer may name one of them, and then it leans on it (SPEC section 21.6).
+    /// </summary>
+    private async Task<IReadOnlyList<ToolTask>> Named(IReadOnlyList<ReportOverrunDto> over, CancellationToken ct)
+    {
+        if (over.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = over.Select(row => row.TaskId).ToList();
+        var where = await (
+                from task in db.TaskItems.IgnoreQueryFilters()
+                join project in db.Projects.IgnoreQueryFilters() on task.ProjectId equals project.Id
+                where ids.Contains(task.Id)
+                select new { task.Id, task.ProjectId, ProjectKey = project.Key, ProjectName = project.Name, Archived = task.ArchivedAt != null || project.ArchivedAt != null })
+            .ToDictionaryAsync(row => row.Id, ct);
+        return [.. over.Select(row => new ToolTask(row.TaskId, row.Key, row.Title, where[row.TaskId].ProjectId, where[row.TaskId].ProjectKey, where[row.TaskId].ProjectName, where[row.TaskId].Archived))];
     }
 
     ChatTool IChatTool.Definition => Definition;
@@ -131,7 +166,7 @@ public sealed class ReportTool(
     async Task<Result<ToolRun>> IChatTool.RunAsync(string arguments, bool includeArchived, CancellationToken ct)
     {
         var run = await RunAsync(arguments, ct);
-        return new ToolRun(run.Content, run.Failed);
+        return new ToolRun(run.Content, run.Failed) { Tasks = run.Tasks };
     }
 
     private static object Completed(CompletedReportDto report, Step? step) => new
@@ -317,6 +352,9 @@ public sealed class ReportTool(
 /// </summary>
 public sealed record ReportToolRun(string Content, bool Failed, ReportFilters? Filters)
 {
+    /// <summary>The tasks the content names, which can become sources of the answer: those over their estimate, for the worked time.</summary>
+    public IReadOnlyList<ToolTask> Tasks { get; init; } = [];
+
     public static ReportToolRun Unreadable(string problem) =>
         new(ToolJson.Write(new { error = "invalid_arguments", message = problem }), Failed: true, null);
 }

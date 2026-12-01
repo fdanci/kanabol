@@ -1104,7 +1104,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 ### 20.4 Răspunsul
 
 - **Textul**, în română.
-- **Sursele:** doar task-urile pe care răspunsul le numește și pe care o căutare a cererii chiar le-a întors (decis 2026-11-26). Le stabilește aplicația, din rezultatele uneltelor, nu modelul: o cheie pe care modelul o scrie fără s-o fi primit nu ajunge sursă.
+- **Sursele:** doar task-urile pe care răspunsul le numește și pe care o unealtă a cererii chiar le-a întors (decis 2026-11-26; din pasul 3, orice unealtă, nu doar căutarea, §21.6). Le stabilește aplicația, din rezultatele uneltelor, nu modelul: o cheie pe care modelul o scrie fără s-o fi primit nu ajunge sursă.
 - **Filtrele folosite:** proiectul, omul, perioada cu felul datei, arhivatele.
 - **Tokenii:** ai căutărilor și ai modelului de chat, la intrare și la ieșire.
 - **Cum s-a încheiat** (`outcome`): `Answered`, cu răspunsul întreg; `CutShort`, cu începutul lui, tăiat la limita de tokeni; `RoundLimit` și `Refused`, fără text. Sursele se caută doar într-un text scris de model.
@@ -1208,7 +1208,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 
 ### 21.6 Răspunsul
 
-- **Sursele:** task-urile pe care răspunsul le numește și pe care le-a întors orice unealtă a cererii: căutarea, task-ul după cheie, lista depășirilor de la timpul lucrat. Le stabilește tot aplicația, din rezultatele uneltelor (§20.4).
+- **Sursele:** task-urile pe care răspunsul le numește și pe care le-a întors orice unealtă a cererii: căutarea, task-ul după cheie, lista depășirilor de la timpul lucrat. Le stabilește tot aplicația, din rezultatele uneltelor (§20.4). Fiecare unealtă îi dă buclei, pe lângă textul pentru model, task-urile din el; un răspuns poate avea deci surse fără nicio căutare. O unealtă care doar numără nu dă niciun task.
 - **Cifrele nu au surse**, pentru că un raport nu e un task. Răspunsul endpoint-ului spune în schimb ce unelte de cifre s-au cerut, cu ce filtre și pe ce perioadă, ca pagina din pasul 5 să le poată arăta. Forma se alege la implementare.
 - **Tokenii** se scriu ca până acum (§20.7). Uneltele de cifre nu cheamă modelul de vectorizare, deci nu adaugă tokeni de căutare.
 
