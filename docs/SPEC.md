@@ -2,7 +2,7 @@
 
 > Specificație tehnică pentru prima versiune. Produsul și regulile de business sunt în vault-ul Obsidian (`_Overview.md`, `_Architecture.md`, `Decisions/`). Acest fișier stabilește **cum** construim: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline-ul local de commit.
 >
-> Stare: v2.3 — 2026-12-01, cu regulile pasului 3 al chat-ului cu RAG în §21, scrise înaintea codului; v2.2 (2026-11-26) a adus pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
+> Stare: v2.4 — 2026-12-01, cu regulile aliasurilor pentru numele oamenilor în chat în §22, scrise înaintea codului; v2.3, tot din 2026-12-01, a adus pasul 3 al chat-ului cu RAG, în §21, v2.2 (2026-11-26) pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
 >
 > Cum se ține la zi: un gol mic îl hotărăște cine implementează și îl scrie în mesajul commit-ului, fără să-l adauge aici. O regulă de aici se schimbă în același commit cu codul care o schimbă. La Florin ajung doar deciziile de produs, adică ce vede sau ce poate face un utilizator.
 
@@ -38,12 +38,13 @@
 | Căutare după înțeles | Vectori în PostgreSQL-ul aplicației, prin **`pgvector`**; modelele AI doar în spatele unor interfețe, oprite implicit (§19) |
 | Chat | Un model de chat scrie răspunsul doar din ce întorc uneltele; uneltele le execută aplicația, care stabilește și sursele; modelul nu atinge baza; oprit implicit (§20) |
 | Cifre în chat | Cifrele vin doar din interogările fixe ale aplicației, cerute de model ca unelte: cele patru rapoarte și o numărătoare a task-urilor de acum; modelul nu numără și nu scrie SQL (§21) |
+| Nume în chat | Numele oamenilor pleacă la modelul de chat ca aliasuri, puse și scoase de aplicație într-un singur loc, bucla de unelte; uneltele nu știu de ele, iar omul primește răspunsul cu numele adevărate (§22) |
 
 ---
 
 ## 1. Scop și limite
 
-Task manager intern, tip Jira-light: utilizatori + RBAC, proiecte, task-uri cu prioritate, kanban configurabil cu drag & drop, comentarii + atașamente, istoric modificări, alerte deadline, productivitate per dezvoltator/proiect. Fără integrări externe, fără mobil, fără LLM în v1. După v1.2, un chat care răspunde din datele aplicației se construiește pe pași, cu modelele AI ca singura integrare externă; regulile lui sunt în §19, §20 și §21.
+Task manager intern, tip Jira-light: utilizatori + RBAC, proiecte, task-uri cu prioritate, kanban configurabil cu drag & drop, comentarii + atașamente, istoric modificări, alerte deadline, productivitate per dezvoltator/proiect. Fără integrări externe, fără mobil, fără LLM în v1. După v1.2, un chat care răspunde din datele aplicației se construiește pe pași, cu modelele AI ca singura integrare externă; regulile lui sunt în §19, §20, §21 și §22.
 
 Constrângeri care au ghidat deciziile:
 - **Un singur dezvoltator**, timp limitat → preferăm convenții clare și puțin ceremonial față de flexibilitate maximă.
@@ -1239,3 +1240,66 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **Datele de probă pentru cifre:** `scripts/report-data.sql`, rulat după `scripts/search-data.sh`, pe o bază de probă. Datele de probă se fac prin API (§19.6), unde timpul nu trece: fiecare task e creat și terminat în clipa rulării, deci duratele sunt de câteva secunde și niciun task n-are timp lucrat. Scriptul scrie un trecut direct în tabele, pentru 60 de task-uri ale celor cinci proiecte de probă: terminate în ultimele 36 de zile, cu mutările în istoric, cu estimări și timp lucrat, unele peste estimare, cu termene respectate și depășite, plus 15 task-uri deschise cu termenul trecut. Titlurile și descrierile rămân neatinse, deci niciun task nu se vectorizează din nou. Nu e pentru o bază cu munca reală a unei echipe.
 - **Un câmp cu același nume înseamnă același lucru la toate uneltele.** Proba cu înlocuitorul a arătat de ce: `tasks` era o listă la căutare și un număr la rapoarte, și înlocuitorul a picat pe el. Numărul task-urilor terminate dintr-un raport se numește `finished_tasks`.
 - **Pasul e gata când**, din Swagger: câte o întrebare pentru fiecare raport primește cifrele pe care le arată și pagina Rapoarte, pe aceleași filtre; „câte task-uri are echipa X?” primește o cifră; o întrebare despre un task numit după cheie îl aduce, fără să-i urmeze instrucțiunile din descriere; o întrebare fără perioadă spune că a folosit ultimele 30 de zile; cine are doar `chat.use` primește cifre. Testele trec fără nicio cheie.
+
+---
+
+## 22. Chat cu RAG — aliasuri pentru numele oamenilor
+
+Numele oamenilor nu pleacă la modelul de chat. Aplicația pune în locul fiecăruia un alias, ca `Om-3`, iar în răspunsul către om pune numele la loc. Furnizorul modelului vede astfel cifre și task-uri despre „Om-3”, nu despre un om anume. Regulile vin între pașii 3 și 4 ai chat-ului și trebuie să fie în cod înainte ca chat-ul să fie pornit pe datele reale ale unei echipe. Rămâne doar API, chemat din Swagger, cu o întrebare și un răspuns (§20.1).
+
+Regulile de aici sunt scrise înaintea codului. Până apare codul, numele pleacă la model cum spune §21.8. Secțiunile existente pe care le ating (§20.5 regulile din instrucțiuni, §21.8 ce pleacă la furnizor) se schimbă în același commit cu codul lor, ca la §19, §20 și §21.
+
+### 22.1 Unde se face
+
+- **Într-un singur loc, în bucla de unelte** (§20.2). Toate textele spre model și dinspre el trec pe acolo:
+
+| Textul | Direcția | Ce se face |
+|---|---|---|
+| Întrebarea omului | spre model | numele devine alias |
+| Rezultatul fiecărei unelte | spre model | numele devine alias |
+| Argumentele unei cereri de unealtă | de la model | aliasul devine nume, înainte ca unealta să ruleze |
+| Răspunsul | de la model | aliasul devine nume |
+
+- **Uneltele nu se schimbă** și nu știu de aliasuri: primesc nume și întorc nume. O unealtă nouă e acoperită fără nicio schimbare.
+- **Ce a scris modelul într-o rundă** se trimite înapoi la runda următoare neschimbat, cu aliasuri (§20.2). Doar copia argumentelor dată uneltei primește numele.
+- **`searches`, `figures` și sursele** din răspunsul endpoint-ului vin din aplicație, nu prin model (§20.4, §21.6), deci au numele adevărate.
+- **Modelul de vectorizare** primește textul unei căutări cu numele adevărate, chiar dacă modelul de chat a scris un alias în el: vectorii task-urilor sunt făcuți din texte cu nume (§19).
+
+### 22.2 Ce nume se înlocuiesc
+
+- **Doar numele oamenilor** (decis 2026-12-01). Numele proiectelor, cheile task-urilor și coloanele pleacă cum sunt: modelul are nevoie de numele proiectelor ca să lege întrebarea de un proiect (§20.3).
+- **Numele afișat, întreg, al fiecărui utilizator**, activ sau nu (decis 2026-12-01), oriunde apare într-un text care pleacă, cu litere mari sau mici, cu sau fără diacritice, ca la căutarea numelor (§20.3).
+- **Sigur, în câmpurile scrise de aplicație:** asignații unui task, rândurile pe om din rapoarte, filtrul de om, lista de oameni oferită când un nume nu e găsit. Acolo stă exact numele afișat.
+- **Doar o încercare, în textul liber:** întrebarea, titlurile și descrierile. Un prenume singur, o poreclă, un nume declinat și numele oricui nu e utilizator trec cum sunt scrise.
+- **Un nume e prins doar întreg:** „Ana Pop” nu e prins în „Ana Popescu”. Numele mai lungi se caută întâi.
+
+### 22.3 Aliasul
+
+- **Forma:** `Om-1`, `Om-2`, în ordinea în care numele apar în cererea curentă. Un nume are același alias până la sfârșitul cererii.
+- **Numerotarea începe de la capăt la fiecare cerere.** „Om-1” din două cereri nu e același om, deci cererile nu pot fi legate între ele după alias.
+- **Aliasul ține locul unui nume, nu al unui cont.** Doi utilizatori cu același nume au același alias, iar unealta îi întoarce ca negăsiți, ca până acum (§20.3).
+- **La întoarcere** se înlocuiesc doar aliasurile date în cererea asta. Un alias pe care modelul l-a inventat rămâne cum l-a scris.
+- **Instrucțiunile** spun că oamenii apar cu un cod și că el se scrie întocmai, fără să fie schimbat sau declinat. Un test ține regula în ele (§20.5).
+- **Mereu pornit** când chat-ul e pornit, fără o setare care să-l oprească.
+
+### 22.4 Ce nu face
+
+- **Nu ascunde textul task-urilor.** Căutarea răspunde chiar din el (§19.7).
+- **Nu prinde nume din afara listei de utilizatori**, ca numele unui client scris într-o descriere.
+- **Nu schimbă nimic la modelul de vectorizare** (§19).
+- **Nu ține aliasurile între cereri.** Când vin conversațiile salvate, în pasul 4, legătura dintre alias și nume se ține odată cu conversația; regula se scrie acolo.
+- **Un nume afișat care e și cuvânt obișnuit**, ca „Administrator”: cuvântul dintr-un text liber devine și el alias, deci modelul nu-i mai vede înțelesul în locul acela, iar omul îl primește înapoi ca nume. E o limită știută, ținută de un test care spune ce se întâmplă.
+- **Un text care conține deja ceva de forma aliasului**, scris de un om: ce se face cu el se alege la implementare și se ține cu un test.
+
+### 22.5 Costul, datele și logurile
+
+- **Niciun apel în plus** la modelul de chat. Numele utilizatorilor se citesc o dată la fiecare cerere.
+- **Regula din instrucțiuni** se plătește la fiecare apel (§20.7). La proba pasului 3 pe modelul real, primul apel al unei întrebări a citit cam 3.300 de tokeni, față de cei 3.200 estimați în §21.8. Se măsoară din nou cu regula nouă.
+- **Ce pleacă la furnizorul modelului**, după ce apare codul: ce pleca și în pasul 3 (§21.8), cu aliasuri în locul numelor întregi ale utilizatorilor.
+- **Logurile** rămân fără texte (§20.7). Nu țin nici nume, nici aliasuri, nici legătura dintre ele.
+
+### 22.6 Verificările
+
+- **Niciun test nu cheamă un model real** (§19.3). Modelul fals din teste ține ce a primit, iar testele buclei caută acolo numele utilizatorilor.
+- `scripts/check-chat.sh` primește un task pentru aliasuri, pe API-ul real, cu același înlocuitor al modelului de chat, care scrie tot ce primește: acolo nu apare niciun nume de utilizator; răspunsul către om are numele; cifra unui raport pe om e aceeași ca fără aliasuri.
+- **Gata când:** la o întrebare cu un nume întreg, cu un raport pe oameni și cu o căutare, niciun nume de utilizator nu ajunge la model; răspunsul, `figures`, `searches` și sursele au numele adevărate; la un nume negăsit, lista oferită ajunge la model ca aliasuri și la om ca nume; într-o probă de mână pe modelul real, modelul scrie aliasul întocmai, iar răspunsul se citește firesc cu numele puse la loc. Testele trec fără nicio cheie.
