@@ -24,59 +24,8 @@ public sealed class GetWorkTimeReportQueryHandlerTests(PostgresFixture postgres)
 {
     private const long Hour = 3600;
 
-    private sealed record Work(User Ana, User Dan, Project Wtm, Project Alt, TaskItem[] WtmTasks, TaskItem[] AltTasks);
-
     private Task<Result<WorkTimeReportDto>> WorkTime(Guid? projectId = null, Guid? userId = null) =>
         Ask<GetWorkTimeReportQuery, WorkTimeReportDto>(new GetWorkTimeReportQuery(From, To, projectId, userId));
-
-    private static BoardColumn Kind(Project project, ColumnKind kind) => project.Columns.Single(column => column.Kind == kind);
-
-    private async Task<Work> WorkDone()
-    {
-        var ana = await CreatePerson("Ana Pop", "ana.pop@example.com");
-        var dan = await CreatePerson("Dan Ionescu", "dan@example.com");
-        var wtm = await CreateProject(builder => builder.WithKey("WTM").WithName("Timp").OwnedBy(ana).WithMember(dan));
-        var alt = await CreateProject(builder => builder.WithKey("ALT").WithName("Altul").OwnedBy(ana).WithMember(dan));
-
-        TaskItem Made(Project project, string title, int? estimate, User[] people, params (ColumnKind Kind, DateTimeOffset At)[] moves) =>
-            Moved(new TaskItemBuilder().InProject(project).CreatedBy(ana).WithTitle(title).AssignedTo(people), project, ana, estimate, moves);
-
-        TaskItem[] wtmTasks =
-        [
-            Made(wtm, "Peste estimare", 120, [dan], (ColumnKind.InProgress, October(5, 9)), (ColumnKind.Done, October(5, 13))),
-            Made(wtm, "Sub estimare", 480, [dan, ana], (ColumnKind.InProgress, October(6, 9)), (ColumnKind.Done, October(6, 11))),
-            Made(wtm, "Fără estimare", null, [ana], (ColumnKind.InProgress, October(7, 9)), (ColumnKind.Done, October(7, 10))),
-            Made(wtm, "Estimat, nelucrat", 60, [], (ColumnKind.Done, October(8))),
-            Made(wtm, "Peste, peste weekend", 60, [ana], (ColumnKind.InProgress, October(9, 15)), (ColumnKind.Done, new DateTimeOffset(2026, 10, 12, 9, 30, 0, TimeSpan.Zero))),
-            Made(wtm, "Deschis", 30, [dan], (ColumnKind.InProgress, October(14))),
-            Made(wtm, "Din septembrie", 30, [dan], (ColumnKind.InProgress, new DateTimeOffset(2026, 9, 28, 9, 0, 0, TimeSpan.Zero)), (ColumnKind.Done, new DateTimeOffset(2026, 9, 28, 12, 0, 0, TimeSpan.Zero))),
-        ];
-        wtmTasks[1].Archive(ana.Id, October(20), Hours);
-        await AddTasks(wtm, wtmTasks);
-
-        TaskItem[] altTasks = [Made(alt, "La fix", 60, [dan], (ColumnKind.InProgress, October(13, 10)), (ColumnKind.Done, October(13, 11)))];
-        await AddTasks(alt, altTasks);
-
-        await SignInWithReports();
-        return new Work(ana, dan, wtm, alt, wtmTasks, altTasks);
-    }
-
-    private static TaskItem Moved(TaskItemBuilder builder, Project project, User by, int? estimate, (ColumnKind Kind, DateTimeOffset At)[] moves)
-    {
-        var task = builder.Build();
-        task.CreatedAt = new DateTimeOffset(2026, 9, 20, 10, 0, 0, TimeSpan.Zero);
-        if (estimate is { } minutes)
-        {
-            task.SetEstimate(minutes, by.Id, task.CreatedAt);
-        }
-
-        foreach (var (kind, at) in moves)
-        {
-            task.MoveTo(Kind(project, kind), 0, by.Id, at, hours: Hours);
-        }
-
-        return task;
-    }
 
     [Fact]
     public async Task WorkTime_OfTheFinishedTasks_SumsTheEstimatedOnesThatWereWorked()

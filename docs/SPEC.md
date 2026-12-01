@@ -1165,8 +1165,9 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 | Task-ul după cheie | Un task, cu datele lui | Interogarea existentă (§21.5) |
 
 - **Unealta se alege după nume**, dintr-o listă de unelte înregistrate în aplicație. Bucla nu știe ce face fiecare. O unealtă pe care aplicația n-o are se întoarce modelului ca rezultat eșuat, fără să oprească cererea.
-- **O singură unealtă pentru rapoarte**, `get_report`, cu raportul ca parametru (`report`), nu câte una pentru fiecare. Proiectul, omul și perioada sunt aceleași la toate patru, iar descrierea lor s-ar plăti de patru ori la fiecare apel: pe textele schițate, cam 710 tokeni pentru una singură, față de cam 1.540 pentru patru (§21.8). Rapoartele intră în ea pe rând, odată cu codul lor; primul e `completed`.
-- **Citirea unui raport e una singură**, într-o clasă a lui (`CompletedReport`), pe care o cheamă și handler-ul endpoint-ului, după ce verifică accesul, și unealta.
+- **O singură unealtă pentru rapoarte**, `get_report`, cu raportul ca parametru (`report`), nu câte una pentru fiecare. Proiectul, omul și perioada sunt aceleași la toate patru, iar descrierea lor s-ar plăti de patru ori la fiecare apel: pe textele schițate, cam 710 tokeni pentru una singură, față de cam 1.540 pentru patru (§21.8). Are toate cele patru rapoarte: `completed`, `cycle_time`, `deadlines` și `work_time`.
+- **Citirea unui raport e una singură**, într-o clasă a lui (`CompletedReport`, `CycleTimeReport`, `DeadlinesReport`, `WorkTimeReport`), pe care o cheamă și handler-ul endpoint-ului, după ce verifică accesul, și unealta.
+- **Ce are fiecare în plus:** timpul pe coloane vine doar cu un proiect, ca pe pagină; task-urile cu termenul depășit sunt starea de acum, oricare ar fi perioada; la timpul lucrat vin și task-urile care și-au depășit estimarea, cel mult 20, cu cheie și titlu.
 
 ### 21.2 Parametrii și perioada
 
@@ -1216,7 +1217,8 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 ### 21.8 Costul, datele și logurile
 
 - **Fiecare unealtă își adaugă descrierea la fiecare apel** (§20.7). La sfârșitul pasului 2, primul apel al unei întrebări lua cam 1.830 de tokeni: instrucțiunile, singura unealtă și întrebarea. Se măsoară din nou, cu uneltele noi, pe modelul real. Până atunci tokenii unei descrieri se estimează din lungimea ei: adăugarea regulilor din 2026-11-30 a arătat cam 2,2 caractere la un token pentru textul românesc.
-- **Rezultatul unei unelte de cifre e scurt:** cifrele, perioada și filtrele folosite. De ales la implementare: în ce unități pleacă duratele și cât dintr-o serie lungă.
+- **Rezultatul unei unelte de cifre e scurt:** cifrele, perioada și filtrele folosite. De ales la implementare: cât dintr-o serie lungă.
+- **Duratele și procentele pleacă în cuvinte**, rotunjite cum le rotunjește pagina Rapoarte, nu în secunde: „5 zile 2 h” pentru timpul de pe calendar, „2 h 30 min” pentru timpul lucrat, care e în orele programului și nu ajunge niciodată la zile, „75 %” și „+42 %”. Modelul nu convertește nimic, deci răspunsul spune ce arată și pagina. Ce nu se poate măsura lipsește, nu e zero.
 - **Ce pleacă la furnizorul modelului**, pe lângă ce pleca în pasul 2: cifrele rapoartelor, cu numele oamenilor și ale proiectelor din ele. Comentariile și istoricul nu pleacă.
 - **Logurile** rămân fără întrebare, răspuns, cereri de unealtă și rezultate (§20.7). Țin cifre: câte cereri a primit fiecare fel de unealtă.
 

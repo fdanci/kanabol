@@ -1,6 +1,5 @@
 using Kanabol.Application.Abstractions;
 using Kanabol.Application.Features.Reports;
-using Kanabol.Application.Features.Reports.Queries.GetCompletedReport;
 using Kanabol.Application.Features.Settings;
 using Microsoft.Extensions.Options;
 
@@ -14,9 +13,17 @@ namespace Kanabol.Application.Features.Chat.Tools;
 /// that isn't found goes back as not found, with nothing counted. Without a period it takes the last 30 days,
 /// today included, as the page opens, and the result always says the period it used. The figures are the reports':
 /// tasks archived after they were finished and those of archived projects are counted, so an archived project
-/// can be named too, whatever the request says about archived tasks.
+/// can be named too, whatever the request says about archived tasks. Durations and shares go in words, rounded
+/// as the page rounds them (ToolDurations).
 /// </summary>
-public sealed class ReportTool(ToolNames names, CompletedReport completed, IOptions<ScheduleOptions> schedule, IClock clock)
+public sealed class ReportTool(
+    ToolNames names,
+    CompletedReport completed,
+    CycleTimeReport cycleTime,
+    DeadlinesReport deadlines,
+    WorkTimeReport workTime,
+    IOptions<ScheduleOptions> schedule,
+    IClock clock)
 {
     public const string Name = "get_report";
 
@@ -27,17 +34,23 @@ public sealed class ReportTool(ToolNames names, CompletedReport completed, IOpti
         Name,
         "Întoarce cifrele unui raport, pe o perioadă. Sunt cifrele de pe pagina Rapoarte. "
         + "completed: câte task-uri s-au terminat în perioadă, în total, pe om, pe proiect și pe săptămâni sau luni. "
+        + "cycle_time: cât au durat task-urile terminate în perioadă, de la creare (lead time) și de la intrarea în lucru (cycle time), "
+        + "ca medie și mediană; cu un proiect, și timpul petrecut pe fiecare coloană. "
+        + "deadlines: câte task-uri au acum termenul depășit, oricare ar fi perioada, și câte s-au terminat în perioadă după termen "
+        + "și câte la timp, pe săptămâni sau luni. "
+        + "work_time: timpul lucrat față de cel estimat la task-urile terminate în perioadă, în orele programului de lucru: abaterea, "
+        + "pe om, pe proiect, și task-urile care au depășit estimarea. "
         + "Un task cu mai mulți asignați se numără la fiecare dintre ei, deci suma pe oameni poate depăși totalul.",
         """
         {
           "type": "object",
           "properties": {
-            "report": { "type": "string", "enum": ["completed"], "description": "Raportul cerut." },
+            "report": { "type": "string", "enum": ["completed", "cycle_time", "deadlines", "work_time"], "description": "Raportul cerut." },
             "project": { "type": "string", "description": "Proiectul, după cheie sau nume. Doar dacă întrebarea numește un proiect." },
             "person": { "type": "string", "description": "Numele omului. Doar dacă întrebarea numește un om." },
             "from": { "type": "string", "description": "Prima zi a perioadei, ca AAAA-LL-ZZ. Fără perioadă se iau ultimele 30 de zile." },
             "to": { "type": "string", "description": "Ultima zi a perioadei, inclusă, ca AAAA-LL-ZZ." },
-            "by": { "type": "string", "enum": ["week", "month"], "description": "Pasul seriei: săptămâni sau luni. Implicit week." }
+            "by": { "type": "string", "enum": ["week", "month"], "description": "Pasul seriei: săptămâni sau luni. Doar la completed și deadlines. Implicit week." }
           },
           "required": ["report"]
         }
@@ -70,32 +83,120 @@ public sealed class ReportTool(ToolNames names, CompletedReport completed, IOpti
             return new ReportToolRun(notFound, Failed: false, null);
         }
 
-        var report = await completed.ReadAsync(new GetCompletedReportQuery(start, end, named.Project?.Id, named.Person?.Id, asked.By), asked.By, ct);
-        var filters = new ReportFilters("completed", named.Project?.Label, named.Person?.Name, period.From!.Value, period.To!.Value, asked.By);
-        var content = ToolJson.Write(new
+        var filter = new Filter(start, end, named.Project?.Id, named.Person?.Id);
+        var hasSeries = asked.Report is ReportKind.Completed or ReportKind.Deadlines;
+        var filters = new ReportFilters(
+            Written(asked.Report),
+            named.Project?.Label,
+            named.Person?.Name,
+            period.From!.Value,
+            period.To!.Value,
+            hasSeries ? asked.By : null);
+        var figures = asked.Report switch
         {
-            report = filters.Report,
-            period = new
+            ReportKind.Completed => Completed(await completed.ReadAsync(filter, asked.By, ct), asked.By),
+            ReportKind.CycleTime => CycleTime(await cycleTime.ReadAsync(filter, ct)),
+            ReportKind.Deadlines => Deadlines(await deadlines.ReadAsync(filter, asked.By, ct), asked.By),
+            _ => WorkTime(await workTime.ReadAsync(filter, ct)),
+        };
+        var content = ToolJson.Write(
+            new
             {
-                from = ToolPeriod.Written(filters.From),
-                to = ToolPeriod.Written(filters.To),
-                note = PeriodNote(asked.Period),
+                report = filters.Report,
+                period = new
+                {
+                    from = ToolPeriod.Written(filters.From),
+                    to = ToolPeriod.Written(filters.To),
+                    note = PeriodNote(asked.Period),
+                },
+                project = filters.Project,
+                person = filters.Person,
             },
-            project = filters.Project,
-            person = filters.Person,
-            report.Total,
-            by_person = report.ByUser.Select(row => new { row.Name, row.Count }),
-            by_project = report.ByProject.Select(row => new { project = $"{row.Name} ({row.Key})", row.Count }),
-            series = new
-            {
-                by = By(filters.By),
-                // The day on the clock the period started with: past a change of the clock a start is an hour off
-                // (ReportPeriods), and the day in the zone would be the one before.
-                periods = report.Series.Select(row => new { from = ToolPeriod.Written(DateOnly.FromDateTime(row.PeriodStart.DateTime)), row.Count }),
-            },
-        });
+            figures);
         return new ReportToolRun(content, Failed: false, filters);
     }
+
+    private static object Completed(CompletedReportDto report, ReportGranularity by) => new
+    {
+        report.Total,
+        by_person = report.ByUser.Select(row => new { row.Name, row.Count }),
+        by_project = report.ByProject.Select(row => new { project = Project(row.Name, row.Key), row.Count }),
+        series = new
+        {
+            by = Written(by),
+            periods = report.Series.Select(row => new { from = PeriodDay(row.PeriodStart), row.Count }),
+        },
+    };
+
+    private static object CycleTime(CycleTimeReportDto report) => new
+    {
+        tasks = report.Count,
+        lead_time = Duration(report.LeadTime.AverageSeconds, report.LeadTime.MedianSeconds),
+        cycle_time = Duration(report.CycleTime.AverageSeconds, report.CycleTime.MedianSeconds),
+        per_column = report.PerColumn?.Select(row => new
+        {
+            column = row.Name,
+            average = ToolDurations.Elapsed(row.AverageSeconds),
+            median = ToolDurations.Elapsed(row.MedianSeconds),
+        }),
+    };
+
+    private static object Deadlines(DeadlinesReportDto report, ReportGranularity by) => new
+    {
+        overdue_now = report.Overdue,
+        report.CompletedLate,
+        report.CompletedOnTime,
+        on_time_rate = ToolDurations.Share(report.OnTimeRate),
+        series = new
+        {
+            by = Written(by),
+            periods = report.Series.Select(row => new { from = PeriodDay(row.PeriodStart), row.OnTime, row.Late }),
+        },
+    };
+
+    private static object WorkTime(WorkTimeReportDto report) => new
+    {
+        tasks = report.Count,
+        with_estimate_and_work = report.EstimatedCount,
+        estimated = ToolDurations.Worked(report.EstimatedSeconds),
+        worked = ToolDurations.Worked(report.WorkedSeconds),
+        deviation = ToolDurations.Deviation(report.EstimatedSeconds, report.WorkedSeconds),
+        over_estimate = report.OverCount,
+        by_person = report.ByUser.Select(row => new
+        {
+            row.Name,
+            row.Count,
+            estimated = ToolDurations.Worked(row.EstimatedSeconds),
+            worked = ToolDurations.Worked(row.WorkedSeconds),
+            deviation = ToolDurations.Deviation(row.EstimatedSeconds, row.WorkedSeconds),
+        }),
+        by_project = report.ByProject.Select(row => new
+        {
+            project = Project(row.Name, row.Key),
+            row.Count,
+            estimated = ToolDurations.Worked(row.EstimatedSeconds),
+            worked = ToolDurations.Worked(row.WorkedSeconds),
+            deviation = ToolDurations.Deviation(row.EstimatedSeconds, row.WorkedSeconds),
+        }),
+        over = report.Over.Select(row => new
+        {
+            row.Key,
+            row.Title,
+            estimated = ToolDurations.Worked(row.EstimatedSeconds),
+            worked = ToolDurations.Worked(row.WorkedSeconds),
+        }),
+    };
+
+    private static object Duration(long? averageSeconds, long? medianSeconds) =>
+        new { average = ToolDurations.Elapsed(averageSeconds), median = ToolDurations.Elapsed(medianSeconds) };
+
+    private static string Project(string name, string key) => $"{name} ({key})";
+
+    /// <summary>
+    /// The day on the clock the period started with: past a change of the clock a start is an hour off
+    /// (ReportPeriods), and the day in the zone would be the one before.
+    /// </summary>
+    private static string PeriodDay(DateTimeOffset start) => ToolPeriod.Written(DateOnly.FromDateTime(start.DateTime));
 
     /// <summary>What the application filled in, so the answer can say the period wasn't the question's.</summary>
     private static string? PeriodNote(ToolPeriod asked) => (asked.From, asked.To) switch
@@ -106,9 +207,28 @@ public sealed class ReportTool(ToolNames names, CompletedReport completed, IOpti
         _ => null,
     };
 
-    private static string By(ReportGranularity by) => by == ReportGranularity.Month ? "month" : "week";
+    private static string Written(ReportGranularity by) => by == ReportGranularity.Month ? "month" : "week";
 
-    private sealed record Arguments(string? Project, string? Person, ToolPeriod Period, ReportGranularity By)
+    private static string Written(ReportKind report) => report switch
+    {
+        ReportKind.Completed => "completed",
+        ReportKind.CycleTime => "cycle_time",
+        ReportKind.Deadlines => "deadlines",
+        _ => "work_time",
+    };
+
+    private enum ReportKind
+    {
+        Completed,
+        CycleTime,
+        Deadlines,
+        WorkTime,
+    }
+
+    /// <summary>What the readings take: the instants of the period and the ids the names came to.</summary>
+    private sealed record Filter(DateTimeOffset? From, DateTimeOffset? To, Guid? ProjectId, Guid? UserId) : IReportFilter;
+
+    private sealed record Arguments(ReportKind Report, string? Project, string? Person, ToolPeriod Period, ReportGranularity By)
     {
         public static bool TryRead(string json, out Arguments arguments, out string problem)
         {
@@ -119,9 +239,17 @@ public sealed class ReportTool(ToolNames names, CompletedReport completed, IOpti
                 return false;
             }
 
-            if (ToolJson.Text(root, "report") is not "completed")
+            ReportKind? report = ToolJson.Text(root, "report") switch
             {
-                problem = "report e completed.";
+                "completed" => ReportKind.Completed,
+                "cycle_time" => ReportKind.CycleTime,
+                "deadlines" => ReportKind.Deadlines,
+                "work_time" => ReportKind.WorkTime,
+                _ => null,
+            };
+            if (report is not { } kind)
+            {
+                problem = "report e completed, cycle_time, deadlines sau work_time.";
                 return false;
             }
 
@@ -142,7 +270,7 @@ public sealed class ReportTool(ToolNames names, CompletedReport completed, IOpti
                 by = step == "month" ? ReportGranularity.Month : ReportGranularity.Week;
             }
 
-            arguments = new Arguments(ToolJson.Text(root, "project"), ToolJson.Text(root, "person"), period, by);
+            arguments = new Arguments(kind, ToolJson.Text(root, "project"), ToolJson.Text(root, "person"), period, by);
             return true;
         }
     }
@@ -158,5 +286,8 @@ public sealed record ReportToolRun(string Content, bool Failed, ReportFilters? F
         new(ToolJson.Write(new { error = "invalid_arguments", message = problem }), Failed: true, null);
 }
 
-/// <summary>The filters one report ran with, in the words the answer shows: names and days, both included.</summary>
-public sealed record ReportFilters(string Report, string? Project, string? Person, DateOnly From, DateOnly To, ReportGranularity By);
+/// <summary>
+/// The filters one report ran with, in the words the answer shows: names and days, both included. By is the step
+/// of the series, null for a report that has none.
+/// </summary>
+public sealed record ReportFilters(string Report, string? Project, string? Person, DateOnly From, DateOnly To, ReportGranularity? By);

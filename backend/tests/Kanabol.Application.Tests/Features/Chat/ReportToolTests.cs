@@ -2,6 +2,9 @@ using System.Text.Json.Nodes;
 using Kanabol.Application.Features.Chat.Tools;
 using Kanabol.Application.Features.Reports;
 using Kanabol.Application.Features.Reports.Queries.GetCompletedReport;
+using Kanabol.Application.Features.Reports.Queries.GetCycleTimeReport;
+using Kanabol.Application.Features.Reports.Queries.GetDeadlinesReport;
+using Kanabol.Application.Features.Reports.Queries.GetWorkTimeReport;
 using Kanabol.Application.Tests.Features.Reports;
 using Kanabol.Tests.Shared.Database;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,8 +16,9 @@ namespace Kanabol.Application.Tests.Features.Chat;
 /// reading the Reports page runs, so both give the same numbers on the same filters. The project and the person come
 /// by name, and one that isn't found goes back as not found, with nothing counted. The period is whole days in the
 /// schedule's zone; without one it is the last 30 days, today included, and the result says so. A period the reports
-/// don't take goes back to the model with what is wrong. The content has names, never ids. On the work of
-/// ReportsHandlerTest: seven tasks finished between 5 October and 1 November 2026, an eighth on 2 November.
+/// don't take goes back to the model with what is wrong. The content has names, never ids, and durations in words,
+/// rounded as the page rounds them. On the work of ReportsHandlerTest: seven tasks finished between 5 October and
+/// 1 November 2026, an eighth on 2 November; and, for the worked time, its tasks with estimates.
 /// </summary>
 public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTest(postgres)
 {
@@ -27,7 +31,13 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
         return await scope.ServiceProvider.GetRequiredService<ReportTool>().RunAsync(arguments, CancellationToken.None);
     }
 
-    private static string Asking(string more = "") => $$"""{"report":"completed"{{(more.Length == 0 ? "" : "," + more)}}}""";
+    /// <summary>What the Reports page sends for those days: the midnights where the person is, each with its own offset.</summary>
+    private static readonly DateTimeOffset _pageFrom = new(2026, 10, 5, 0, 0, 0, TimeSpan.FromHours(3));
+
+    private static readonly DateTimeOffset _pageTo = new(2026, 11, 2, 0, 0, 0, TimeSpan.FromHours(2));
+
+    private static string Asking(string more = "", string report = "completed") =>
+        $$"""{"report":"{{report}}"{{(more.Length == 0 ? "" : "," + more)}}}""";
 
     private static JsonNode Content(ReportToolRun run) => JsonNode.Parse(run.Content)!;
 
@@ -43,10 +53,10 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
         var schema = JsonNode.Parse(ReportTool.Definition.ParametersSchema)!;
 
         ReportTool.Definition.Name.Should().Be("get_report");
-        ReportTool.Definition.Description.Should().Contain("completed");
+        ReportTool.Definition.Description.Should().ContainAll("completed:", "cycle_time:", "deadlines:", "work_time:");
         schema["required"]!.AsArray().Select(name => name!.GetValue<string>()).Should().Equal("report");
         schema["properties"]!.AsObject().Select(property => property.Key).Should().Equal("report", "project", "person", "from", "to", "by");
-        schema["properties"]!["report"]!["enum"]!.AsArray().Select(name => name!.GetValue<string>()).Should().Equal("completed");
+        schema["properties"]!["report"]!["enum"]!.AsArray().Select(name => name!.GetValue<string>()).Should().Equal("completed", "cycle_time", "deadlines", "work_time");
     }
 
     [Fact]
@@ -185,8 +195,8 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
 
     [Theory]
     [InlineData("nu e json", "JSON")]
-    [InlineData("{}", "report e completed")]
-    [InlineData("""{"report":"sales"}""", "report e completed")]
+    [InlineData("{}", "report e completed, cycle_time, deadlines sau work_time")]
+    [InlineData("""{"report":"sales"}""", "report e completed, cycle_time, deadlines sau work_time")]
     [InlineData("""{"report":"completed","from":"ieri"}""", "AAAA-LL-ZZ")]
     [InlineData("""{"report":"completed","from":"2026-11-10","to":"2026-11-01"}""", "to e înaintea lui from")]
     [InlineData("""{"report":"completed","by":"day"}""", "week sau month")]
@@ -209,4 +219,119 @@ public sealed class ReportToolTests(PostgresFixture postgres) : ReportsHandlerTe
         run.Failed.Should().BeFalse();
         Content(run)["series"]!["periods"]!.AsArray().Should().HaveCount(13, "twelve months and the first day of the thirteenth");
     }
+
+    [Fact]
+    public async Task Run_CycleTime_GivesTheDurationsInWords_AsThePageRoundsThem()
+    {
+        await FinishedWork();
+
+        var run = await Run(Asking(FourWeeks, "cycle_time"));
+
+        var content = Content(run);
+        content["report"]!.GetValue<string>().Should().Be("cycle_time");
+        content["tasks"]!.GetValue<int>().Should().Be(7);
+        // 502,457 and 328,114 seconds on average; 5 days 2 hours and 2 days in the middle.
+        content["lead_time"]!.ToJsonString().Should().Be("""{"average":"5 zile 19 h","median":"5 zile 2 h"}""");
+        content["cycle_time"]!.ToJsonString().Should().Be("""{"average":"3 zile 19 h","median":"2 zile"}""");
+        content["per_column"].Should().BeNull("the time in each column comes only with a project");
+        content.AsObject().Should().NotContainKey("series");
+        run.Filters.Should().Be(new ReportFilters("cycle_time", null, null, new DateOnly(2026, 10, 5), new DateOnly(2026, 11, 1), null));
+    }
+
+    [Fact]
+    public async Task Run_CycleTime_WithAProject_GivesTheTimeInEachColumn_AsTheReportsEndpointDoes()
+    {
+        var team = await FinishedWork();
+        var page = (await Ask<GetCycleTimeReportQuery, CycleTimeReportDto>(new GetCycleTimeReportQuery(_pageFrom, _pageTo, team.Kan.Id, team.Dan.Id))).Value;
+
+        var content = Content(await Run(Asking(FourWeeks + ",\"project\":\"KAN\",\"person\":\"Dan\"", "cycle_time")));
+
+        content["tasks"]!.GetValue<int>().Should().Be(page.Count);
+        content["lead_time"]!["average"]!.GetValue<string>().Should().Be(ToolDurations.Elapsed(page.LeadTime.AverageSeconds));
+        content["lead_time"]!["median"]!.GetValue<string>().Should().Be(ToolDurations.Elapsed(page.LeadTime.MedianSeconds));
+        content["cycle_time"]!["average"]!.GetValue<string>().Should().Be(ToolDurations.Elapsed(page.CycleTime.AverageSeconds));
+        content["cycle_time"]!["median"]!.GetValue<string>().Should().Be(ToolDurations.Elapsed(page.CycleTime.MedianSeconds));
+        string.Join(", ", content["per_column"]!.AsArray().Select(row => $"{row!["column"]!.GetValue<string>()} {row["average"]?.GetValue<string>() ?? "-"}/{row["median"]?.GetValue<string>() ?? "-"}"))
+            .Should().Be(string.Join(", ", page.PerColumn!.Select(row => $"{row.Name} {ToolDurations.Elapsed(row.AverageSeconds) ?? "-"}/{ToolDurations.Elapsed(row.MedianSeconds) ?? "-"}")));
+        page.PerColumn.Should().HaveCount(4).And.Contain(row => row.AverageSeconds != null, "a comparison of empty columns would prove nothing");
+    }
+
+    [Fact]
+    public async Task Run_Deadlines_GivesTheTasksOverdueNow_ThoseOnTimeAndLate_AndTheirSeries()
+    {
+        await FinishedWork();
+
+        var run = await Run(Asking(FourWeeks, "deadlines"));
+
+        var content = Content(run);
+        content["overdue_now"]!.GetValue<int>().Should().Be(2);
+        content["completed_on_time"]!.GetValue<int>().Should().Be(2);
+        content["completed_late"]!.GetValue<int>().Should().Be(2);
+        content["on_time_rate"]!.GetValue<string>().Should().Be("50 %");
+        content["series"]!["by"]!.GetValue<string>().Should().Be("week");
+        string.Join(' ', content["series"]!["periods"]!.AsArray().Select(row => $"{row!["from"]!.GetValue<string>()[5..]}:{row["on_time"]!.GetValue<int>()}/{row["late"]!.GetValue<int>()}"))
+            .Should().Be("10-05:1/1 10-12:0/1 10-19:0/0 10-26:1/0");
+        run.Filters!.By.Should().Be(ReportGranularity.Week);
+    }
+
+    [Fact]
+    public async Task Run_Deadlines_GivesTheNumbersTheReportsEndpointGives_OnTheSameFilters()
+    {
+        var team = await FinishedWork();
+        var page = (await Ask<GetDeadlinesReportQuery, DeadlinesReportDto>(new GetDeadlinesReportQuery(_pageFrom, _pageTo, null, team.Dan.Id, ReportGranularity.Month))).Value;
+
+        var content = Content(await Run(Asking(FourWeeks + ",\"person\":\"Dan\",\"by\":\"month\"", "deadlines")));
+
+        content["overdue_now"]!.GetValue<int>().Should().Be(page.Overdue);
+        content["completed_on_time"]!.GetValue<int>().Should().Be(page.CompletedOnTime);
+        content["completed_late"]!.GetValue<int>().Should().Be(page.CompletedLate);
+        content["on_time_rate"]!.GetValue<string>().Should().Be(ToolDurations.Share(page.OnTimeRate));
+        content["series"]!["periods"]!.AsArray().Select(row => (row!["on_time"]!.GetValue<int>(), row["late"]!.GetValue<int>()))
+            .Should().Equal(page.Series.Select(row => (row.OnTime, row.Late)));
+        (page.Overdue, page.CompletedOnTime, page.CompletedLate).Should().Be((1, 1, 2), "Dan has one overdue, one on time and two late");
+    }
+
+    [Fact]
+    public async Task Run_WorkTime_GivesTheEstimateAgainstTheWork_InTheSchedulesHours_WithTheTasksOverTheirEstimate()
+    {
+        await WorkDone();
+
+        var run = await Run(Asking(FourWeeks, "work_time"));
+
+        var content = Content(run);
+        content["tasks"]!.GetValue<int>().Should().Be(6);
+        content["with_estimate_and_work"]!.GetValue<int>().Should().Be(4);
+        content["estimated"]!.GetValue<string>().Should().Be("12 h");
+        content["worked"]!.GetValue<string>().Should().Be("9 h 30 min");
+        content["deviation"]!.GetValue<string>().Should().Be("-21 %");
+        content["over_estimate"]!.GetValue<int>().Should().Be(2);
+        WorkRows(content, "by_person", "name").Should().Be("Ana Pop 3: 9 h/4 h 30 min -50 %, Dan Ionescu 3: 11 h/7 h -36 %");
+        WorkRows(content, "by_project", "project").Should().Be("Timp (WTM) 5: 11 h/8 h 30 min -23 %, Altul (ALT) 1: 1 h/1 h 0 %");
+        string.Join(", ", content["over"]!.AsArray().Select(row => $"{row!["key"]!.GetValue<string>()} {row["title"]!.GetValue<string>()} {row["estimated"]!.GetValue<string>()}/{row["worked"]!.GetValue<string>()}"))
+            .Should().Be("WTM-1 Peste estimare 2 h/4 h, WTM-5 Peste, peste weekend 1 h/2 h 30 min");
+        run.Content.Should().NotContain("id\"", "the model gets names and keys, never ids");
+        run.Filters!.By.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Run_WorkTime_GivesTheNumbersTheReportsEndpointGives_OnTheSameFilters()
+    {
+        var work = await WorkDone();
+        var page = (await Ask<GetWorkTimeReportQuery, WorkTimeReportDto>(new GetWorkTimeReportQuery(_pageFrom, _pageTo, work.Wtm.Id, work.Dan.Id))).Value;
+
+        var content = Content(await Run(Asking(FourWeeks + ",\"project\":\"WTM\",\"person\":\"Dan\"", "work_time")));
+
+        content["tasks"]!.GetValue<int>().Should().Be(page.Count);
+        content["with_estimate_and_work"]!.GetValue<int>().Should().Be(page.EstimatedCount);
+        content["estimated"]!.GetValue<string>().Should().Be(ToolDurations.Worked(page.EstimatedSeconds));
+        content["worked"]!.GetValue<string>().Should().Be(ToolDurations.Worked(page.WorkedSeconds));
+        content["deviation"]!.GetValue<string>().Should().Be(ToolDurations.Deviation(page.EstimatedSeconds, page.WorkedSeconds));
+        content["over_estimate"]!.GetValue<int>().Should().Be(page.OverCount);
+        content["over"]!.AsArray().Select(row => row!["key"]!.GetValue<string>()).Should().Equal(page.Over.Select(row => row.Key));
+        page.EstimatedCount.Should().BePositive("a comparison of two empty reports would prove nothing");
+    }
+
+    private static string WorkRows(JsonNode content, string list, string name) =>
+        string.Join(", ", content[list]!.AsArray().Select(row =>
+            $"{row![name]!.GetValue<string>()} {row["count"]!.GetValue<int>()}: {row["estimated"]!.GetValue<string>()}/{row["worked"]!.GetValue<string>()} {row["deviation"]!.GetValue<string>()}"));
 }
