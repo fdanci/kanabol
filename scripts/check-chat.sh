@@ -1,6 +1,6 @@
 #!/bin/sh
-# Acceptance checks for the chat's first answer and its figures (groups 26 and 27 in the project's Tasks.md;
-# docs/SPEC.md §20, §21, §14.7).
+# Acceptance checks for the chat's first answer, its figures and people's aliases (groups 26, 27 and 31 in the
+# project's Tasks.md; docs/SPEC.md §20, §21, §22, §14.7).
 # The tests hold the rules, so these checks run them, and add what they can't see: the real API process on a
 # real PostgreSQL with pgvector, its Claude API client talking HTTP to a stand-in for the chat model, its
 # Azure client to a stand-in for Azure, its tables and its logs.
@@ -36,6 +36,13 @@
 #      figures run here too, and scripts/report-data.sql, the past of the trial tasks, is run on this database,
 #      where it has to fit the tables and change nothing. Docker, PostgreSQL, Node.
 #   5  the documents of group 27: docs/SPEC.md §21 and backend/CLAUDE.md name the tools. Only files.
+#   6  people's aliases (group 31; docs/SPEC.md §22): the tests of the aliases, then, on the same API and
+#      stand-ins, a user with diacritics in his name and a project of its own. A report on him, the rows per
+#      person of a report, a task given to him by its key, a name not found and a search with his name: what
+#      the stand-in for the chat model got, kept whole, holds no user's name and holds the aliases; the tools
+#      run on the names, so the report's count is the page's; the answer, the figures and the searches have the
+#      names; the log holds no name and no alias, and says how many names went as aliases. Docker,
+#      PostgreSQL, Node.
 #
 # PostgreSQL means one with the pgvector extension installed, whose user may create databases, with its
 # connection string in KANABOL_CHECK_DB or else in the API's user secrets (ConnectionStrings:Default); each
@@ -446,13 +453,14 @@ api_is_up() {
 
 # The Messages API, as the SDK calls it. A question gets a request for a tool, chosen by its words: "ce e cu"
 # and a key, get_task; "cate s-au terminat", "cat dureaza", "termene" and "timp lucrat", get_report with that
-# report; "cate task-uri sunt", count_tasks; each with the project named after "in", and no period. Any other
-# question gets search_tasks with the question as its text. A conversation that ends in tool results gets a text
-# naming the keys in them, except BETA's, plus ZZZ-999, which no tool gave. A question with "fara sfarsit" in it
-# gets a request for the tool every time. One line per call goes in the chat-requests file: the path, the key
-# and counts, and whether the instructions hold the question or a task's text, but no text. What the tools gave
-# back goes in the chat-results file, the stand-in's own, for the checks to read. With a file named chat-fail in
-# its folder, it answers 500.
+# report; "cate task-uri sunt", count_tasks; each with the project named after "in", the person named between
+# "de" and "in", and no period. Any other question gets search_tasks with the question as its text. A
+# conversation that ends in tool results gets a text naming the keys in them, except BETA's, plus ZZZ-999, which
+# no tool gave, and every alias (Om-1) it was sent. A question with "fara sfarsit" in it gets a request for the
+# tool every time. One line per call goes in the chat-requests file: the path, the key and counts, and whether
+# the instructions hold the question or a task's text, but no text. What the tools gave back goes in the
+# chat-results file, and every request whole in chat-bodies, both the stand-in's own, for the checks to read.
+# With a file named chat-fail in its folder, it answers 500.
 chat_stand_in_is_up() {
   [ -n "$chat_pid" ] && kill -0 "$chat_pid" 2>/dev/null && return 0
   mkdir -p "$stand_in_dir"
@@ -467,7 +475,8 @@ const asked = (question) => {
   const key = question.match(/\b([A-Z]{2,5}-\d+)\b/);
   if (question.includes('ce e cu') && key) return { name: 'get_task', input: { key: key[1] } };
   const project = (question.match(/ in ([A-Z]{2,5})\b/) || [])[1];
-  const filter = project ? { project } : {};
+  const person = (question.match(/ de (.+?) in [A-Z]{2,5}\b/) || [])[1];
+  const filter = { ...(project ? { project } : {}), ...(person ? { person } : {}) };
   const reports = { 'cate s-au terminat': 'completed', 'cat dureaza': 'cycle_time', termene: 'deadlines', 'timp lucrat': 'work_time' };
   const report = Object.keys(reports).find((words) => question.includes(words));
   if (report) return { name: 'get_report', input: { report: reports[report], ...filter } };
@@ -490,6 +499,7 @@ http.createServer((req, res) => {
       return res.end('{"type":"error","error":{"type":"api_error","message":"the stand-in fails"}}');
     }
     const request = JSON.parse(body);
+    fs.appendFileSync(path.join(dir, 'chat-bodies'), JSON.stringify(request) + '\n');
     const question = text(request.messages[0].content);
     const last = request.messages[request.messages.length - 1];
     const results = Array.isArray(last.content) ? last.content.filter((block) => block.type === 'tool_result') : [];
@@ -527,13 +537,16 @@ http.createServer((req, res) => {
     fs.appendFileSync(path.join(dir, 'chat-results'), JSON.stringify({ question, given }) + '\n');
     const found = given.flatMap((one) => [...(one.tasks || []), ...(one.task ? [one.task] : []), ...(one.over || [])].map((task) => task.key));
     const keys = [...new Set(found)].filter((key) => !key.startsWith('BETA-'));
-    const answer = keys.length > 0 ? `Am gasit: ${keys.join(', ')}. Vezi si ZZZ-999.` : 'N-am gasit nimic in task-uri.';
+    const people = [...new Set(JSON.stringify(request.messages).match(/\bOm-\d+\b/g) || [])];
+    const answer = (keys.length > 0 ? `Am gasit: ${keys.join(', ')}. Vezi si ZZZ-999.` : 'N-am gasit nimic in task-uri.') +
+      (people.length > 0 ? ` Oameni: ${people.join(', ')}.` : '');
     reply([{ type: 'text', text: answer, citations: null }], 'end_turn', 30);
   });
 }).listen(Number(port), '127.0.0.1');
 JS
   : >"$stand_in_dir/chat-requests"
   : >"$stand_in_dir/chat-results"
+  : >"$stand_in_dir/chat-bodies"
   node "$(native "$stand_in_dir/chat.js")" "$chat_port" "$(native "$stand_in_dir")" >"$stand_in_dir/chat-node.log" 2>&1 &
   chat_pid=$!
   attempts=0
@@ -984,8 +997,144 @@ task_5() {
   check "backend/CLAUDE.md has the tools, their interface and what they read" backend_guide_has_the_tools
 }
 
+# ---- Task 6: people's aliases (group 31).
+
+stefan_name='Ștefan Pădure'
+
+aliases_tests_pass() {
+  tests_pass Kanabol.Application.Tests "$(classes ChatAliasesTests AskChatAliasesTests)" 55
+}
+
+# A project of its own, so the figures of task 4 stay as they were: GAMA-1, given to Ștefan Pădure, whose
+# description names him, and GAMA-2, given to the Administrator, both finished now. Made after the worker's
+# run, so neither has a vector, which no question here needs.
+aliases_work_is_there() {
+  [ -n "${gama_id:-}" ] && return 0
+  chat_is_ready || return 1
+  if [ -z "${stefan_id:-}" ]; then
+    admin_role=$(in_db "SELECT id FROM roles WHERE name = 'Admin'")
+    status_is 201 "$(as "$admin_token" POST /api/users "{\"email\":\"stefan@kanabol.local\",\"displayName\":\"$stefan_name\",\"roleId\":\"$admin_role\",\"initialPassword\":\"o parola doar pentru verificari\"}")" || return 1
+    stefan_id=$(body_field id)
+  fi
+  make_project GAMA 'Proba Gama' || return 1
+  status_is 201 "$(as "$admin_token" POST "/api/projects/$project_id/members" "{\"userId\":\"$stefan_id\",\"role\":\"Member\"}")" || return 1
+  make_task "$project_id" 'Factura pentru client' "\"$stefan_name o trimite vineri.\"" "$stefan_id" || return 1
+  make_task "$project_id" 'Raportul lunii' null "$admin_id" || return 1
+  done_column=$(in_db "SELECT id FROM board_columns WHERE project_id = '$project_id' AND kind = 'Done'")
+  for number in 1 2; do
+    moved=$(in_db "SELECT id FROM task_items WHERE project_id = '$project_id' AND number = $number")
+    status_is 200 "$(as "$admin_token" PATCH "/api/tasks/$moved/position" "{\"columnId\":\"$done_column\",\"position\":0}")" || return 1
+  done
+  gama_id=$project_id
+}
+
+# The answer the person reads has the names the stand-in wrote as aliases, and no alias.
+answer_has_names() { # answer_has_names <name...>
+  for name in "$@"; do
+    is true "$(json "b.text.includes('$name')")" || return 1
+  done
+  is false "$(json "/Om-[0-9]/.test(b.text)")"
+}
+
+# The person's report goes with the person as an alias and runs on the name: its count is the page's for him.
+report_on_a_person_is_the_pages() {
+  aliases_work_is_there || return 1
+  status_is 200 "$(ask "cate s-au terminat de $stefan_name in GAMA")" || return 1
+  is "Answered|completed|$stefan_name|Proba Gama (GAMA)" "$(json "[b.outcome, b.figures[0].kind, b.figures[0].person, b.figures[0].project].join('|')")" || return 1
+  answer_has_names "$stefan_name" || return 1
+  from=$(json "b.figures[0].from")
+  to=$(json "b.figures[0].to")
+  tool=$(given 'de Om-1 in GAMA' "[g.total, JSON.stringify(g).includes('Om-1'), JSON.stringify(g).includes('dure')].join('|')")
+  status_is 200 "$(as "$admin_token" GET "/api/reports/completed?$(page_interval "$from" "$to")&projectId=$gama_id&userId=$stefan_id")" || return 1
+  is '1|true|false' "$tool" || return 1
+  is "$tool" "$(json "b.total")|true|false"
+}
+
+# The rows per person go as aliases, with the counts of the page, and come back as names.
+rows_per_person_go_as_aliases() {
+  aliases_work_is_there || return 1
+  status_is 200 "$(ask 'cate s-au terminat in GAMA')" || return 1
+  answer_has_names "$stefan_name" Administrator || return 1
+  from=$(json "b.figures[0].from")
+  to=$(json "b.figures[0].to")
+  tool=$(given 'cate s-au terminat in GAMA' "[g.by_person.every(p => /^Om-[0-9]+$/.test(p.name)), g.by_person.map(p => p.count).sort().join()].join('|')")
+  status_is 200 "$(as "$admin_token" GET "/api/reports/completed?$(page_interval "$from" "$to")&projectId=$gama_id")" || return 1
+  is 'true|1,1' "$tool" || return 1
+  is "$tool" "true|$(json "b.byUser.map(p => p.count).sort().join()")"
+}
+
+# A task's assignees and the name in its description go as aliases.
+task_by_key_goes_with_aliases() {
+  aliases_work_is_there || return 1
+  status_is 200 "$(ask 'ce e cu GAMA-1')" || return 1
+  answer_has_names "$stefan_name" || return 1
+  is 'Om-1 o trimite vineri.|true|false' "$(given 'ce e cu GAMA-1' "[g.task.description, JSON.stringify(g.task.assignees).includes('Om-1'), JSON.stringify(g).includes('dure')].join('|')")"
+}
+
+# A name that isn't whole is not found: it passes as written, and the names offered go as aliases.
+name_not_found_offers_aliases() {
+  aliases_work_is_there || return 1
+  status_is 200 "$(ask 'cate s-au terminat de Stefan Pad in GAMA')" || return 1
+  is '0' "$(json "b.figures.length")" || return 1
+  answer_has_names "$stefan_name" || return 1
+  is 'person_not_found|Stefan Pad|Om-1' "$(given 'de Stefan Pad in' "[g.error, g.asked, g.people.join()].join('|')")"
+}
+
+# The model writes the alias in the search's text; the search runs, and is shown, with the name.
+search_keeps_the_name() {
+  aliases_work_is_there || return 1
+  status_is 200 "$(ask "backup de noapte pentru $stefan_name")" || return 1
+  is "backup de noapte pentru $stefan_name|true" "$(json "[b.searches[0].query, b.sources.length > 0].join('|')")" || return 1
+  answer_has_names "$stefan_name" Administrator || return 1
+  is true "$(given 'backup de noapte pentru Om-1' "g.tasks.length > 0")"
+}
+
+# Every request the stand-in got, whole: no display name of any user, as a whole name, in any case and with or
+# without diacritics, as the aliases find them; and the aliases are there.
+no_name_reaches_the_model() {
+  aliases_work_is_there || return 1
+  in_db "SELECT display_name FROM users" >"$scratch/names"
+  node -e "const fs = require('fs');
+    const plain = (text) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const bodies = plain(fs.readFileSync(process.argv[1], 'utf8'));
+    const names = fs.readFileSync(process.argv[2], 'utf8').split('\n').map(n => n.trim()).filter(Boolean);
+    const leaked = names.filter(name => new RegExp('(?<![\\\\p{L}\\\\p{N}])' + plain(name).split(/\s+/).join('\\\\s+') + '(?![\\\\p{L}\\\\p{N}])', 'u').test(bodies));
+    console.log([names.length, leaked.join() || 'none', bodies.includes('om-1')].join('|'))" \
+    "$(native "$stand_in_dir/chat-bodies")" "$(native "$scratch/names")" | tr -d '\r' >"$scratch/leaks"
+  is '2|none|true' "$(cat "$scratch/leaks")"
+}
+
+# No name, no alias and no question in the log; the closing line says how many names went as aliases.
+log_holds_no_name_and_no_alias() {
+  touch "$scratch/api-earlier.log"
+  for text in 'tefan P' 'Stefan Pad' 'Om-1' 'Om-2' 'trimite vineri'; do
+    lacks "$text" "$api_log" "$scratch/api-earlier.log" || return 1
+  done
+  cat "$api_log" "$scratch/api-earlier.log" >"$scratch/api-all.log"
+  file_has "$scratch/api-all.log" '"AliasCount":1' '"AliasCount":2'
+}
+
+spec_has_the_aliases() {
+  file_has docs/SPEC.md '### 22.1 ' '### 22.2 ' '### 22.3 ' '### 22.4 ' '### 22.5 ' '### 22.6 ' 'Om-1' &&
+    file_has backend/CLAUDE.md 'ChatAliases' 'HideJson' 'ShowJson'
+}
+
+task_6() {
+  echo "31.6 People's aliases, on the real API against stand-ins for the chat model and for Azure"
+  check "Docker is running" docker_is_running
+  check "the tests of the aliases and of the loop that uses them pass" aliases_tests_pass
+  check "a report on a person goes with an alias, runs on the name and gives the page's count" report_on_a_person_is_the_pages
+  check "the rows per person go as aliases, with the page's counts, and come back as names" rows_per_person_go_as_aliases
+  check "a task's assignees and the name in its description go as aliases" task_by_key_goes_with_aliases
+  check "a name not found passes as written, and the names offered go as aliases" name_not_found_offers_aliases
+  check "a search runs, and is shown, with the name the model wrote as an alias" search_keeps_the_name
+  check "no user's name is in anything the stand-in for the chat model got" no_name_reaches_the_model
+  check "the log holds no name and no alias, only how many names went as aliases" log_holds_no_name_and_no_alias
+  check "docs/SPEC.md has §22.1 to §22.6, and backend/CLAUDE.md the aliases" spec_has_the_aliases
+}
+
 if [ "$#" -eq 0 ]; then
-  set -- 1 2 3 4 5
+  set -- 1 2 3 4 5 6
 fi
 for task in "$@"; do
   "task_$task"
