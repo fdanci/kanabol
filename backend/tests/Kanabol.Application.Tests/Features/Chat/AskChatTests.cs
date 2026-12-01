@@ -393,13 +393,20 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
     }
 
     [Theory]
-    [InlineData("Răspunzi doar din ce întoarce unealta search_tasks")]
+    [InlineData("Răspunzi doar din ce întorc uneltele")]
     [InlineData("Nu dai sfaturi și nu propui pași care nu sunt scriși într-un task")]
     [InlineData("Nu ceri lămuriri și nu te oferi să cauți mai departe")]
     [InlineData("Nu pomenești un task fără să-i dai cheia")]
     [InlineData("le numești, spunând că sunt doar înrudite")]
     [InlineData("Pe cele fără nicio legătură cu întrebarea nu le pomenești")]
-    [InlineData("trimiți la pagina Rapoarte")]
+    [InlineData("get_task când întrebarea numește o cheie")]
+    [InlineData("Cifrele (câte, cât, în medie, procente) vin doar din get_report și count_tasks")]
+    [InlineData("Nu numeri niciodată task-urile întoarse de search_tasks")]
+    [InlineData("La fiecare cifră spui perioada și filtrele ei")]
+    [InlineData("Dacă perioada a pus-o aplicația, spui că întrebarea n-a dat una")]
+    [InlineData("le spui cum le-ai primit, fără să le recalculezi")]
+    [InlineData("spui că n-o ai: nu o estimezi și n-o compui din altele")]
+    [InlineData("spui doar că e arhivat")]
     public async Task Handle_GivesTheModelEachRuleOfTheStep(string rule)
     {
         await AProject();

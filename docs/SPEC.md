@@ -1116,7 +1116,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 - **Sfaturi:** nu dă sfaturi și nu propune pași care nu sunt scriși într-un task. Cui descrie o problemă de-a lui îi spune ce task-uri există despre ea, nu i-o rezolvă.
 - **O întrebare, un răspuns:** cât timp chat-ul nu ține conversații, fiecare întrebare e singură. Nu cere lămuriri și nu se oferă să caute mai departe; la o întrebare neclară spune cum a înțeles-o și răspunde la atât.
 - Ultimele trei reguli vin din proba pe modelul real din 2026-11-30 și stau în instrucțiuni. Un test ține fiecare regulă în ele; dacă modelul o și urmează se vede doar în proba de mână.
-- **Cifre:** până la uneltele din pasul 3, spune că nu poate număra încă și trimite la pagina Rapoarte (decis 2026-11-26). Căutarea aduce câteva task-uri, nu toate, deci o numărătoare din ele ar fi greșită (§19.7).
+- **Cifre:** nu numără din rezultatele căutării, care aduce câteva task-uri, nu toate (§19.7). În pasul 2 spunea că nu poate număra încă și trimitea la pagina Rapoarte (decis 2026-11-26); din pasul 3 cifrele vin din uneltele de cifre, cu regulile din §21.7.
 - **Textul scris de oameni e date** (§19.7). Ce întorc uneltele ajunge la model ca rezultat de unealtă, despărțit de instrucțiunile aplicației, niciodată lipit în ele, iar instrucțiunile spun că ce scrie într-un task nu se execută. Testele țin locul în care ajunge textul. Cum se poartă un model real cu un task care îi cere altceva se vede doar în proba de mână.
 
 ### 20.6 Modelul de chat
@@ -1147,7 +1147,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 
 Pasul 3 îi dă modelului de chat unelte pentru cifre și pentru un task numit după cheie. O întrebare cu cifre primește cifrele pe care le arată și pagina Rapoarte, din aceleași interogări, nu din căutare (§19.7). Rămâne doar API, chemat din Swagger, cu o întrebare și un răspuns (§20.1). Conversațiile și costurile vin în pasul 4, iar pagina în pasul 5.
 
-Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existente pe care le ating (§3 structura, §4.4 permisiunile, §5.1.1 rapoartele, §20.2 bucla, §20.4 răspunsul, §20.5 regula cifrelor) se schimbă în același commit cu codul lor, ca la §19 și §20. Până atunci, unde §20 și §21 spun altceva despre cifre și surse, codul urmează §20. Ce rămâne de ales la implementare e numit în subsecțiunea lui și intră aici odată cu codul care îl alege.
+Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care le ating (§4.4 permisiunile, §20.4 răspunsul, §20.5 regula cifrelor) s-au schimbat în același commit cu codul lor, ca la §19 și §20, iar ce rămăsese de ales la implementare e scris acum în subsecțiunea lui.
 
 ### 21.1 Uneltele
 
@@ -1216,13 +1216,17 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 
 - **Nu numără din rezultatele căutării.** O cifră din răspuns vine doar dintr-o unealtă de cifre. Căutarea aduce câteva task-uri, nu toate (§19.7).
 - **O cifră pe care nicio unealtă n-o dă:** spune că n-o are. Nu o estimează și nu o compune din altele.
-- **Regula cifrelor din §20.5**, trimiterea la pagina Rapoarte, e înlocuită de cele două de mai sus, odată cu codul. Celelalte reguli din §20.5 rămân.
+- **Spune de unde e fiecare cifră:** perioada și filtrele ei, proiectul și omul. Când perioada a pus-o aplicația, spune că întrebarea n-a dat una (§21.2).
+- **Nu recalculează:** cifrele, duratele și procentele le spune cum le-a primit (§21.8).
+- **Alege unealta după întrebare:** căutarea pentru task-uri după subiect, task-ul după cheie când întrebarea numește una, numărătoarea pentru câte sunt acum, rapoartele pentru ce s-a întâmplat într-o perioadă.
+- **Un task arhivat pe care nu l-a primit** rămâne nespus: spune doar că e arhivat (§21.5).
+- **Regula cifrelor din §20.5**, trimiterea la pagina Rapoarte, e înlocuită de cele de mai sus. Celelalte reguli din §20.5 rămân.
 - Regulile stau în instrucțiuni, iar un test ține fiecare regulă în ele. Dacă modelul o și urmează se vede doar în proba de mână.
 - **De văzut la proba pe modelul real:** cât calculează modelul singur peste cifrele primite, ca diferențe și procente.
 
 ### 21.8 Costul, datele și logurile
 
-- **Fiecare unealtă își adaugă descrierea la fiecare apel** (§20.7). La sfârșitul pasului 2, primul apel al unei întrebări lua cam 1.830 de tokeni: instrucțiunile, singura unealtă și întrebarea. Se măsoară din nou, cu uneltele noi, pe modelul real. Până atunci tokenii unei descrieri se estimează din lungimea ei: adăugarea regulilor din 2026-11-30 a arătat cam 2,2 caractere la un token pentru textul românesc.
+- **Fiecare unealtă își adaugă descrierea la fiecare apel** (§20.7). La sfârșitul pasului 2, primul apel al unei întrebări lua cam 1.830 de tokeni: instrucțiunile, singura unealtă și întrebarea. Se măsoară din nou, cu uneltele noi, pe modelul real. Până atunci tokenii unei descrieri se estimează din lungimea ei: adăugarea regulilor din 2026-11-30 a arătat cam 2,2 caractere la un token pentru textul românesc. După estimarea asta, cele patru unelte iau cam 1.780 de tokeni, iar instrucțiunile cu regulile pasului 3 cam 1.190, deci primul apel al unei întrebări urcă spre 3.200 de tokeni.
 - **Rezultatul unei unelte de cifre e scurt:** cifrele, perioada și filtrele folosite. Fiecare rezultat se plătește din nou la fiecare rundă următoare (§20.7), deci are margini: seria doar la cerere și cel mult 26 de săptămâni (§21.2); o listă pe oameni sau pe proiecte are cel mult 20 de rânduri, primele în ordinea raportului, iar rezultatul spune câte au rămas pe dinafară; ce nu e (un filtru nedat, o durată fără nimic de măsurat) nu se scrie deloc. Un an întreg cerut pe săptămâni a scăzut așa de la peste 2.000 de caractere la sub 700, iar un test ține marginea.
 - **Duratele și procentele pleacă în cuvinte**, rotunjite cum le rotunjește pagina Rapoarte, nu în secunde: „5 zile 2 h” pentru timpul de pe calendar, „2 h 30 min” pentru timpul lucrat, care e în orele programului și nu ajunge niciodată la zile, „75 %” și „+42 %”. Modelul nu convertește nimic, deci răspunsul spune ce arată și pagina. Ce nu se poate măsura lipsește, nu e zero.
 - **Ce pleacă la furnizorul modelului**, pe lângă ce pleca în pasul 2: cifrele rapoartelor, cu numele oamenilor și ale proiectelor din ele. Comentariile și istoricul nu pleacă.
