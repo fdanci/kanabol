@@ -28,6 +28,25 @@ public static class TaskQueries
             && db.Users.Any(user => user.Id == userId && user.IsActive));
 
     /// <summary>
+    /// The task a key names, as KAN-123 in any case, in a project archived or not; an archived task only when asked
+    /// for. Null for a key that isn't one and for one no task has. Access is the caller's to check.
+    /// </summary>
+    public static async Task<KeyedTask?> FindByKey(this IAppDbContext db, string? key, bool includeArchived, CancellationToken ct)
+    {
+        if (!TaskKey.TryParse(key, out var projectKey, out var number))
+        {
+            return null;
+        }
+
+        return await (
+                from task in db.Tasks(includeArchived)
+                join project in db.Projects.IgnoreQueryFilters() on task.ProjectId equals project.Id
+                where project.Key == projectKey && task.Number == number
+                select new KeyedTask(task.Id, task.ProjectId, project.Key, task.ArchivedAt != null, project.ArchivedAt != null))
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>
     /// The task as the caller sees it, in a project archived or not, its worked time counted up to now. Access is the
     /// caller's to check first.
     /// </summary>

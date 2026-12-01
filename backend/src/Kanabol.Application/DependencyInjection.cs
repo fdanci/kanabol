@@ -38,6 +38,7 @@ public static class DependencyInjection
             .AddScoped<SearchTasksTool>()
             .AddScoped<ReportTool>()
             .AddScoped<CountTasksTool>()
+            .AddScoped<GetTaskTool>()
             .AddHandlersFrom(typeof(DependencyInjection).Assembly);
 
     public static IServiceCollection AddHandlersFrom(this IServiceCollection services, Assembly assembly)

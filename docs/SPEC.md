@@ -1199,10 +1199,11 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 ### 21.5 Task-ul după cheie
 
 - **Peste interogarea existentă** a task-ului după cheie, ca `SUP-12`.
-- **Ce ajunge la model** (decis 2026-11-30): cheia, titlul, descrierea, proiectul, coloana, asignații, termenul, estimarea, timpul lucrat, când a fost creat și terminat, dacă e arhivat. Fără comentarii, fără istoric și fără atașamente. Comentariile vin în pasul 6.
-- **O cheie negăsită** se întoarce modelului ca negăsită. **Un task arhivat** vine doar cu „și arhivatele”, pe care o alege omul, în cerere (§20.3).
+- **Ce ajunge la model** (decis 2026-11-30): cheia, titlul, descrierea, proiectul, coloana, prioritatea, asignații, termenul, estimarea, timpul lucrat, când a fost creat și terminat, dacă e arhivat. Fără comentarii, fără istoric, fără atașamente și fără motivul pauzei, care e tot text scris de oameni. Comentariile vin în pasul 6. Un test ține lista: un câmp în plus îl pică.
+- **Unealta** e `get_task`, cu cheia ca singur parametru. Cheia se caută cum o caută pagina task-ului, în orice scriere, iar task-ul se citește cu citirea panoului de detalii. `chat.use` ajunge, fără să fii membru al proiectului (§21.3); endpoint-ul task-ului rămâne al membrilor.
+- **O cheie negăsită** se întoarce modelului ca negăsită. **Un task arhivat**, sau unul dintr-un proiect arhivat, vine doar cu „și arhivatele”, pe care o alege omul, în cerere (§20.3). Fără ea, modelul află doar că task-ul e arhivat, ca răspunsul să poată spune de ce nu-l arată, și nimic din el.
 - **Descrierea e date** (§19.7): un task adus după cheie nu schimbă ce face chat-ul, orice ar scrie în el.
-- **De ales la implementare:** o limită pentru descrierile foarte lungi. La căutare, descrierea pleacă tăiată la 500 de caractere.
+- **Descrierea** pleacă întreagă până la 4.000 de caractere. Una mai lungă, care poate avea până la 20.000, e tăiată acolo, iar rezultatul spune că a fost tăiată. La căutare, unde vin mai multe task-uri odată, descrierea pleacă tăiată la 500.
 
 ### 21.6 Răspunsul
 

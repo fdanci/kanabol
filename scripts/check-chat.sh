@@ -7,8 +7,8 @@
 # Usage: scripts/check-chat.sh [task-number...]    (no arguments: every task)
 # Exits non-zero if any check fails. What each task does, and needs:
 #   1  the tests and the switch: the tests of the chat call, the settings, the fake model, the Claude API
-#      model on fake answers, the search tool, the names and the period every tool reads, the report tool and
-#      the count of the tasks of now (group 27), the tool loop and the endpoint; then the real API in
+#      model on fake answers, the search tool, the names and the period every tool reads, the report tool, the
+#      count of the tasks of now and the task by its key (group 27), the tool loop and the endpoint; then the real API in
 #      Production with no chat setting, answering 409 Chat.TurnedOff; turned on without the key, or without
 #      the vectorization, it stops at start naming the setting, never a key it was given. Docker, PostgreSQL.
 #   2  the answer, end to end: the real API in Production with the chat on, its Claude API client sent to a
@@ -544,7 +544,7 @@ ask() { # ask <question> [includeArchived]: the answer in the scratch folder, pr
 chat_tests_pass() {
   tests_pass Kanabol.Domain.Tests "$(classes ChatCallTests)" 6 || return 1
   tests_pass Kanabol.Application.Tests \
-    "$(classes ChatOptionsTests FakeChatModelTests AnthropicChatModelTests SearchTasksToolTests ToolNamesTests ToolPeriodTests ToolDurationsTests ReportToolTests CountTasksToolTests AskChatTests AskChatTurnedOffTests)" 186 || return 1
+    "$(classes ChatOptionsTests FakeChatModelTests AnthropicChatModelTests SearchTasksToolTests ToolNamesTests ToolPeriodTests ToolDurationsTests ReportToolTests CountTasksToolTests GetTaskToolTests AskChatTests AskChatTurnedOffTests)" 202 || return 1
   tests_pass Kanabol.Api.Tests "$(classes ChatEndpointTests)" 7
 }
 

@@ -26,6 +26,9 @@ public static class ToolJson
 
     public static string Write(object value) => JsonSerializer.Serialize(value, _options);
 
+    /// <summary>One object, without what isn't there: a null costs tokens at every later round and says nothing a missing name doesn't.</summary>
+    public static string WriteShort(object value) => JsonSerializer.Serialize(value, _withoutNulls);
+
     /// <summary>
     /// Two objects written as one, the first one's names first: what every result of a tool starts with, then its
     /// own. What isn't there isn't written: a null costs tokens at every later round and says nothing a missing
