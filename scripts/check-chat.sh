@@ -33,7 +33,8 @@
 #      made and no embedding call; the task brought by its key and the task over its estimate become sources;
 #      an archived task comes only when the request asks; a task's text still reaches the model only as a tool
 #      result; the log counts the calls of each tool by name and holds no text. The two tests of who gets the
-#      figures run here too. Docker, PostgreSQL, Node.
+#      figures run here too, and scripts/report-data.sql, the past of the trial tasks, is run on this database,
+#      where it has to fit the tables and change nothing. Docker, PostgreSQL, Node.
 #   5  the documents of group 27: docs/SPEC.md §21 and backend/CLAUDE.md name the tools. Only files.
 #
 # PostgreSQL means one with the pgvector extension installed, whose user may create databases, with its
@@ -940,6 +941,16 @@ log_counts_the_tools_and_holds_no_text() {
   file_has "$scratch/api-all.log" '"ToolCalls":"get_report:1"' '"ToolCalls":"count_tasks:1"' '"ToolCalls":"get_task:1"'
 }
 
+# The script that gives the trial tasks a past still fits the tables: here it finds none of its projects, so it
+# finishes nothing, and ALFA's tasks stay as they are.
+trial_data_script_fits_the_tables() {
+  chat_is_ready || return 1
+  before=$(in_db "SELECT count(*) FILTER (WHERE completed_at IS NOT NULL), count(*) FROM task_history_entries, task_items")
+  is 0 "$(in_db "$(cat scripts/report-data.sql)")" || return 1
+  is "$before" "$(in_db "SELECT count(*) FILTER (WHERE completed_at IS NOT NULL), count(*) FROM task_history_entries, task_items")" || return 1
+  file_has scripts/report-data.sql "IN ('FAC', 'MAG', 'RU', 'INF', 'SUP')" 'BEGIN;' 'COMMIT;'
+}
+
 task_4() {
   echo "27.4 The figures, on the real API against stand-ins for the chat model and for Azure"
   check "Docker is running" docker_is_running
@@ -953,6 +964,7 @@ task_4() {
   check "an archived task comes only when the request asks; otherwise only that it is archived" archived_task_only_when_asked
   check "chat.use alone gets the figures in the chat, and the reports' endpoints refuse it" who_gets_the_figures
   check "the log counts the calls of each tool by its name and holds no text" log_counts_the_tools_and_holds_no_text
+  check "scripts/report-data.sql fits the tables and touches only the trial projects" trial_data_script_fits_the_tables
 }
 
 # ---- Task 5: the documents of group 27.
