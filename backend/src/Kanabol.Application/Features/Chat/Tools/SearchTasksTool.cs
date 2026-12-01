@@ -16,7 +16,7 @@ namespace Kanabol.Application.Features.Chat.Tools;
 /// request, never by an argument. The search itself is TaskFinder's, the one behind POST /api/search/tasks. The names
 /// and the period are read as for every tool of the chat, by ToolNames and ToolPeriod.
 /// </summary>
-public sealed class SearchTasksTool(ToolNames names, TaskFinder finder, IOptions<ScheduleOptions> schedule)
+public sealed class SearchTasksTool(ToolNames names, TaskFinder finder, IOptions<ScheduleOptions> schedule) : IChatTool
 {
     public const string Name = "search_tasks";
 
@@ -112,6 +112,24 @@ public sealed class SearchTasksTool(ToolNames names, TaskFinder finder, IOptions
             },
         });
         return new SearchToolRun(content, Failed: false, found.Value.Tasks, found.Value.Tokens, filters);
+    }
+
+    ChatTool IChatTool.Definition => Definition;
+
+    async Task<Result<ToolRun>> IChatTool.RunAsync(string arguments, bool includeArchived, CancellationToken ct)
+    {
+        var run = await RunAsync(arguments, includeArchived, ct);
+        if (run.IsFailure)
+        {
+            return run.Error;
+        }
+
+        return new ToolRun(run.Value.Content, run.Value.Failed)
+        {
+            Tasks = [.. run.Value.Tasks.Select(task => new ToolTask(task.Id, task.Key, task.Title, task.ProjectId, task.ProjectKey, task.ProjectName, task.Archived))],
+            SearchTokens = run.Value.Tokens,
+            Search = run.Value.Filters,
+        };
     }
 
     private static string? Cut(string? description) =>

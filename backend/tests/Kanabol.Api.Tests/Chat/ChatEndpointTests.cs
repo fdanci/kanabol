@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Kanabol.Api.Tests.Projects;
 using Kanabol.Api.Tests.Support;
+using Kanabol.Application.Abstractions;
 using Kanabol.Application.Abstractions.Messaging;
 using Kanabol.Application.Features.Chat.Tools;
 using Kanabol.Application.Features.Search.Commands.EmbedTasks;
@@ -92,6 +93,25 @@ public sealed class ChatEndpointTests(ApiFixture api) : ProjectApiTest(api)
         tokens.GetProperty("search").GetInt32().Should().Be(FakeEmbeddingModel.TokensOf(Query));
         tokens.GetProperty("input").GetInt32().Should().BePositive();
         tokens.GetProperty("output").GetInt32().Should().BePositive();
+    }
+
+    // SPEC section 21.3: chat.use alone is enough for the figures, with no other permission and no project.
+    [Fact]
+    public async Task Ask_WithOnlyChatUse_GetsTheFiguresOfAReport_AndTheCountOfTheTasks()
+    {
+        await ATask();
+        var token = await TokenWith(Permissions.ChatUse);
+        Model.AskFor((ReportTool.Name, """{"report":"completed"}"""), (CountTasksTool.Name, "{}")).Answer("Un task deschis, niciunul terminat.");
+
+        var response = await Post(_chatting, token, new { question = "Câte task-uri sunt deschise și câte s-au terminat?" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await JsonFrom(response);
+        json.RootElement.GetProperty("text").GetString().Should().Be("Un task deschis, niciunul terminat.");
+        var results = Model.Calls[1].Messages[2].Should().BeOfType<ChatMessage.ToolResults>().Subject.Results;
+        results.Should().HaveCount(2).And.OnlyContain(result => !result.Failed);
+        results[0].Content.Should().Contain("\"total\":0");
+        results[1].Content.Should().Contain("\"open\":1").And.Contain("Chat (CHT)");
     }
 
     [Fact]

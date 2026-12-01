@@ -7,6 +7,7 @@ using Kanabol.Application.Features.Chat.Tools;
 using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Search.Commands.EmbedTasks;
 using Kanabol.Application.Features.Tasks;
+using Kanabol.Application.Features.Tasks.Commands.ArchiveTask;
 using Kanabol.Application.Tests.Features.Tasks;
 using Kanabol.Domain.Chat;
 using Kanabol.Domain.Projects;
@@ -120,7 +121,7 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
         answer.Outcome.Should().Be(ChatOutcome.Answered);
         _chat.Calls.Should().HaveCount(2);
         _chat.Calls[0].Messages.Should().Equal(new ChatMessage.FromPerson(Question));
-        _chat.Calls[0].Tools.Should().Equal(SearchTasksTool.Definition);
+        _chat.Calls[0].Tools.Should().Equal(SearchTasksTool.Definition, ReportTool.Definition, CountTasksTool.Definition, GetTaskTool.Definition);
         var second = _chat.Calls[1].Messages;
         second.Should().HaveCount(3);
         second[1].Should().BeOfType<ChatMessage.FromModel>();
@@ -253,7 +254,54 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
 
         var results = _chat.Calls[1].Messages[2].Should().BeOfType<ChatMessage.ToolResults>().Subject.Results;
         results.Should().ContainSingle().Which.Should().Match<ChatToolResult>(result => result.Failed && result.Content.Contains("unknown_tool"));
+        results[0].Content.Should().ContainAll("search_tasks", "get_report", "count_tasks", "get_task").And.NotContain("delete_tasks");
         answer.Searches.Should().BeEmpty();
+    }
+
+    // SPEC section 21.1: the loop picks each tool by the name the call gives, and knows nothing more about it.
+    [Fact]
+    public async Task Handle_RunsEachToolByItsName_TheFiguresAndTheTaskByKeyBesideTheSearch()
+    {
+        var project = await AProject();
+        var monthly = await ATask(project, "Raport lunar pentru client", _east, "Cifrele pe noiembrie.");
+        await Embed();
+        _chat.AskFor(
+                (ReportTool.Name, """{"report":"completed"}"""),
+                (CountTasksTool.Name, """{"project":"SUP"}"""),
+                (GetTaskTool.Name, $$"""{"key":"{{monthly.Key}}"}"""),
+                (SearchTasksTool.Name, Search))
+            .Answer("Un task deschis în Suport, niciunul terminat în ultimele 30 de zile.");
+
+        var answer = await Answer();
+
+        var results = _chat.Calls[1].Messages[2].Should().BeOfType<ChatMessage.ToolResults>().Subject.Results;
+        results.Should().HaveCount(4).And.OnlyContain(result => !result.Failed);
+        results[0].Content.Should().Contain("\"report\":\"completed\"").And.Contain("\"total\":0");
+        results[1].Content.Should().Contain("\"open\":1").And.Contain("Suport (SUP)");
+        results[2].Content.Should().Contain("Cifrele pe noiembrie.").And.Contain(monthly.Key);
+        results[3].Content.Should().Contain("\"searched\"");
+        answer.Outcome.Should().Be(ChatOutcome.Answered);
+        answer.Searches.Should().ContainSingle("only one of the four calls was a search");
+        answer.Tokens.Search.Should().Be(FakeEmbeddingModel.TokensOf(Query), "the tools of figures use no embedding model");
+    }
+
+    [Fact]
+    public async Task Handle_GivesEveryToolThePersonsChoiceForArchivedTasks_NeverTheModels()
+    {
+        var project = await AProject();
+        HoldsInToken(Domain.Authorization.Permissions.TasksArchive);
+        var old = await ATask(project, "Raport vechi", _east);
+        (await Handle<ArchiveTaskCommand, Unit>(new ArchiveTaskCommand(old.Id))).IsSuccess.Should().BeTrue();
+        var call = (GetTaskTool.Name, $$"""{"key":"{{old.Key}}","include_archived":true}""");
+        _chat.AskFor(call).Answer("E arhivat.").AskFor(call).Answer("L-am găsit.");
+
+        await Answer();
+        await Answer(includeArchived: true);
+
+        _chat.Calls[1].Messages[2].Should().BeOfType<ChatMessage.ToolResults>().Subject.Results[0].Content
+            .Should().Contain("task_archived").And.NotContain("Raport vechi");
+        _chat.Calls[3].Messages[2].Should().BeOfType<ChatMessage.ToolResults>().Subject.Results[0].Content
+            .Should().Contain("Raport vechi");
     }
 
     [Fact]

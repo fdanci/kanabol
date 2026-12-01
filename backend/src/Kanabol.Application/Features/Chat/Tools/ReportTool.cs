@@ -1,4 +1,5 @@
 using Kanabol.Application.Abstractions;
+using Kanabol.Application.Common;
 using Kanabol.Application.Features.Reports;
 using Kanabol.Application.Features.Settings;
 using Microsoft.Extensions.Options;
@@ -25,7 +26,7 @@ public sealed class ReportTool(
     DeadlinesReport deadlines,
     WorkTimeReport workTime,
     IOptions<ScheduleOptions> schedule,
-    IClock clock)
+    IClock clock) : IChatTool
 {
     public const string Name = "get_report";
 
@@ -122,6 +123,15 @@ public sealed class ReportTool(
             },
             figures);
         return new ReportToolRun(content, Failed: false, filters);
+    }
+
+    ChatTool IChatTool.Definition => Definition;
+
+    /// <summary>The figures are the reports', whatever the request says about archived tasks.</summary>
+    async Task<Result<ToolRun>> IChatTool.RunAsync(string arguments, bool includeArchived, CancellationToken ct)
+    {
+        var run = await RunAsync(arguments, ct);
+        return new ToolRun(run.Content, run.Failed);
     }
 
     private static object Completed(CompletedReportDto report, Step? step) => new

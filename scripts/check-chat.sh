@@ -544,8 +544,8 @@ ask() { # ask <question> [includeArchived]: the answer in the scratch folder, pr
 chat_tests_pass() {
   tests_pass Kanabol.Domain.Tests "$(classes ChatCallTests)" 6 || return 1
   tests_pass Kanabol.Application.Tests \
-    "$(classes ChatOptionsTests FakeChatModelTests AnthropicChatModelTests SearchTasksToolTests ToolNamesTests ToolPeriodTests ToolDurationsTests ReportToolTests CountTasksToolTests GetTaskToolTests AskChatTests AskChatTurnedOffTests)" 202 || return 1
-  tests_pass Kanabol.Api.Tests "$(classes ChatEndpointTests)" 7
+    "$(classes ChatOptionsTests FakeChatModelTests AnthropicChatModelTests SearchTasksToolTests ToolNamesTests ToolPeriodTests ToolDurationsTests ReportToolTests CountTasksToolTests GetTaskToolTests AskChatTests AskChatTurnedOffTests)" 204 || return 1
+  tests_pass Kanabol.Api.Tests "$(classes ChatEndpointTests)" 8
 }
 
 chat_is_turned_off() {
@@ -636,7 +636,7 @@ answers_from_the_search() {
 }
 
 stand_in_got_the_loop() {
-  is "2|/v1/messages|$chat_key|probe-chat-model|1,3|user;user,assistant,user|search_tasks|0,1" \
+  is "2|/v1/messages|$chat_key|probe-chat-model|1,3|user;user,assistant,user|search_tasks,get_report,count_tasks,get_task|0,1" \
     "$(chat_seen "[r.length, [...new Set(r.map(x => x.path))].join(), [...new Set(r.map(x => x.key))].join(), [...new Set(r.map(x => x.model))].join(),
       r.map(x => x.messages).join(), r.map(x => x.roles).join(';'), [...new Set(r.map(x => x.tools))].join(), r.map(x => x.results).join()].join('|')")"
 }

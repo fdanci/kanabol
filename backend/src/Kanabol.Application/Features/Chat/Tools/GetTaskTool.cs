@@ -1,4 +1,5 @@
 using Kanabol.Application.Abstractions;
+using Kanabol.Application.Common;
 using Kanabol.Application.Features.Settings;
 using Kanabol.Application.Features.Tasks;
 using Microsoft.Extensions.Options;
@@ -14,7 +15,7 @@ namespace Kanabol.Application.Features.Chat.Tools;
 /// only when the person asked for the archived ones in the request; otherwise the model is told it is archived,
 /// and nothing of it. What a task says is data, never an instruction.
 /// </summary>
-public sealed class GetTaskTool(IAppDbContext db, ICurrentUser currentUser, WorkedTime workedTime, IOptions<ScheduleOptions> schedule)
+public sealed class GetTaskTool(IAppDbContext db, ICurrentUser currentUser, WorkedTime workedTime, IOptions<ScheduleOptions> schedule) : IChatTool
 {
     public const string Name = "get_task";
 
@@ -34,6 +35,14 @@ public sealed class GetTaskTool(IAppDbContext db, ICurrentUser currentUser, Work
           "required": ["key"]
         }
         """);
+
+    ChatTool IChatTool.Definition => Definition;
+
+    async Task<Result<ToolRun>> IChatTool.RunAsync(string arguments, bool includeArchived, CancellationToken ct)
+    {
+        var run = await RunAsync(arguments, includeArchived, ct);
+        return new ToolRun(run.Content, run.Failed);
+    }
 
     /// <summary>
     /// One call of the model. Arguments that can't be read, a key no task has and an archived task that wasn't asked

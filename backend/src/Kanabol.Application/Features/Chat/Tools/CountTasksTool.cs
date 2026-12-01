@@ -1,4 +1,5 @@
 using Kanabol.Application.Abstractions;
+using Kanabol.Application.Common;
 using Kanabol.Application.Features.Reports;
 
 namespace Kanabol.Application.Features.Chat.Tools;
@@ -11,7 +12,7 @@ namespace Kanabol.Application.Features.Chat.Tools;
 /// name, as for every tool. Archived tasks and archived projects aren't counted, whatever the request says about
 /// archived tasks, so an archived project isn't found either. The result stays short, as the report tool's does.
 /// </summary>
-public sealed class CountTasksTool(ToolNames names, TaskCountsReport counts)
+public sealed class CountTasksTool(ToolNames names, TaskCountsReport counts) : IChatTool
 {
     public const string Name = "count_tasks";
 
@@ -29,6 +30,15 @@ public sealed class CountTasksTool(ToolNames names, TaskCountsReport counts)
           }
         }
         """);
+
+    ChatTool IChatTool.Definition => Definition;
+
+    /// <summary>Nothing archived is counted, whatever the request says about archived tasks.</summary>
+    async Task<Result<ToolRun>> IChatTool.RunAsync(string arguments, bool includeArchived, CancellationToken ct)
+    {
+        var run = await RunAsync(arguments, ct);
+        return new ToolRun(run.Content, run.Failed);
+    }
 
     /// <summary>One call of the model. Arguments that can't be read and a name that isn't found are results for the model to read.</summary>
     public async Task<CountToolRun> RunAsync(string arguments, CancellationToken ct)

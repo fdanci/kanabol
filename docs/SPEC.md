@@ -1164,7 +1164,8 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 | Numărătoarea | Câte task-uri sunt acum, pe proiecte și pe coloane | Interogare nouă (§21.4) |
 | Task-ul după cheie | Un task, cu datele lui | Interogarea existentă (§21.5) |
 
-- **Unealta se alege după nume**, dintr-o listă de unelte înregistrate în aplicație. Bucla nu știe ce face fiecare. O unealtă pe care aplicația n-o are se întoarce modelului ca rezultat eșuat, fără să oprească cererea.
+- **Unealta se alege după nume**, dintr-o listă de unelte înregistrate în aplicație, toate în spatele aceleiași interfețe, `IChatTool`. Bucla nu știe ce face fiecare: îi dă modelului definiția fiecăreia, o alege pe cea numită de cerere și trimite rezultatul înapoi. O unealtă pe care aplicația n-o are se întoarce modelului ca rezultat eșuat, cu numele celor care există, fără să oprească cererea.
+- **Modelul primește patru unelte**, în ordinea asta: `search_tasks`, `get_report`, `count_tasks` și `get_task`. Alegerea omului pentru arhivate ajunge la fiecare, din cerere, niciodată dintr-un argument al modelului; uneltele de cifre n-o folosesc (§21.2, §21.4).
 - **O singură unealtă pentru rapoarte**, `get_report`, cu raportul ca parametru (`report`), nu câte una pentru fiecare. Proiectul, omul și perioada sunt aceleași la toate patru, iar descrierea lor s-ar plăti de patru ori la fiecare apel: pe textele schițate, cam 710 tokeni pentru una singură, față de cam 1.540 pentru patru (§21.8). Are toate cele patru rapoarte: `completed`, `cycle_time`, `deadlines` și `work_time`.
 - **Citirea unui raport e una singură**, într-o clasă a lui (`CompletedReport`, `CycleTimeReport`, `DeadlinesReport`, `WorkTimeReport`), pe care o cheamă și handler-ul endpoint-ului, după ce verifică accesul, și unealta.
 - **Ce are fiecare în plus:** timpul pe coloane vine doar cu un proiect, ca pe pagină; task-urile cu termenul depășit sunt starea de acum, oricare ar fi perioada; la timpul lucrat vin și task-urile care și-au depășit estimarea, cel mult 20, cu cheie și titlu.
@@ -1225,7 +1226,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 - **Rezultatul unei unelte de cifre e scurt:** cifrele, perioada și filtrele folosite. Fiecare rezultat se plătește din nou la fiecare rundă următoare (§20.7), deci are margini: seria doar la cerere și cel mult 26 de săptămâni (§21.2); o listă pe oameni sau pe proiecte are cel mult 20 de rânduri, primele în ordinea raportului, iar rezultatul spune câte au rămas pe dinafară; ce nu e (un filtru nedat, o durată fără nimic de măsurat) nu se scrie deloc. Un an întreg cerut pe săptămâni a scăzut așa de la peste 2.000 de caractere la sub 700, iar un test ține marginea.
 - **Duratele și procentele pleacă în cuvinte**, rotunjite cum le rotunjește pagina Rapoarte, nu în secunde: „5 zile 2 h” pentru timpul de pe calendar, „2 h 30 min” pentru timpul lucrat, care e în orele programului și nu ajunge niciodată la zile, „75 %” și „+42 %”. Modelul nu convertește nimic, deci răspunsul spune ce arată și pagina. Ce nu se poate măsura lipsește, nu e zero.
 - **Ce pleacă la furnizorul modelului**, pe lângă ce pleca în pasul 2: cifrele rapoartelor, cu numele oamenilor și ale proiectelor din ele. Comentariile și istoricul nu pleacă.
-- **Logurile** rămân fără întrebare, răspuns, cereri de unealtă și rezultate (§20.7). Țin cifre: câte cereri a primit fiecare fel de unealtă.
+- **Logurile** rămân fără întrebare, răspuns, cereri de unealtă și rezultate (§20.7). Țin cifre: câte cereri a primit fiecare unealtă, după numele ei din cod. Un nume inventat de model se numără ca `unknown`, fără să fie scris: ar putea repeta ce a scris un om.
 
 ### 21.9 Verificările pasului
 
