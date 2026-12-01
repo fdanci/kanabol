@@ -29,6 +29,7 @@ public static class DependencyInjection
             .AddScoped<TaskVisibility>()
             .AddScoped<ReportAccess>()
             .AddScoped<TaskFinder>()
+            .AddScoped<ToolNames>()
             .AddScoped<SearchTasksTool>()
             .AddHandlersFrom(typeof(DependencyInjection).Assembly);
 
