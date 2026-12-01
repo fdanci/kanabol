@@ -7,6 +7,7 @@ using Kanabol.Application.Features.Chat.Tools;
 using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Settings;
 using Kanabol.Domain.Chat;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -19,8 +20,10 @@ namespace Kanabol.Application.Features.Chat.Commands.AskChat;
 /// The tools are the ones registered, each picked by the name a call gives; the loop doesn't know what any of them
 /// does, and a name none of them has goes back as a failed result. The model never touches the database: it asks,
 /// and this code runs. Each call the model answered is recorded with its tokens, at once, so a later failure
-/// doesn't lose it. The sources are set here, from the tasks the tools gave back, not by the model. The logs hold
-/// numbers and the tools' own names, never a text.
+/// doesn't lose it. The sources are set here, from the tasks the tools gave back, not by the model. People's names
+/// don't reach the model (SPEC section 22): the question and every tool's result go to it with aliases, and the
+/// arguments of its calls and its answer come back with the names. The logs hold numbers and the tools' own names,
+/// never a text.
 /// </summary>
 public sealed class AskChatCommandHandler(
     IChatModel model,
@@ -43,7 +46,11 @@ public sealed class AskChatCommandHandler(
         var started = Stopwatch.GetTimestamp();
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.UtcNow, schedule.Value.Zone()).DateTime);
         var instructions = ChatInstructions.For(today);
-        List<ChatMessage> messages = [new ChatMessage.FromPerson(command.Question)];
+
+        // People's names stay here (SPEC section 22): the model gets an alias in place of each, in the question and in
+        // every tool's result, and the tools and the person get the names back. The tools know nothing of it.
+        var aliases = new ChatAliases(await db.Users.Select(user => user.DisplayName).ToListAsync(ct));
+        List<ChatMessage> messages = [new ChatMessage.FromPerson(aliases.Hide(command.Question))];
         List<ChatTool> offered = [.. tools.Select(tool => tool.Definition)];
         var byName = tools.ToDictionary(tool => tool.Definition.Name, StringComparer.Ordinal);
         List<ToolRun> runs = [];
@@ -79,10 +86,10 @@ public sealed class AskChatCommandHandler(
             };
             if (outcome is { } ended)
             {
-                var text = ended is ChatOutcome.Answered or ChatOutcome.CutShort ? reply.Text : "";
+                var text = ended is ChatOutcome.Answered or ChatOutcome.CutShort ? aliases.Show(reply.Text) : "";
                 var sources = Sources(text, runs);
                 logger.LogInformation(
-                    "The chat ended as {Outcome} after {RoundCount} tool rounds, {SearchCount} searches and {FigureCount} calls for figures, with {InputTokens} tokens read and {OutputTokens} written, {SearchTokens} for the searches, {SourceCount} sources, in {ElapsedMs:0} ms; tools asked for: {ToolCalls}",
+                    "The chat ended as {Outcome} after {RoundCount} tool rounds, {SearchCount} searches and {FigureCount} calls for figures, with {InputTokens} tokens read and {OutputTokens} written, {SearchTokens} for the searches, {SourceCount} sources, in {ElapsedMs:0} ms; tools asked for: {ToolCalls}; {AliasCount} names went as aliases",
                     ended,
                     rounds,
                     runs.Count(run => run.Search is not null),
@@ -92,7 +99,8 @@ public sealed class AskChatCommandHandler(
                     runs.Sum(run => run.SearchTokens),
                     sources.Count,
                     Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-                    string.Join(' ', asked.OrderBy(tool => tool.Key, StringComparer.Ordinal).Select(tool => $"{tool.Key}:{tool.Value}")));
+                    string.Join(' ', asked.OrderBy(tool => tool.Key, StringComparer.Ordinal).Select(tool => $"{tool.Key}:{tool.Value}")),
+                    aliases.Count);
                 return new ChatAnswerDto(text, ended, sources, Searches(runs), Figures(runs), new ChatTokensDto(runs.Sum(run => run.SearchTokens), input, output));
             }
 
@@ -112,14 +120,15 @@ public sealed class AskChatCommandHandler(
                 }
 
                 asked[call.Name] = asked.GetValueOrDefault(call.Name) + 1;
-                var run = await tool.RunAsync(call.Arguments, command.IncludeArchived, ct);
+                // The tool runs on the names; what the model wrote stays as it wrote it, for the next round.
+                var run = await tool.RunAsync(aliases.ShowJson(call.Arguments), command.IncludeArchived, ct);
                 if (run.IsFailure)
                 {
                     return run.Error;
                 }
 
                 runs.Add(run.Value);
-                results.Add(new ChatToolResult(call.Id, run.Value.Content, run.Value.Failed));
+                results.Add(new ChatToolResult(call.Id, aliases.HideJson(run.Value.Content), run.Value.Failed));
             }
 
             messages.Add(new ChatMessage.FromModel(reply));

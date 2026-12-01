@@ -1230,7 +1230,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **Fiecare unealtă își adaugă descrierea la fiecare apel** (§20.7). La sfârșitul pasului 2, primul apel al unei întrebări lua cam 1.830 de tokeni: instrucțiunile, singura unealtă și întrebarea. Se măsoară din nou, cu uneltele noi, pe modelul real. Până atunci tokenii unei descrieri se estimează din lungimea ei: adăugarea regulilor din 2026-11-30 a arătat cam 2,2 caractere la un token pentru textul românesc. După estimarea asta, cele patru unelte iau cam 1.780 de tokeni, iar instrucțiunile cu regulile pasului 3 cam 1.190, deci primul apel al unei întrebări urcă spre 3.200 de tokeni.
 - **Rezultatul unei unelte de cifre e scurt:** cifrele, perioada și filtrele folosite. Fiecare rezultat se plătește din nou la fiecare rundă următoare (§20.7), deci are margini: seria doar la cerere și cel mult 26 de săptămâni (§21.2); o listă pe oameni sau pe proiecte are cel mult 20 de rânduri, primele în ordinea raportului, iar rezultatul spune câte au rămas pe dinafară; ce nu e (un filtru nedat, o durată fără nimic de măsurat) nu se scrie deloc. Un an întreg cerut pe săptămâni a scăzut așa de la peste 2.000 de caractere la sub 700, iar un test ține marginea.
 - **Duratele și procentele pleacă în cuvinte**, rotunjite cum le rotunjește pagina Rapoarte, nu în secunde: „5 zile 2 h” pentru timpul de pe calendar, „2 h 30 min” pentru timpul lucrat, care e în orele programului și nu ajunge niciodată la zile, „75 %” și „+42 %”. Modelul nu convertește nimic, deci răspunsul spune ce arată și pagina. Ce nu se poate măsura lipsește, nu e zero.
-- **Ce pleacă la furnizorul modelului**, pe lângă ce pleca în pasul 2: cifrele rapoartelor, cu numele oamenilor și ale proiectelor din ele. Comentariile și istoricul nu pleacă.
+- **Ce pleacă la furnizorul modelului**, pe lângă ce pleca în pasul 2: cifrele rapoartelor, cu numele proiectelor din ele și cu aliasuri în locul numelor oamenilor (§22). Comentariile și istoricul nu pleacă.
 - **Logurile** rămân fără întrebare, răspuns, cereri de unealtă și rezultate (§20.7). Țin cifre: câte cereri a primit fiecare unealtă, după numele ei din cod. Un nume inventat de model se numără ca `unknown`, fără să fie scris: ar putea repeta ce a scris un om.
 
 ### 21.9 Verificările pasului
@@ -1247,7 +1247,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 Numele oamenilor nu pleacă la modelul de chat. Aplicația pune în locul fiecăruia un alias, ca `Om-3`, iar în răspunsul către om pune numele la loc. Furnizorul modelului vede astfel cifre și task-uri despre „Om-3”, nu despre un om anume. Regulile vin între pașii 3 și 4 ai chat-ului și trebuie să fie în cod înainte ca chat-ul să fie pornit pe datele reale ale unei echipe. Rămâne doar API, chemat din Swagger, cu o întrebare și un răspuns (§20.1).
 
-Regulile de aici sunt scrise înaintea codului. Până apare codul, numele pleacă la model cum spune §21.8. Secțiunile existente pe care le ating (§20.5 regulile din instrucțiuni, §21.8 ce pleacă la furnizor) se schimbă în același commit cu codul lor, ca la §19, §20 și §21.
+Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care le ating (§20.5 regulile din instrucțiuni, §21.8 ce pleacă la furnizor) se schimbă în același commit cu codul lor, ca la §19, §20 și §21: §21.8 s-a schimbat odată cu bucla, iar §20.5 se schimbă odată cu regula din instrucțiuni.
 
 ### 22.1 Unde se face
 
@@ -1296,8 +1296,8 @@ Regulile de aici sunt scrise înaintea codului. Până apare codul, numele pleac
 
 - **Niciun apel în plus** la modelul de chat. Numele utilizatorilor se citesc o dată la fiecare cerere.
 - **Regula din instrucțiuni** se plătește la fiecare apel (§20.7). La proba pasului 3 pe modelul real, primul apel al unei întrebări a citit cam 3.300 de tokeni, față de cei 3.200 estimați în §21.8. Se măsoară din nou cu regula nouă.
-- **Ce pleacă la furnizorul modelului**, după ce apare codul: ce pleca și în pasul 3 (§21.8), cu aliasuri în locul numelor întregi ale utilizatorilor.
-- **Logurile** rămân fără texte (§20.7). Nu țin nici nume, nici aliasuri, nici legătura dintre ele.
+- **Ce pleacă la furnizorul modelului:** ce pleca și în pasul 3 (§21.8), cu aliasuri în locul numelor întregi ale utilizatorilor, în întrebare și în rezultatul fiecărei unelte.
+- **Logurile** rămân fără texte (§20.7). Nu țin nici nume, nici aliasuri, nici legătura dintre ele. Linia de încheiere a unei cereri spune doar câte nume au plecat ca aliasuri.
 
 ### 22.6 Verificările
 
