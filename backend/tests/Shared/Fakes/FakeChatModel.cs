@@ -18,6 +18,12 @@ public sealed class FakeChatModel(string name = FakeChatModel.DefaultName) : ICh
 
     public const decimal OutputUsdPerMillionTokens = 20m;
 
+    /// <summary>
+    /// The monthly limit the tests turn the chat on with, in dollars (SPEC section 23.5): far above what this model's
+    /// calls cost, so only a test that writes this much reaches it.
+    /// </summary>
+    public const decimal MonthlyLimitUsd = 10m;
+
     private readonly Queue<Func<ChatRequest, ChatReply>> _script = new();
     private readonly List<ChatRequest> _calls = [];
     private readonly List<ChatReply> _given = [];

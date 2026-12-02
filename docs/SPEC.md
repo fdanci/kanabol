@@ -747,11 +747,12 @@ services:
       Embeddings__Azure__Endpoint: ${EMBEDDINGS_AZURE_ENDPOINT:-}
       Embeddings__Azure__Deployment: ${EMBEDDINGS_AZURE_DEPLOYMENT:-}
       Embeddings__Azure__ApiKey: ${EMBEDDINGS_AZURE_API_KEY:-}
-      # The chat is off unless CHAT_ENABLED=true in .env, which then needs the vectorization on, the model, its two prices and the key (docs/SPEC.md §20.6 and §23.3, groups 26 and 28)
+      # The chat is off unless CHAT_ENABLED=true in .env, which then needs the vectorization on, the model, its two prices, the monthly limit and the key (docs/SPEC.md §20.6, §23.3 and §23.5, groups 26 and 28)
       Chat__Enabled: ${CHAT_ENABLED:-false}
       Chat__Model: ${CHAT_MODEL:-}
       Chat__InputUsdPerMillionTokens: ${CHAT_INPUT_USD_PER_MILLION_TOKENS:-}
       Chat__OutputUsdPerMillionTokens: ${CHAT_OUTPUT_USD_PER_MILLION_TOKENS:-}
+      Chat__MonthlyLimitUsd: ${CHAT_MONTHLY_LIMIT_USD:-}
       Chat__Anthropic__ApiKey: ${CHAT_ANTHROPIC_API_KEY:-}
     volumes: [attachments:/data/attachments]
     depends_on:
@@ -1137,9 +1138,9 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 - **Furnizorul** e, momentan, Claude API, cu modelul `claude-opus-5-5` (`docs/adr/0023`). E ales fără comparația de mână cu alți candidați: prețul la intrare și la ieșire, chemarea de unelte, data de retragere a modelului și româna. Interfața nu depinde de alegere.
 - **Niciun test nu cheamă un model real** (§19.3). Testele folosesc un model fals, care răspunde după scenariul dat de test: cere o unealtă, apoi scrie un răspuns. Clientul furnizorului, `AnthropicChatModel`, se testează pe răspunsuri false, fără rețea. Proba pe modelul real, `AnthropicChatModelProbe`, se rulează de mână, cu `KANABOL_CLAUDE_PROBE=1` și cheia din user-secrets; altfel e sărită, deci în CI e mereu sărită.
 - **Un apel** are cel mult `Chat:Timeout` și se reia o singură dată la un eșec care poate trece (limita de cereri, serviciul supraîncărcat). Orice eșec ajunge la aplicație ca `ChatFailedException`, cu statusul în mesaj, niciodată cu conversația sau cu cheia. Un refuz al furnizorului nu e eșec: e un răspuns încheiat ca refuzat, iar cererea nu se reia pe alt model.
-- **Oprit implicit** (`Chat:Enabled = false`). Oprit, aplicația pornește fără nicio cheie de chat și nu cheamă niciun model de chat. Pornit, cere și vectorizarea pornită (§19.4), pentru că fără ea n-are ce căuta. Setările lui se validează la pornire doar când e pornit, ca restul opțiunilor (§15): `Chat:Model` (id-ul modelului, fără valoare implicită, pentru că modelul dă prețul), `Chat:InputUsdPerMillionTokens` și `Chat:OutputUsdPerMillionTokens` (prețurile modelului, §23.3), limitele din §20.2, `Chat:Anthropic:ApiKey` și `Chat:Anthropic:Endpoint` (adresa API-ului, implicit cea reală; https, sau http doar către mașina locală, pentru înlocuitorul din verificări). Mesajele de validare numesc setarea, niciodată valoarea. În compose vin din `.env`: `CHAT_ENABLED`, `CHAT_MODEL`, `CHAT_INPUT_USD_PER_MILLION_TOKENS`, `CHAT_OUTPUT_USD_PER_MILLION_TOKENS` și `CHAT_ANTHROPIC_API_KEY` (§13.3).
+- **Oprit implicit** (`Chat:Enabled = false`). Oprit, aplicația pornește fără nicio cheie de chat și nu cheamă niciun model de chat. Pornit, cere și vectorizarea pornită (§19.4), pentru că fără ea n-are ce căuta. Setările lui se validează la pornire doar când e pornit, ca restul opțiunilor (§15): `Chat:Model` (id-ul modelului, fără valoare implicită, pentru că modelul dă prețul), `Chat:InputUsdPerMillionTokens` și `Chat:OutputUsdPerMillionTokens` (prețurile modelului, §23.3), `Chat:MonthlyLimitUsd` (limita lunară, §23.5), limitele din §20.2, `Chat:Anthropic:ApiKey` și `Chat:Anthropic:Endpoint` (adresa API-ului, implicit cea reală; https, sau http doar către mașina locală, pentru înlocuitorul din verificări). Mesajele de validare numesc setarea, niciodată valoarea. În compose vin din `.env`: `CHAT_ENABLED`, `CHAT_MODEL`, `CHAT_INPUT_USD_PER_MILLION_TOKENS`, `CHAT_OUTPUT_USD_PER_MILLION_TOKENS`, `CHAT_MONTHLY_LIMIT_USD` și `CHAT_ANTHROPIC_API_KEY` (§13.3).
 - Cheia stă unde stă și cea de vectorizare (§19.4): `dotnet user-secrets` în dev și `.env` în Docker. Niciodată în git, în loguri sau în răspunsuri.
-- **Erorile** urmează căutarea (§19.6): cu chat-ul oprit, 409 `Chat.TurnedOff`; dacă modelul nu răspunde, 503 `Chat.ModelFailed`.
+- **Erorile** urmează căutarea (§19.6): cu chat-ul oprit, 409 `Chat.TurnedOff`; cu limita lunară atinsă, 409 `Chat.MonthlyLimitReached` (§23.5); dacă modelul nu răspunde, 503 `Chat.ModelFailed`.
 
 ### 20.7 Tokenii și logurile
 
@@ -1369,13 +1370,13 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **Ce arată:** `from`, `to`, `by`, `timeZone`, apoi `total` pe toată perioada și `periods`, în ordine, fiecare cu prima și ultima zi și prezentă chiar fără apeluri. În fiecare: `chat` (apeluri, tokeni la intrare și la ieșire, dolari), `search` și `vectorization` (apeluri, tokeni, dolari), plus `costUsd` și `callsWithoutCost` pe toate trei. Dolarii adună doar apelurile cu cost; `callsWithoutCost` le numără pe cele de dinainte de prețuri, ale căror tokeni intră fără bani (§23.3).
 - **Zilele și lunile** sunt pe ceasul programului de lucru (`Schedule:TimeZone`), ca zilele din uneltele chat-ului (§21.2); fusul e în răspuns, în `timeZone`. O lună e cea calendaristică, tăiată la capetele perioadei. Consola furnizorului poate număra zilele în alt fus, de care proba trebuie să țină cont.
 - **Citește rândurile de apel, nu întrebările** (§23.2), deci numără și apelurile conversațiilor șterse și ale întrebărilor care n-au fost salvate. Rândurile se adună în SQL, iar perioadele se taie în cod, pe ceasul programului.
-- **Luna curentă față de limită** intră în același răspuns odată cu limita (§23.5). Pagina vine în pasul 5.
+- **Luna curentă față de limită** e în fiecare răspuns, oricare ar fi perioada cerută, în `currentMonth`: `from` și `to` (prima și ultima zi a lunii, pe ceasul programului), `costUsd` (suma lunii, §23.5), `limitUsd` (`Chat:MonthlyLimitUsd`, gol dacă nu e pusă, cum poate fi cu chat-ul oprit) și `reached` (chat-ul refuză întrebările până luna următoare). E aceeași citire pe care o face chat-ul înaintea unei întrebări. Pagina vine în pasul 5.
 
 ### 23.5 Limita lunară
 
-- **O sumă în dolari pe lună, pentru toată aplicația** (decis 2026-12-01), în configurație. E obligatorie când chat-ul e pornit și n-are valoare implicită, ca `Chat:Model`: cine pornește chat-ul spune și cât are voie să cheltuie.
-- **Suma lunii** e tot ce s-a scris cu cost în luna curentă (§23.4): chat-ul și vectorizarea, a task-urilor și a întrebărilor.
-- **Se verifică înaintea fiecărei întrebări.** Peste limită, 409 cu o eroare nouă, ca `Chat.TurnedOff` (§20.6), fără niciun apel la vreun model și fără nimic salvat. O întrebare începută nu se oprește la jumătate, deci luna poate trece de limită cu cel mult costul unei întrebări.
+- **O sumă în dolari pe lună, pentru toată aplicația** (decis 2026-12-01), în configurație: `Chat:MonthlyLimitUsd`, în compose `CHAT_MONTHLY_LIMIT_USD` (§13.3), cu punct zecimal. E obligatorie când chat-ul e pornit, peste 0, și n-are valoare implicită, ca `Chat:Model`: cine pornește chat-ul spune și cât are voie să cheltuie. Una goală, cum o dă compose când lipsește din `.env`, înseamnă nicio limită, deci chat-ul pornit nu pornește.
+- **Suma lunii** e tot ce s-a scris cu cost în luna curentă (§23.4): chat-ul și vectorizarea, a task-urilor și a întrebărilor. Luna e cea calendaristică, pe ceasul programului de lucru (`Schedule:TimeZone`), întreagă. Rândurile de dinainte de prețuri n-au cost, deci nu adună nimic (§23.3).
+- **Se verifică înaintea fiecărei întrebări.** Când suma lunii ajunge la limită sau o trece, 409 `Chat.MonthlyLimitReached`, fără niciun apel la vreun model și fără nimic salvat. Mesajul nu dă nicio sumă: banii îi vede doar cine are `chat.costs` (§23.2). O întrebare începută nu se oprește la jumătate, deci luna poate trece de limită cu cel mult costul unei întrebări.
 - **Peste limită se oprește doar chat-ul** (decis 2026-12-01). Vectorizarea task-urilor și căutarea de probă (§19.6) merg mai departe și intră în sumă: costă de mii de ori mai puțin decât chat-ul, iar fără ele căutarea ar rămâne în urmă până luna următoare.
 - **Limita din aplicație e înaintea celei a furnizorului.** Furnizorul oprește cererile când se termină banii contului, fără să spună omului de ce; limita din aplicație oprește înainte și îi spune limpede.
 

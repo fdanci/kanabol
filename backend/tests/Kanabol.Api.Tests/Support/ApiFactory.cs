@@ -106,6 +106,7 @@ public sealed class ApiFactory(string connectionString, Func<IEmbeddingModel>? e
                 "Chat:InputUsdPerMillionTokens", FakeChatModel.InputUsdPerMillionTokens.ToString(CultureInfo.InvariantCulture));
             builder.UseSetting(
                 "Chat:OutputUsdPerMillionTokens", FakeChatModel.OutputUsdPerMillionTokens.ToString(CultureInfo.InvariantCulture));
+            builder.UseSetting("Chat:MonthlyLimitUsd", FakeChatModel.MonthlyLimitUsd.ToString(CultureInfo.InvariantCulture));
             builder.UseSetting("Chat:Anthropic:ApiKey", "unused-in-tests");
             builder.ConfigureTestServices(services => services.AddScoped(_ => chatModel()));
         }

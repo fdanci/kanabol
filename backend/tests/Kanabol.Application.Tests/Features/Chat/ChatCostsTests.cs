@@ -7,6 +7,7 @@ using Kanabol.Domain.Chat;
 using Kanabol.Domain.Search;
 using Kanabol.Tests.Shared.Database;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Kanabol.Application.Tests.Features.Chat;
 
@@ -14,15 +15,22 @@ namespace Kanabol.Application.Tests.Features.Chat;
 /// SPEC section 23.4: the cost calculator adds up the calls' rows by calendar month or by day, on the work schedule's
 /// clock (Europe/Bucharest here, +03:00 until 25 October 2026 and +02:00 after), the chat apart from the embedding
 /// model, and that by purpose. Every period is there, even without calls; a month is cut to the period at its ends.
-/// The calls written before the prices count their tokens, without money. On a real PostgreSQL, since the SQL adds up.
+/// The calls written before the prices count their tokens, without money. Whatever the period, the current month is
+/// there against the monthly limit (section 23.5), here with the chat off and the limit set. On a real PostgreSQL,
+/// since the SQL adds up.
 /// </summary>
 public sealed class ChatCostsTests(PostgresFixture postgres) : HandlerTest(postgres)
 {
+    private const decimal Limit = 0.03m;
+
     private static readonly DateTimeOffset _now = new(2026, 12, 2, 10, 0, 0, TimeSpan.Zero);
 
     private static readonly ChatModelCallsDto _noChat = new(0, 0, 0, 0m, 0);
 
     private static readonly EmbeddingModelCallsDto _noEmbedding = new(0, 0, 0m, 0);
+
+    protected override void ConfigureServices(IServiceCollection services) =>
+        services.Configure<ChatOptions>(options => options.MonthlyLimitUsd = Limit);
 
     public override async Task InitializeAsync()
     {
@@ -88,7 +96,8 @@ public sealed class ChatCostsTests(PostgresFixture postgres) : HandlerTest(postg
                     new ChatCostPeriodDto(Day(2026, 10, 1), Day(2026, 10, 31), new ChatModelCallsDto(1, 1000, 100, 0.006m, 0), _noEmbedding, new EmbeddingModelCallsDto(1, 5000, 0.000125m, 0), 0.006125m, 0),
                     new ChatCostPeriodDto(Day(2026, 11, 1), Day(2026, 11, 30), new ChatModelCallsDto(1, 2000, 200, 0.012m, 0), _noEmbedding, _noEmbedding, 0.012m, 0),
                     new ChatCostPeriodDto(Day(2026, 12, 1), Day(2026, 12, 2), new ChatModelCallsDto(1, 3000, 300, 0.018m, 0), new EmbeddingModelCallsDto(1, 12, 0.0000003m, 0), _noEmbedding, 0.0180003m, 0),
-                ]),
+                ],
+                costs.CurrentMonth),
             options => options.WithStrictOrdering());
     }
 
@@ -218,6 +227,34 @@ public sealed class ChatCostsTests(PostgresFixture postgres) : HandlerTest(postg
         var result = await Costs(new GetChatCostsQuery(By: (ChatCostStep)7));
 
         result.Error.Code.Should().Be("Validation");
+    }
+
+    // SPEC section 23.5: whatever the period asked for, the current month against the limit, as the chat reads it.
+    // At 00:30 on 1 December in Bucharest it is still 30 November in UTC; the month is the schedule's.
+    [Fact]
+    public async Task CurrentMonth_IsThisMonthOnTheSchedulesClock_AgainstTheLimit_WhateverThePeriod()
+    {
+        Clock.UtcNow.Returns(Utc(2026, 11, 30, 22, 30));
+        await Written(
+            Chat(Utc(2026, 11, 30, 21, 59), 9, 9, 9m), // 30 November, 23:59: last month
+            Embedding(EmbeddingPurpose.Vectorization, Utc(2026, 11, 30, 22, 0), 5000, 0.01m), // 1 December, 00:00
+            Chat(Utc(2026, 11, 30, 22, 10), 2000, 100, 0.015m),
+            Embedding(EmbeddingPurpose.Search, Utc(2026, 11, 30, 22, 20), 12, 0.005m));
+
+        var costs = await CostsOf(new GetChatCostsQuery(Day(2026, 10, 1), Day(2026, 10, 31)));
+
+        costs.CurrentMonth.Should().Be(new ChatCostMonthDto(Day(2026, 12, 1), Day(2026, 12, 31), 0.03m, Limit, Reached: true));
+        costs.Total.CostUsd.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task CurrentMonth_UnderTheLimit_IsntReached()
+    {
+        await Written(Chat(Utc(2026, 12, 1, 9, 0), 1000, 100, Limit - 0.0000001m));
+
+        var costs = await CostsOf(new GetChatCostsQuery());
+
+        costs.CurrentMonth.Should().Be(new ChatCostMonthDto(Day(2026, 12, 1), Day(2026, 12, 31), Limit - 0.0000001m, Limit, Reached: false));
     }
 
     private static DateOnly? Parse(string? day) => day is null ? null : DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture);

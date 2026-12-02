@@ -12,9 +12,10 @@ namespace Kanabol.Application.Features.Chat.Queries.GetChatCosts;
 /// the saved questions: the rows hold every call that was paid, those of deleted conversations and of questions
 /// that failed included (section 23.2). The periods are cut here, on the work schedule's clock, as the chat's tools
 /// read days, and SQL only adds up. A month is a calendar month, cut to the period at its ends. It asks no model,
-/// so it answers with the chat off too.
+/// so it answers with the chat off too. Whatever the period, it also shows the current month against the monthly
+/// limit, read as the chat reads it before each question (section 23.5).
 /// </summary>
-public sealed class GetChatCostsQueryHandler(ICallTotals totals, IOptions<ScheduleOptions> schedule, IClock clock)
+public sealed class GetChatCostsQueryHandler(ICallTotals totals, ChatMonthlyLimit monthlyLimit, IOptions<ScheduleOptions> schedule, IClock clock)
     : IQueryHandler<GetChatCostsQuery, ChatCostsDto>
 {
     public async Task<Result<ChatCostsDto>> Handle(GetChatCostsQuery query, CancellationToken ct)
@@ -27,6 +28,7 @@ public sealed class GetChatCostsQueryHandler(ICallTotals totals, IOptions<Schedu
             [.. periods.Select(period => ToolPeriod.StartOf(period.From, zone))],
             ToolPeriod.StartOf(to.AddDays(1), zone),
             ct);
+        var month = await monthlyLimit.ReadAsync(ct);
 
         return new ChatCostsDto(
             from,
@@ -34,7 +36,8 @@ public sealed class GetChatCostsQueryHandler(ICallTotals totals, IOptions<Schedu
             query.By,
             schedule.Value.TimeZone,
             Period(from, to, calls),
-            [.. periods.Select((period, index) => Period(period.From, period.To, calls.Where(call => call.Period == index)))]);
+            [.. periods.Select((period, index) => Period(period.From, period.To, calls.Where(call => call.Period == index)))],
+            month);
     }
 
     private static (DateOnly From, DateOnly To) Whole(DateOnly today, ChatCostStep by)

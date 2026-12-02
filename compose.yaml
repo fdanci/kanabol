@@ -42,11 +42,12 @@ services:
       Embeddings__Azure__Endpoint: ${EMBEDDINGS_AZURE_ENDPOINT:-}
       Embeddings__Azure__Deployment: ${EMBEDDINGS_AZURE_DEPLOYMENT:-}
       Embeddings__Azure__ApiKey: ${EMBEDDINGS_AZURE_API_KEY:-}
-      # The chat is off unless CHAT_ENABLED=true in .env, which then needs the vectorization on, the model, its two prices and the key (docs/SPEC.md §20.6 and §23.3, groups 26 and 28)
+      # The chat is off unless CHAT_ENABLED=true in .env, which then needs the vectorization on, the model, its two prices, the monthly limit and the key (docs/SPEC.md §20.6, §23.3 and §23.5, groups 26 and 28)
       Chat__Enabled: ${CHAT_ENABLED:-false}
       Chat__Model: ${CHAT_MODEL:-}
       Chat__InputUsdPerMillionTokens: ${CHAT_INPUT_USD_PER_MILLION_TOKENS:-}
       Chat__OutputUsdPerMillionTokens: ${CHAT_OUTPUT_USD_PER_MILLION_TOKENS:-}
+      Chat__MonthlyLimitUsd: ${CHAT_MONTHLY_LIMIT_USD:-}
       Chat__Anthropic__ApiKey: ${CHAT_ANTHROPIC_API_KEY:-}
     volumes: [attachments:/data/attachments]
     depends_on:

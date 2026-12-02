@@ -248,6 +248,7 @@ public sealed class AnthropicChatModelTests
                 ["Chat:Model"] = "claude-opus-5-5",
                 ["Chat:InputUsdPerMillionTokens"] = "4",
                 ["Chat:OutputUsdPerMillionTokens"] = "20",
+                ["Chat:MonthlyLimitUsd"] = "50",
                 ["Chat:Anthropic:ApiKey"] = Key,
             })
             .Build();

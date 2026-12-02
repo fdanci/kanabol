@@ -5,7 +5,8 @@ namespace Kanabol.Application.Features.Chat;
 /// <summary>
 /// The chat that answers from what the search finds (SPEC section 20.6): off unless Chat:Enabled is true, and then
 /// checked at start, so a machine without the model's key still starts. On, it needs the vectorization on as
-/// well, because without it there is nothing to search, and the model's prices (section 23.3).
+/// well, because without it there is nothing to search, the model's prices (section 23.3) and the monthly limit
+/// (section 23.5).
 /// Chat__Enabled=true and the rest come from .env in compose; the provider's settings are in Chat:Anthropic. A
 /// message names the setting, never its value, so a key can't end up in a log.
 /// </summary>
@@ -40,6 +41,14 @@ public sealed class ChatOptions
 
     /// <summary>What a million tokens the model writes cost, in dollars, its thinking included: 20 for claude-opus-5-5.</summary>
     public decimal? OutputUsdPerMillionTokens { get; set; }
+
+    /// <summary>
+    /// The most the calls to the models may cost in a calendar month, in dollars, for the whole application (SPEC
+    /// section 23.5): the chat's and the embedding model's. Once a month's calls reach it, the chat stops until the
+    /// next month, and the vectorization and the search go on. No default: the one who turns the chat on says how
+    /// much it may spend.
+    /// </summary>
+    public decimal? MonthlyLimitUsd { get; set; }
 
     /// <summary>
     /// How many times the model may ask for tools in one question. Each round sends the whole conversation

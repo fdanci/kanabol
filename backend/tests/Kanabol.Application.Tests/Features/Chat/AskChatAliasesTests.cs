@@ -52,6 +52,7 @@ public sealed class AskChatAliasesTests(PostgresFixture postgres) : TaskHandlerT
             options.Model = FakeChatModel.DefaultName;
             options.InputUsdPerMillionTokens = FakeChatModel.InputUsdPerMillionTokens;
             options.OutputUsdPerMillionTokens = FakeChatModel.OutputUsdPerMillionTokens;
+            options.MonthlyLimitUsd = FakeChatModel.MonthlyLimitUsd;
         });
         services.AddSingleton<IEmbeddingModel>(_embeddings);
         services.AddSingleton<IChatModel>(_chat);

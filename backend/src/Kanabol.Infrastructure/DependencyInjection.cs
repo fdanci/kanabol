@@ -150,8 +150,8 @@ public static class DependencyInjection
     }
 
     // Checked only when the chat is on, so a machine without the model's key starts (SPEC section 20.6). On, it
-    // needs the vectorization on too, since the chat answers from what the search finds, and the model's two
-    // prices (section 23.3). The messages name the setting, never its value.
+    // needs the vectorization on too, since the chat answers from what the search finds, the model's two prices
+    // (section 23.3) and the monthly limit (section 23.5). The messages name the setting, never its value.
     private static void AddChatOptions(IServiceCollection services, IConfiguration configuration)
     {
         const string WhenOn = "when Chat:Enabled is true";
@@ -168,6 +168,9 @@ public static class DependencyInjection
             .Validate(
                 chat => !chat.Enabled || chat.OutputUsdPerMillionTokens > 0,
                 $"Chat:OutputUsdPerMillionTokens is needed {WhenOn}, above 0: what a million tokens the model writes cost, in dollars, from the provider's price page.")
+            .Validate(
+                chat => !chat.Enabled || chat.MonthlyLimitUsd > 0,
+                $"Chat:MonthlyLimitUsd is needed {WhenOn}, above 0: the most the calls to the models may cost in a calendar month, in dollars.")
             .Validate(
                 chat => !chat.Enabled || chat.MaxToolRounds is >= 1 and <= ChatOptions.MaximumToolRounds,
                 $"Chat:MaxToolRounds must be between 1 and {ChatOptions.MaximumToolRounds}.")

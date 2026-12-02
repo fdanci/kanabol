@@ -25,13 +25,15 @@ namespace Kanabol.Application.Features.Chat.Commands.AskChat;
 /// arguments of its calls and its answer come back with the names. The logs hold numbers and the tools' own names,
 /// never a text. An answered question is saved with what its asker got, however it ended, in the conversation named
 /// or in a new one (SPEC section 23.1); each question still goes to the model alone, and a failure saves nothing.
-/// The saved question keeps the sum of what its calls cost (section 23.2); the calls' rows don't point to it.
+/// The saved question keeps the sum of what its calls cost (section 23.2); the calls' rows don't point to it. Once
+/// this month's calls reach Chat:MonthlyLimitUsd, a question is refused before anything (section 23.5).
 /// </summary>
 public sealed class AskChatCommandHandler(
     IChatModel model,
     IEnumerable<IChatTool> tools,
     IAppDbContext db,
     IOptions<ChatOptions> options,
+    ChatMonthlyLimit monthlyLimit,
     IOptions<ScheduleOptions> schedule,
     IClock clock,
     ICurrentUser currentUser,
@@ -44,6 +46,18 @@ public sealed class AskChatCommandHandler(
         if (!options.Value.Enabled)
         {
             return ChatErrors.TurnedOff;
+        }
+
+        // Before any call to a model and before anything is saved (SPEC section 23.5). A question that starts under
+        // the limit runs to its end, so a month can go over it by one question's calls at most.
+        var month = await monthlyLimit.ReadAsync(ct);
+        if (month.Reached)
+        {
+            logger.LogInformation(
+                "The chat refused a question: this month's calls cost {CostUsd} dollars, at or over the monthly limit of {LimitUsd}",
+                month.CostUsd,
+                month.LimitUsd);
+            return ChatErrors.MonthlyLimitReached;
         }
 
         // Before any call to a model: a conversation that isn't the asker's costs nothing to refuse. Someone else's

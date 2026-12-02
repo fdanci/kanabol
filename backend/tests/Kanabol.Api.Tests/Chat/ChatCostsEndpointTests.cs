@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Kanabol.Api.Tests.Support;
 using Kanabol.Domain.Authorization;
 using Kanabol.Domain.Chat;
@@ -8,8 +9,8 @@ namespace Kanabol.Api.Tests.Chat;
 
 /// <summary>
 /// SPEC section 23.4 over HTTP: GET /api/chat/costs, for chat.costs and not chat.use, with from, to and by read from
-/// the address, and the answer's shape. Against the first API, which has the chat off: the calculator asks no model.
-/// The rules of the sums are in the handler's tests.
+/// the address, and the answer's shape. Against the first API, which has the chat off: the calculator asks no model,
+/// and the current month has no limit to be held against. The rules of the sums are in the handler's tests.
 /// </summary>
 public sealed class ChatCostsEndpointTests(ApiFixture api) : ManagementApiTest(api)
 {
@@ -52,6 +53,12 @@ public sealed class ChatCostsEndpointTests(ApiFixture api) : ManagementApiTest(a
         total.GetProperty("callsWithoutCost").GetInt32().Should().Be(0);
         costs.GetProperty("periods").EnumerateArray().Select(period => (period.GetProperty("from").GetString(), period.GetProperty("to").GetString()))
             .Should().Equal(("2026-11-01", "2026-11-30"), ("2026-12-01", "2026-12-31"));
+        var month = costs.GetProperty("currentMonth");
+        month.GetProperty("from").GetString().Should().EndWith("-01");
+        month.GetProperty("to").GetString().Should().NotBeNullOrEmpty();
+        month.GetProperty("costUsd").GetDecimal().Should().BeGreaterThanOrEqualTo(0m);
+        month.GetProperty("limitUsd").ValueKind.Should().Be(JsonValueKind.Null);
+        month.GetProperty("reached").GetBoolean().Should().BeFalse();
     }
 
     [Fact]

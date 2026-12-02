@@ -9,6 +9,7 @@ using Kanabol.Application.Abstractions.Messaging;
 using Kanabol.Application.Features.Chat.Tools;
 using Kanabol.Application.Features.Search.Commands.EmbedTasks;
 using Kanabol.Domain.Authorization;
+using Kanabol.Domain.Chat;
 using Kanabol.Tests.Shared.Fakes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,11 +17,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Kanabol.Api.Tests.Chat;
 
 /// <summary>
-/// SPEC sections 20 and 23.1: POST /api/chat/answers, for chat.use, answers one question with the text, how it
+/// SPEC sections 20, 23.1 and 23.5: POST /api/chat/answers, for chat.use, answers one question with the text, how it
 /// ended, the sources, the searches, the tokens and the conversation it was saved in. Someone else's conversation is
-/// 404, 409 Chat.TurnedOff with the chat off, 503 Chat.ModelFailed when the model doesn't answer, 400 without a
-/// question, and no text of the question or of the answer in the logs. Against the second API, which has the chat
-/// on with the tests' fake models.
+/// 404, 409 Chat.TurnedOff with the chat off, 409 Chat.MonthlyLimitReached once the month's calls reach the limit,
+/// 503 Chat.ModelFailed when the model doesn't answer, 400 without a question, and no text of the question or of the
+/// answer in the logs. Against the second API, which has the chat on with the tests' fake models.
 /// </summary>
 public sealed class ChatEndpointTests(ApiFixture api) : ProjectApiTest(api)
 {
@@ -194,6 +195,26 @@ public sealed class ChatEndpointTests(ApiFixture api) : ProjectApiTest(api)
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await CodeFrom(response)).Should().Be("Chat.TurnedOff");
+    }
+
+    // On the API's own clock, so the call is in its current month; the limit is the one the tests turn the chat on with.
+    [Fact]
+    public async Task Ask_WhenThisMonthsCallsReachTheLimit_Returns409ChatMonthlyLimitReached_AndAsksNoModel()
+    {
+        var token = await TokenWith(Permissions.ChatUse);
+        await using (var db = Api.Postgres.CreateContext())
+        {
+            db.ChatCalls.Add(new ChatCall("claude-opus-5-5", 3400, 100, FakeChatModel.MonthlyLimitUsd, DateTimeOffset.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        Model.Answer("Nu.");
+
+        var response = await Post(_chatting, token, new { question = Question });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await CodeFrom(response)).Should().Be("Chat.MonthlyLimitReached");
+        Model.Calls.Should().BeEmpty();
     }
 
     [Fact]

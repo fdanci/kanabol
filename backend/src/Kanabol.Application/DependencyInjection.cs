@@ -4,6 +4,7 @@ using Kanabol.Application.Abstractions;
 using Kanabol.Application.Abstractions.Messaging;
 using Kanabol.Application.Common.Decorators;
 using Kanabol.Application.Features.Auth;
+using Kanabol.Application.Features.Chat;
 using Kanabol.Application.Features.Chat.Tools;
 using Kanabol.Application.Features.Projects;
 using Kanabol.Application.Features.Reports;
@@ -34,6 +35,7 @@ public static class DependencyInjection
             .AddScoped<WorkTimeReport>()
             .AddScoped<TaskCountsReport>()
             .AddScoped<TaskFinder>()
+            .AddScoped<ChatMonthlyLimit>()
             .AddScoped<ToolNames>()
             .AddScoped<SearchTasksTool>()
             .AddScoped<ReportTool>()

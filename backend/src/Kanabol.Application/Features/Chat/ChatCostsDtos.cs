@@ -12,7 +12,8 @@ public enum ChatCostStep
 /// <summary>
 /// What the calls to the models cost (SPEC section 23.4), from From to To, both included, on the work schedule's
 /// clock, whose zone is TimeZone. Total is the whole span, and Periods cut it by month or by day, each one there
-/// even without calls, in order. Only models' calls, tokens and dollars: no text, and no person.
+/// even without calls, in order. CurrentMonth is this month against the monthly limit, whatever the period asked for.
+/// Only models' calls, tokens and dollars: no text, and no person.
 /// </summary>
 public sealed record ChatCostsDto(
     DateOnly From,
@@ -20,7 +21,16 @@ public sealed record ChatCostsDto(
     [property: JsonConverter(typeof(JsonStringEnumConverter<ChatCostStep>))] ChatCostStep By,
     string TimeZone,
     ChatCostPeriodDto Total,
-    IReadOnlyList<ChatCostPeriodDto> Periods);
+    IReadOnlyList<ChatCostPeriodDto> Periods,
+    ChatCostMonthDto CurrentMonth);
+
+/// <summary>
+/// The current calendar month on the work schedule's clock, from its first day to its last, against the monthly
+/// limit (SPEC section 23.5). CostUsd is what the month's calls with a cost add up to, the chat's and the embedding
+/// model's. LimitUsd is Chat:MonthlyLimitUsd, null when it isn't set, as it may not be with the chat off. Reached
+/// says the chat refuses questions until the next month: the cost is the limit or more.
+/// </summary>
+public sealed record ChatCostMonthDto(DateOnly From, DateOnly To, decimal CostUsd, decimal? LimitUsd, bool Reached);
 
 /// <summary>
 /// One period, its first and last day included: the chat's calls apart from the embedding model's, and those apart
