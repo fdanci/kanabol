@@ -6,6 +6,7 @@ using Kanabol.Domain.Authorization;
 using Kanabol.Infrastructure.Configuration;
 using Kanabol.Infrastructure.Embeddings;
 using Kanabol.Infrastructure.Persistence;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -105,6 +106,29 @@ public sealed class ApiFactoryTests(ApiFixture api) : ApiTest(api)
         Api.Searching.Logs.Events.Where(Mentions).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// WebApplicationFactory stops the API it disposes, and the stop also wakes Program's own app.RunAsync(), which
+    /// stops the API too and then disposes it (dotnet/aspnetcore#40271): the factory's stop can reach a hosted service
+    /// already disposed, and an error there failed the cleanup of this collection now and then. The worst order, forced:
+    /// the API's own run stops and disposes it, then the factory stops it again.
+    /// </summary>
+    [Fact]
+    public async Task Dispose_AfterTheApisOwnRunStoppedAndDisposedIt_StopsItAgainWithoutAnError()
+    {
+        var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var factory = new ApiFactory(Api.Postgres.ConnectionString);
+
+        // The first hosted service is made first, so it's disposed after every other one.
+        var api = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Insert(0, ServiceDescriptor.Singleton<IHostedService>(_ => new DisposalProbe(disposed)))));
+        api.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+        await disposed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var dispose = async () => await api.DisposeAsync();
+
+        await dispose.Should().NotThrowAsync();
+    }
+
     [Fact]
     public async Task Reset_BeforeEachTest_KeepsTheSeed()
     {
@@ -181,4 +205,14 @@ public sealed class ApiFactoryTests(ApiFixture api) : ApiTest(api)
             ValidAudience = JwtOptions.Audience,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret)),
         });
+
+    /// <summary>Says when the API's services are disposed: made by the container, so the container disposes it.</summary>
+    private sealed class DisposalProbe(TaskCompletionSource disposed) : IHostedService, IDisposable
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public void Dispose() => disposed.TrySetResult();
+    }
 }

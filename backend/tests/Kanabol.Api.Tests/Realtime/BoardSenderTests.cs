@@ -196,6 +196,19 @@ public sealed class BoardSenderTests : IAsyncLifetime, IDisposable
         _senderLog.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("2 board messages", StringComparison.Ordinal));
     }
 
+    // The host can stop the sender again once it's disposed, as the tests' API does (ApiFactoryTests).
+    [Fact]
+    public async Task Stop_AfterTheSenderWasDisposed_ReturnsWithoutAnError()
+    {
+        await SenderIsReading();
+        await _sender.StopAsync(CancellationToken.None);
+        _sender.Dispose();
+
+        var again = async () => await _sender.StopAsync(CancellationToken.None);
+
+        await again.Should().NotThrowAsync();
+    }
+
     [Fact]
     public async Task Notify_AfterStop_IsDropped()
     {

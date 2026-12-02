@@ -6,42 +6,39 @@ namespace Kanabol.Api.Realtime;
 /// The one consumer of BoardOutbox (SPEC section 9): sends each message to its group, in the order they
 /// came, so a board sees a task created before it's moved. A send that fails is logged and the next one
 /// goes; a socket that doesn't read holds the line at most the hub's send timeout, never a request. When the
-/// API stops, the queue takes nothing more and what's in it still goes, for at most 5 seconds.
+/// API stops, the queue takes nothing more and what's in it still goes, for at most 5 seconds. A stop can come
+/// again once the sender is disposed, as it does in the tests' API (ApiFactoryTests), so a stop uses nothing that
+/// Dispose takes away.
 /// </summary>
 public sealed class BoardSender(BoardOutbox queue, IHubContext<BoardHub> hub, ILogger<BoardSender> logger) : BackgroundService
 {
     /// <summary>How long a stopping API keeps sending what's left.</summary>
     public static readonly TimeSpan DrainLimit = TimeSpan.FromSeconds(5);
 
-    // Not the token BackgroundService cancels at stop: the loop goes on until the queue is empty, or this.
-    private readonly CancellationTokenSource _drainOver = new();
-
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         queue.Close();
-        _drainOver.CancelAfter(DrainLimit);
         await base.StopAsync(cancellationToken);
-    }
-
-    public override void Dispose()
-    {
-        _drainOver.Dispose();
-        base.Dispose();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Not the token BackgroundService cancels at stop: the loop goes on until the queue is empty, or this. It belongs
+        // to the loop, so no stop can find it disposed: the registration is undone before it, and undoing it waits for a
+        // callback already running.
+        using var drainOver = new CancellationTokenSource();
+        using var stopping = stoppingToken.Register(() => drainOver.CancelAfter(DrainLimit));
         var sending = false;
         try
         {
-            await foreach (var message in queue.Reader.ReadAllAsync(_drainOver.Token))
+            await foreach (var message in queue.Reader.ReadAllAsync(drainOver.Token))
             {
                 sending = true;
-                await Send(message, _drainOver.Token);
+                await Send(message, drainOver.Token);
                 sending = false;
             }
         }
-        catch (OperationCanceledException) when (_drainOver.IsCancellationRequested)
+        catch (OperationCanceledException) when (drainOver.IsCancellationRequested)
         {
             // A reader of one can't count what's left, so it takes it out.
             var unsent = sending ? 1 : 0;
