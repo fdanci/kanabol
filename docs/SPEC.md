@@ -1332,7 +1332,11 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **Se salvează doar o întrebare care a primit răspuns**, oricum s-a încheiat (`outcome`, §20.4). Chat-ul oprit, limita lunară, argumentele greșite, o conversație negăsită, o unealtă care nu poate rula sau modelul care nu răspunde nu lasă nimic în conversație, iar o conversație nouă nu se creează. Apelurile plătite rămân oricum în `chat_calls` și `embedding_calls`, scrise înaintea întrebării.
 - **Ce se salvează** e ce a primit omul: întrebarea, „și arhivatele”, textul, `outcome`, sursele, `searches`, `figures`, tokenii și costul, cu numele adevărate. Aliasurile nu se salvează. Sursele se țin cum au fost date, ca o întrebare veche să se citească la fel și după ce task-ul s-a schimbat. Listele se scriu ca JSON cu setările web ale API-ului (chei camelCase), adică în forma în care le-a primit omul. Momentul întrebării e cel în care a fost pusă, nu cel al răspunsului.
 - **Ștergerea e definitivă** (decis 2026-12-01): conversația, cu toate întrebările ei. E o excepție de la arhivare (§0), pentru că textele sunt ale omului care le-a scris. Rândurile din `chat_calls` și `embedding_calls` rămân, pentru că nu țin niciun text și dau costurile.
-- **Citirea:** lista conversațiilor proprii, cele cu ultima întrebare mai nouă întâi, în pagini; o conversație, cu întrebările ei în ordinea în care au fost puse. Rutele, la implementare.
+- **Citirea:** lista conversațiilor proprii, cele cu ultima întrebare mai nouă întâi, în pagini; o conversație, cu întrebările ei în ordinea în care au fost puse. Rutele:
+  - `GET /api/chat/conversations?page=&pageSize=`: pagina obișnuită (§7.3), câte 20 implicit, cel mult 100; fiecare conversație cu `id`, `title`, `startedAt`, `lastAskedAt` și `questionCount`, fără textul întrebărilor. La același moment al ultimei întrebări, ordinea o dă id-ul, ca o conversație să nu apară pe două pagini.
+  - `GET /api/chat/conversations/{id}`: conversația, cu `questions`, fiecare cu `question`, `includeArchived`, `text`, `outcome`, `sources`, `searches`, `figures`, `tokens` și `askedAt`, adică forma răspunsului din §20.4.
+  - `DELETE /api/chat/conversations/{id}`: 204; ștergerea se face într-o singură comandă SQL, iar baza ia întrebările odată cu conversația.
+  - Conversația altcuiva și una care nu există: 404 `Chat.ConversationNotFound` la citire și la ștergere. Toate trei cer `chat.use` și merg și cu chat-ul oprit, pentru că nu cheamă niciun model.
 
 ### 23.2 Tokenii și costul pe întrebare
 
