@@ -87,7 +87,12 @@ public sealed class AskChatCommandHandler(
                 return ChatErrors.ModelFailed;
             }
 
-            db.ChatCalls.Add(new ChatCall(reply.Model, reply.InputTokens, reply.OutputTokens, clock.UtcNow));
+            db.ChatCalls.Add(new ChatCall(
+                reply.Model,
+                reply.InputTokens,
+                reply.OutputTokens,
+                options.Value.CostOf(reply.InputTokens, reply.OutputTokens),
+                clock.UtcNow));
             await db.SaveChangesAsync(ct);
             input += reply.InputTokens;
             output += reply.OutputTokens;

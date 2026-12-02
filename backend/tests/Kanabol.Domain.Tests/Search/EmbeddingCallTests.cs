@@ -3,17 +3,18 @@ using Kanabol.Domain.Search;
 namespace Kanabol.Domain.Tests.Search;
 
 /// <summary>
-/// One call to the embedding model (SPEC section 19.5): it keeps why it was made, the model, how many texts and
-/// the tokens, and refuses an empty model, a call with no text or a negative count of tokens.
+/// One call to the embedding model (SPEC sections 19.5 and 23.3): it keeps why it was made, the model, how many
+/// texts, the tokens and the cost, and refuses an empty model, a call with no text, a negative count of tokens or
+/// a negative cost.
 /// </summary>
 public sealed class EmbeddingCallTests
 {
     private static readonly DateTimeOffset _now = new(2026, 11, 25, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void Create_KeepsWhyTheModelHowManyTextsAndTheTokens()
+    public void Create_KeepsWhyTheModelHowManyTextsTheTokensAndTheCost()
     {
-        var call = new EmbeddingCall(EmbeddingPurpose.Vectorization, "text-embedding-3-small", 64, 2310, _now);
+        var call = new EmbeddingCall(EmbeddingPurpose.Vectorization, "text-embedding-3-small", 64, 2310, 0.00005775m, _now);
 
         call.Should().BeEquivalentTo(new
         {
@@ -21,6 +22,7 @@ public sealed class EmbeddingCallTests
             Model = "text-embedding-3-small",
             TextCount = 64,
             Tokens = 2310,
+            CostUsd = (decimal?)0.00005775m,
             CalledAt = _now,
         });
     }
@@ -30,7 +32,7 @@ public sealed class EmbeddingCallTests
     [InlineData(" ")]
     public void Create_WithoutAModel_Throws(string model)
     {
-        var create = () => new EmbeddingCall(EmbeddingPurpose.Vectorization, model, 1, 12, _now);
+        var create = () => new EmbeddingCall(EmbeddingPurpose.Vectorization, model, 1, 12, 0m, _now);
 
         create.Should().Throw<ArgumentException>();
     }
@@ -40,7 +42,7 @@ public sealed class EmbeddingCallTests
     [InlineData(-1)]
     public void Create_WithNoText_Throws(int textCount)
     {
-        var create = () => new EmbeddingCall(EmbeddingPurpose.Vectorization, "model", textCount, 12, _now);
+        var create = () => new EmbeddingCall(EmbeddingPurpose.Vectorization, "model", textCount, 12, 0m, _now);
 
         create.Should().Throw<ArgumentOutOfRangeException>();
     }
@@ -48,7 +50,15 @@ public sealed class EmbeddingCallTests
     [Fact]
     public void Create_WithANegativeCountOfTokens_Throws()
     {
-        var create = () => new EmbeddingCall(EmbeddingPurpose.Vectorization, "model", 1, -1, _now);
+        var create = () => new EmbeddingCall(EmbeddingPurpose.Vectorization, "model", 1, -1, 0m, _now);
+
+        create.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void Create_WithANegativeCost_Throws()
+    {
+        var create = () => new EmbeddingCall(EmbeddingPurpose.Vectorization, "model", 1, 12, -0.0000001m, _now);
 
         create.Should().Throw<ArgumentOutOfRangeException>();
     }

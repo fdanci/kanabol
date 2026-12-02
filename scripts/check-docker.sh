@@ -496,7 +496,7 @@ compose_as() { # compose_as <project> <arguments...>
 
 # Each variable compose reads for the chat, as a commented line: .env.example holds no values.
 env_example_names_the_chat() {
-  for name in CHAT_ENABLED CHAT_MODEL CHAT_ANTHROPIC_API_KEY; do
+  for name in CHAT_ENABLED CHAT_MODEL CHAT_INPUT_USD_PER_MILLION_TOKENS CHAT_OUTPUT_USD_PER_MILLION_TOKENS CHAT_ANTHROPIC_API_KEY; do
     grep -qx "# $name=" .env.example || {
       echo ".env.example has no '# $name='"
       return 1
@@ -506,7 +506,7 @@ env_example_names_the_chat() {
 
 # Each variable compose reads for the vectorization, as a commented line: .env.example holds no values.
 env_example_names_the_embeddings() {
-  for name in EMBEDDINGS_ENABLED EMBEDDINGS_MODEL EMBEDDINGS_AZURE_ENDPOINT EMBEDDINGS_AZURE_DEPLOYMENT EMBEDDINGS_AZURE_API_KEY; do
+  for name in EMBEDDINGS_ENABLED EMBEDDINGS_MODEL EMBEDDINGS_USD_PER_MILLION_TOKENS EMBEDDINGS_AZURE_ENDPOINT EMBEDDINGS_AZURE_DEPLOYMENT EMBEDDINGS_AZURE_API_KEY; do
     grep -qx "# $name=" .env.example || {
       echo ".env.example has no '# $name='"
       return 1
@@ -793,13 +793,13 @@ task_3() {
      && env('api').ASPNETCORE_ENVIRONMENT === 'Production'"
   check "the API gets the first admin's password" config_satisfies "$base" \
     "env('api').Admin__InitialPassword === 'check-admin-password'"
-  check "the vectorization is off unless .env turns it on, with no key in compose (docs/SPEC.md §19.4)" config_satisfies "$base" \
+  check "the vectorization is off unless .env turns it on, with no key or price in compose (docs/SPEC.md §19.4, §23.3)" config_satisfies "$base" \
     "env('api').Embeddings__Enabled === 'false'
-     && ['Model', 'Azure__Endpoint', 'Azure__Deployment', 'Azure__ApiKey'].every((name) => env('api')['Embeddings__' + name] === '')"
+     && ['Model', 'UsdPerMillionTokens', 'Azure__Endpoint', 'Azure__Deployment', 'Azure__ApiKey'].every((name) => env('api')['Embeddings__' + name] === '')"
   check ".env.example names the vectorization's settings, commented out" env_example_names_the_embeddings
-  check "the chat is off unless .env turns it on, with no key in compose (docs/SPEC.md §20.6)" config_satisfies "$base" \
+  check "the chat is off unless .env turns it on, with no key or price in compose (docs/SPEC.md §20.6, §23.3)" config_satisfies "$base" \
     "env('api').Chat__Enabled === 'false'
-     && ['Model', 'Anthropic__ApiKey'].every((name) => env('api')['Chat__' + name] === '')"
+     && ['Model', 'InputUsdPerMillionTokens', 'OutputUsdPerMillionTokens', 'Anthropic__ApiKey'].every((name) => env('api')['Chat__' + name] === '')"
   check ".env.example names the chat's settings, commented out" env_example_names_the_chat
   check "the API waits for a healthy database" config_satisfies "$base" \
     "services.api.depends_on.postgres.condition === 'service_healthy'"

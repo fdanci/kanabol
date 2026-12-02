@@ -38,6 +38,7 @@ public sealed class EmbedTasksTests(PostgresFixture postgres) : TaskHandlerTest(
         {
             options.Enabled = true;
             options.Model = FakeEmbeddingModel.DefaultName;
+            options.UsdPerMillionTokens = FakeEmbeddingModel.UsdPerMillionTokens;
         });
         services.AddSingleton<IEmbeddingModel>(_model);
     }
@@ -243,7 +244,7 @@ public sealed class EmbedTasksTests(PostgresFixture postgres) : TaskHandlerTest(
     }
 
     [Fact]
-    public async Task Handle_RecordsEachCall_WithTheModel_HowManyTexts_AndItsTokens_AndARunWithNothingToDoRecordsNone()
+    public async Task Handle_RecordsEachCall_WithTheModel_HowManyTexts_ItsTokensAndItsCost_AndARunWithNothingToDoRecordsNone()
     {
         var project = await AProject();
         await ATask(project, "Login SSO", "Se face cu Entra ID.");
@@ -260,6 +261,7 @@ public sealed class EmbedTasksTests(PostgresFixture postgres) : TaskHandlerTest(
             Model = FakeEmbeddingModel.DefaultName,
             TextCount = texts.Count,
             Tokens = texts.Sum(FakeEmbeddingModel.TokensOf),
+            CostUsd = (decimal?)(texts.Sum(FakeEmbeddingModel.TokensOf) * FakeEmbeddingModel.UsdPerMillionTokens / 1_000_000m),
             CalledAt = Now,
         }));
         calls.Sum(call => call.Tokens).Should().Be(done.Tokens);

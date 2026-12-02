@@ -240,11 +240,14 @@ public sealed class AnthropicChatModelTests
                 ["Storage:AllowedExtensions"] = "pdf",
                 ["Embeddings:Enabled"] = "true",
                 ["Embeddings:Model"] = "text-embedding-3-small",
+                ["Embeddings:UsdPerMillionTokens"] = "0.025",
                 ["Embeddings:Azure:Endpoint"] = "https://example.cognitiveservices.azure.com/",
                 ["Embeddings:Azure:Deployment"] = "my-deployment",
                 ["Embeddings:Azure:ApiKey"] = "the-other-key",
                 ["Chat:Enabled"] = enabled.ToString(),
                 ["Chat:Model"] = "claude-opus-5-5",
+                ["Chat:InputUsdPerMillionTokens"] = "4",
+                ["Chat:OutputUsdPerMillionTokens"] = "20",
                 ["Chat:Anthropic:ApiKey"] = Key,
             })
             .Build();

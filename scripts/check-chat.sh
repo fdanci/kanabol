@@ -565,10 +565,11 @@ JS
 # The worker's interval is an hour, so it runs at start and not again while the checks look.
 chat_api_is_up() {
   stand_in_is_up && chat_stand_in_is_up || return 1
-  start_api Embeddings__Enabled=true Embeddings__Model=probe-model \
+  start_api Embeddings__Enabled=true Embeddings__Model=probe-model Embeddings__UsdPerMillionTokens=0.02 \
     Embeddings__Azure__Endpoint="http://127.0.0.1:$stand_in_port" Embeddings__Azure__Deployment=probe-deployment \
     Embeddings__Azure__ApiKey=$probe_key Embeddings__Interval=01:00:00 \
-    Chat__Enabled=true Chat__Model=probe-chat-model Chat__MaxToolRounds=2 \
+    Chat__Enabled=true Chat__Model=probe-chat-model Chat__InputUsdPerMillionTokens=3 Chat__OutputUsdPerMillionTokens=15 \
+    Chat__MaxToolRounds=2 \
     Chat__Anthropic__Endpoint="http://127.0.0.1:$chat_port" Chat__Anthropic__ApiKey=$chat_key
 }
 
@@ -622,14 +623,16 @@ stops_at_start() { # stops_at_start <log name> <what the log has to say> [NAME=v
 
 turned_on_without_the_key_stops() {
   stops_at_start api-no-key.log 'Chat:Anthropic:ApiKey is needed' \
-    Embeddings__Enabled=true Embeddings__Model=probe-model \
+    Embeddings__Enabled=true Embeddings__Model=probe-model Embeddings__UsdPerMillionTokens=0.02 \
     Embeddings__Azure__Endpoint="http://127.0.0.1:$stand_in_port" Embeddings__Azure__Deployment=probe-deployment \
-    Embeddings__Azure__ApiKey=$probe_key Chat__Enabled=true Chat__Model=probe-chat-model
+    Embeddings__Azure__ApiKey=$probe_key Chat__Enabled=true Chat__Model=probe-chat-model \
+    Chat__InputUsdPerMillionTokens=3 Chat__OutputUsdPerMillionTokens=15
 }
 
 turned_on_without_the_vectorization_stops() {
   stops_at_start api-no-vectors.log 'Embeddings:Enabled must be true when Chat:Enabled is true' \
-    Chat__Enabled=true Chat__Model=probe-chat-model Chat__Anthropic__ApiKey=$chat_key
+    Chat__Enabled=true Chat__Model=probe-chat-model Chat__InputUsdPerMillionTokens=3 Chat__OutputUsdPerMillionTokens=15 \
+    Chat__Anthropic__ApiKey=$chat_key
 }
 
 task_1() {

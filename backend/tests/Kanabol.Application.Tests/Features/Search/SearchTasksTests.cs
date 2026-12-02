@@ -41,6 +41,7 @@ public sealed class SearchTasksTests(PostgresFixture postgres) : TaskHandlerTest
         {
             options.Enabled = true;
             options.Model = FakeEmbeddingModel.DefaultName;
+            options.UsdPerMillionTokens = FakeEmbeddingModel.UsdPerMillionTokens;
         });
         services.AddSingleton<IEmbeddingModel>(_model);
     }
@@ -254,7 +255,7 @@ public sealed class SearchTasksTests(PostgresFixture postgres) : TaskHandlerTest
     }
 
     [Fact]
-    public async Task Handle_RecordsTheQuestionsCall_AsASearch()
+    public async Task Handle_RecordsTheQuestionsCall_AsASearch_WithItsCost()
     {
         var (project, _) = await AProject();
         await ATask(project, "Raport lunar pentru client", _east);
@@ -268,6 +269,7 @@ public sealed class SearchTasksTests(PostgresFixture postgres) : TaskHandlerTest
                 Model = FakeEmbeddingModel.DefaultName,
                 TextCount = 1,
                 Tokens = FakeEmbeddingModel.TokensOf(Question),
+                CostUsd = (decimal?)(FakeEmbeddingModel.TokensOf(Question) * FakeEmbeddingModel.UsdPerMillionTokens / 1_000_000m),
                 CalledAt = Now,
             });
     }

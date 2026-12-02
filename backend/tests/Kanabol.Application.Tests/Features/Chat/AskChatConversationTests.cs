@@ -44,11 +44,14 @@ public sealed class AskChatConversationTests(PostgresFixture postgres) : TaskHan
         {
             options.Enabled = true;
             options.Model = FakeEmbeddingModel.DefaultName;
+            options.UsdPerMillionTokens = FakeEmbeddingModel.UsdPerMillionTokens;
         });
         services.Configure<ChatOptions>(options =>
         {
             options.Enabled = true;
             options.Model = FakeChatModel.DefaultName;
+            options.InputUsdPerMillionTokens = FakeChatModel.InputUsdPerMillionTokens;
+            options.OutputUsdPerMillionTokens = FakeChatModel.OutputUsdPerMillionTokens;
             options.MaxToolRounds = 1;
         });
         services.AddSingleton<IEmbeddingModel>(_embeddings);

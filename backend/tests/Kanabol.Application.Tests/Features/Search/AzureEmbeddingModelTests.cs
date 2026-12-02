@@ -176,6 +176,7 @@ public sealed class AzureEmbeddingModelTests
                 ["Storage:AllowedExtensions"] = "pdf",
                 ["Embeddings:Enabled"] = enabled.ToString(),
                 ["Embeddings:Model"] = "text-embedding-3-small",
+                ["Embeddings:UsdPerMillionTokens"] = "0.025",
                 ["Embeddings:Azure:Endpoint"] = Endpoint,
                 ["Embeddings:Azure:Deployment"] = "my-deployment",
                 ["Embeddings:Azure:ApiKey"] = Key,

@@ -1,11 +1,13 @@
+using Kanabol.Domain.Common;
+
 namespace Kanabol.Application.Features.Chat;
 
 /// <summary>
 /// The chat that answers from what the search finds (SPEC section 20.6): off unless Chat:Enabled is true, and then
 /// checked at start, so a machine without the model's key still starts. On, it needs the vectorization on as
-/// well, because without it there is nothing to search. Chat__Enabled=true and the rest come from .env in compose;
-/// the provider's settings are in Chat:Anthropic. A message names the setting, never its value, so a key can't
-/// end up in a log.
+/// well, because without it there is nothing to search, and the model's prices (section 23.3).
+/// Chat__Enabled=true and the rest come from .env in compose; the provider's settings are in Chat:Anthropic. A
+/// message names the setting, never its value, so a key can't end up in a log.
 /// </summary>
 public sealed class ChatOptions
 {
@@ -31,6 +33,15 @@ public sealed class ChatOptions
     public string Model { get; set; } = "";
 
     /// <summary>
+    /// What a million tokens the model reads cost, in dollars, from the provider's price page: 4 for
+    /// claude-opus-5-5. No default, as for the model: it changes with Chat:Model.
+    /// </summary>
+    public decimal? InputUsdPerMillionTokens { get; set; }
+
+    /// <summary>What a million tokens the model writes cost, in dollars, its thinking included: 20 for claude-opus-5-5.</summary>
+    public decimal? OutputUsdPerMillionTokens { get; set; }
+
+    /// <summary>
     /// How many times the model may ask for tools in one question. Each round sends the whole conversation
     /// again, so this bounds the cost as well.
     /// </summary>
@@ -41,4 +52,12 @@ public sealed class ChatOptions
 
     /// <summary>How long one call to the model may take.</summary>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// What one call costs at today's prices, in dollars. Read only with the chat on, when both prices were
+    /// checked at start.
+    /// </summary>
+    public decimal CostOf(int inputTokens, int outputTokens) =>
+        TokenPrice.Cost(inputTokens, InputUsdPerMillionTokens!.Value)
+        + TokenPrice.Cost(outputTokens, OutputUsdPerMillionTokens!.Value);
 }

@@ -8,9 +8,10 @@ using Microsoft.Extensions.Options;
 namespace Kanabol.Application.Tests.Features.Chat;
 
 /// <summary>
-/// SPEC section 20.6: the chat is off by default, and then nothing of it is checked, so the API starts without
-/// any key. On, it needs the vectorization on, and Chat:Model, the limits of one question and Chat:Anthropic are
-/// checked at start; a refusal names the setting, never its value. In compose they come as Chat__*.
+/// SPEC sections 20.6 and 23.3: the chat is off by default, and then nothing of it is checked, so the API starts
+/// without any key. On, it needs the vectorization on, and Chat:Model, its two prices, the limits of one question
+/// and Chat:Anthropic are checked at start; a refusal names the setting, never its value. In compose they come as
+/// Chat__*.
 /// </summary>
 public sealed class ChatOptionsTests : IDisposable
 {
@@ -20,11 +21,14 @@ public sealed class ChatOptionsTests : IDisposable
     {
         ["Embeddings__Enabled"] = "true",
         ["Embeddings__Model"] = "text-embedding-3-small",
+        ["Embeddings__UsdPerMillionTokens"] = "0.025",
         ["Embeddings__Azure__Endpoint"] = "https://example.cognitiveservices.azure.com/",
         ["Embeddings__Azure__Deployment"] = "text-embedding-3-small",
         ["Embeddings__Azure__ApiKey"] = "the-other-key",
         ["Chat__Enabled"] = "true",
         ["Chat__Model"] = "claude-opus-5-5",
+        ["Chat__InputUsdPerMillionTokens"] = "4",
+        ["Chat__OutputUsdPerMillionTokens"] = "20",
         ["Chat__Anthropic__ApiKey"] = Key,
     };
 
@@ -38,7 +42,8 @@ public sealed class ChatOptionsTests : IDisposable
         _set.ForEach(name => Environment.SetEnvironmentVariable(name, null));
     }
 
-    private ServiceProvider Services(Dictionary<string, string> environment)
+    // Windows drops an environment variable set to an empty value, so the empty ones a test needs come in "settings".
+    private ServiceProvider Services(Dictionary<string, string> environment, Dictionary<string, string?>? settings = null)
     {
         foreach (var (name, value) in environment)
         {
@@ -54,6 +59,7 @@ public sealed class ChatOptionsTests : IDisposable
                 ["Storage:Root"] = Path.GetTempPath(),
                 ["Storage:AllowedExtensions"] = "pdf",
             })
+            .AddInMemoryCollection(settings ?? [])
             .AddEnvironmentVariables(_prefix)
             .Build();
         var services = new ServiceCollection();
@@ -92,7 +98,16 @@ public sealed class ChatOptionsTests : IDisposable
         var chat = Chat(services);
         var anthropic = Anthropic(services);
 
-        chat.Should().BeEquivalentTo(new { Enabled = false, Model = "", MaxToolRounds = 5, MaxAnswerTokens = 4096, Timeout = TimeSpan.FromMinutes(1) });
+        chat.Should().BeEquivalentTo(new
+        {
+            Enabled = false,
+            Model = "",
+            InputUsdPerMillionTokens = (decimal?)null,
+            OutputUsdPerMillionTokens = (decimal?)null,
+            MaxToolRounds = 5,
+            MaxAnswerTokens = 4096,
+            Timeout = TimeSpan.FromMinutes(1),
+        });
         anthropic.Should().BeEquivalentTo(new { Endpoint = "https://api.anthropic.com/", ApiKey = "" });
     }
 
@@ -102,6 +117,8 @@ public sealed class ChatOptionsTests : IDisposable
         var services = Services(new()
         {
             ["Chat__Enabled"] = "false",
+            ["Chat__InputUsdPerMillionTokens"] = "0",
+            ["Chat__OutputUsdPerMillionTokens"] = "-1",
             ["Chat__MaxToolRounds"] = "0",
             ["Chat__MaxAnswerTokens"] = "1",
             ["Chat__Timeout"] = "00:00:01",
@@ -118,13 +135,66 @@ public sealed class ChatOptionsTests : IDisposable
     {
         var services = Services(On(with: new()
         {
+            ["Chat__InputUsdPerMillionTokens"] = "0.8",
+            ["Chat__OutputUsdPerMillionTokens"] = "4",
             ["Chat__MaxToolRounds"] = "3",
             ["Chat__MaxAnswerTokens"] = "2000",
             ["Chat__Timeout"] = "00:00:30",
         }));
 
-        Chat(services).Should().BeEquivalentTo(new { Enabled = true, Model = "claude-opus-5-5", MaxToolRounds = 3, MaxAnswerTokens = 2000, Timeout = TimeSpan.FromSeconds(30) });
+        Chat(services).Should().BeEquivalentTo(new
+        {
+            Enabled = true,
+            Model = "claude-opus-5-5",
+            InputUsdPerMillionTokens = (decimal?)0.8m,
+            OutputUsdPerMillionTokens = (decimal?)4m,
+            MaxToolRounds = 3,
+            MaxAnswerTokens = 2000,
+            Timeout = TimeSpan.FromSeconds(30),
+        });
         Anthropic(services).Should().BeEquivalentTo(new { Endpoint = "https://api.anthropic.com/", ApiKey = Key });
+    }
+
+    // Compose passes a price left out of .env as an empty value. It reads as no price: off, the API starts; on,
+    // it stops naming the price, not with an error about turning "" into a number.
+    [Fact]
+    public void Off_WithThePricesEmpty_AsComposePassesThem_Starts()
+    {
+        var services = Services([], new() { ["Chat:InputUsdPerMillionTokens"] = "", ["Chat:OutputUsdPerMillionTokens"] = "" });
+
+        Chat(services).Should().BeEquivalentTo(new { InputUsdPerMillionTokens = (decimal?)null, OutputUsdPerMillionTokens = (decimal?)null });
+    }
+
+    [Fact]
+    public void On_WithAPriceEmpty_AsComposePassesIt_StopsTheStart_NamingIt()
+    {
+        var services = Services(On(without: "Chat__OutputUsdPerMillionTokens"), new() { ["Chat:OutputUsdPerMillionTokens"] = "" });
+
+        var reading = () => Chat(services);
+
+        reading.Should().Throw<OptionsValidationException>().WithMessage("*Chat:OutputUsdPerMillionTokens is needed*");
+    }
+
+    [Theory]
+    [InlineData("Chat__InputUsdPerMillionTokens", "0")]
+    [InlineData("Chat__InputUsdPerMillionTokens", "-4")]
+    [InlineData("Chat__OutputUsdPerMillionTokens", "0")]
+    public void On_WithAPriceThatIsntAboveZero_StopsTheStart_NamingIt(string setting, string value)
+    {
+        var services = Services(On(with: new() { [setting] = value }));
+
+        var reading = () => Chat(services);
+
+        reading.Should().Throw<OptionsValidationException>()
+            .WithMessage($"*{setting.Replace("__", ":", StringComparison.Ordinal)} is needed when Chat:Enabled is true, above 0*");
+    }
+
+    [Fact]
+    public void CostOf_IsWhatTheTokensReadAndWrittenCost_EachAtItsPrice()
+    {
+        var chat = Chat(Services(On()));
+
+        chat.CostOf(3401, 120).Should().Be(0.016004m);
     }
 
     [Fact]
@@ -139,6 +209,8 @@ public sealed class ChatOptionsTests : IDisposable
 
     [Theory]
     [InlineData("Chat__Model", "Chat:Model is needed")]
+    [InlineData("Chat__InputUsdPerMillionTokens", "Chat:InputUsdPerMillionTokens is needed")]
+    [InlineData("Chat__OutputUsdPerMillionTokens", "Chat:OutputUsdPerMillionTokens is needed")]
     [InlineData("Chat__Anthropic__ApiKey", "Chat:Anthropic:ApiKey is needed")]
     public void On_WithoutOneValue_StopsTheStart_NamingIt(string missing, string message)
     {

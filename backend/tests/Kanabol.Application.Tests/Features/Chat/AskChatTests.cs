@@ -20,6 +20,7 @@ using Kanabol.Tests.Shared.Database;
 using Kanabol.Tests.Shared.Fakes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace Kanabol.Application.Tests.Features.Chat;
 
@@ -48,11 +49,14 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
         {
             options.Enabled = true;
             options.Model = FakeEmbeddingModel.DefaultName;
+            options.UsdPerMillionTokens = FakeEmbeddingModel.UsdPerMillionTokens;
         });
         services.Configure<ChatOptions>(options =>
         {
             options.Enabled = true;
             options.Model = FakeChatModel.DefaultName;
+            options.InputUsdPerMillionTokens = FakeChatModel.InputUsdPerMillionTokens;
+            options.OutputUsdPerMillionTokens = FakeChatModel.OutputUsdPerMillionTokens;
             options.MaxToolRounds = 2;
         });
         services.AddSingleton<IEmbeddingModel>(_embeddings);
@@ -151,6 +155,51 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
         answer.Tokens.Input.Should().Be(calls.Sum(call => call.InputTokens));
         answer.Tokens.Output.Should().Be(calls.Sum(call => call.OutputTokens));
         answer.Tokens.Search.Should().Be(FakeEmbeddingModel.TokensOf(Query));
+    }
+
+    // SPEC section 23.3: the tokens read and the tokens written, each at its price in the configuration.
+    [Fact]
+    public async Task Handle_WritesOnEachCallWhatItCost_AtThePricesInTheConfiguration()
+    {
+        var project = await AProject();
+        await ATask(project, "Raport lunar pentru client", _east);
+        await Embed();
+        _chat.AskFor((SearchTasksTool.Name, Search)).Answer("Am găsit un task.");
+
+        await Answer();
+
+        var calls = await ChatCalls();
+        calls.Should().HaveCount(2).And.OnlyContain(call => call.CostUsd ==
+            ((call.InputTokens * FakeChatModel.InputUsdPerMillionTokens) + (call.OutputTokens * FakeChatModel.OutputUsdPerMillionTokens)) / 1_000_000m);
+        calls.Should().OnlyContain(call => call.CostUsd > 0);
+        await using var db = Postgres.CreateContext();
+        (await db.EmbeddingCalls.SingleAsync(call => call.Purpose == Domain.Search.EmbeddingPurpose.Search)).CostUsd
+            .Should().Be(FakeEmbeddingModel.TokensOf(Query) * FakeEmbeddingModel.UsdPerMillionTokens / 1_000_000m);
+    }
+
+    // A new price applies to the calls after it, and doesn't rewrite the ones before.
+    [Fact]
+    public async Task Handle_AfterThePriceChanges_KeepsTheEarlierCallsAtTheOldPrice()
+    {
+        var project = await AProject();
+        await ATask(project, "Raport lunar pentru client", _east);
+        await Embed();
+        _chat.Answer("Primul răspuns.").Answer("Al doilea răspuns.");
+        await Answer();
+        await using (var scope = NewScope())
+        {
+            var options = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChatOptions>>().Value;
+            options.InputUsdPerMillionTokens = 8m;
+            options.OutputUsdPerMillionTokens = 40m;
+        }
+
+        Clock.UtcNow.Returns(Now.AddMinutes(1));
+        await Answer();
+
+        var calls = await ChatCalls();
+        calls.Should().HaveCount(2);
+        calls[0].CostUsd.Should().Be(((calls[0].InputTokens * 4m) + (calls[0].OutputTokens * 20m)) / 1_000_000m);
+        calls[1].CostUsd.Should().Be(((calls[1].InputTokens * 8m) + (calls[1].OutputTokens * 40m)) / 1_000_000m);
     }
 
     [Fact]

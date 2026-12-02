@@ -11,9 +11,10 @@ using Microsoft.Extensions.Options;
 namespace Kanabol.Application.Tests.Features.Search;
 
 /// <summary>
-/// SPEC section 19.4: the vectorization is off by default, and then nothing of it is checked, so the API starts
-/// without any key. On, Embeddings:Model, Embeddings:Interval, Embeddings:BatchSize and Embeddings:Azure are
-/// checked at start, and a refusal names the setting, never its value. In compose they come as Embeddings__*.
+/// SPEC sections 19.4 and 23.3: the vectorization is off by default, and then nothing of it is checked, so the API
+/// starts without any key. On, Embeddings:Model, its price, Embeddings:Interval, Embeddings:BatchSize and
+/// Embeddings:Azure are checked at start, and a refusal names the setting, never its value. In compose they come
+/// as Embeddings__*.
 /// </summary>
 public sealed class EmbeddingsOptionsTests : IDisposable
 {
@@ -23,6 +24,7 @@ public sealed class EmbeddingsOptionsTests : IDisposable
     {
         ["Embeddings__Enabled"] = "true",
         ["Embeddings__Model"] = "text-embedding-3-small",
+        ["Embeddings__UsdPerMillionTokens"] = "0.025",
         ["Embeddings__Azure__Endpoint"] = "https://example.cognitiveservices.azure.com/",
         ["Embeddings__Azure__Deployment"] = "text-embedding-3-small",
         ["Embeddings__Azure__ApiKey"] = Key,
@@ -38,7 +40,8 @@ public sealed class EmbeddingsOptionsTests : IDisposable
         _set.ForEach(name => Environment.SetEnvironmentVariable(name, null));
     }
 
-    private ServiceProvider Services(Dictionary<string, string> environment)
+    // Windows drops an environment variable set to an empty value, so the empty ones a test needs come in "settings".
+    private ServiceProvider Services(Dictionary<string, string> environment, Dictionary<string, string?>? settings = null)
     {
         foreach (var (name, value) in environment)
         {
@@ -54,6 +57,7 @@ public sealed class EmbeddingsOptionsTests : IDisposable
                 ["Storage:Root"] = Path.GetTempPath(),
                 ["Storage:AllowedExtensions"] = "pdf",
             })
+            .AddInMemoryCollection(settings ?? [])
             .AddEnvironmentVariables(_prefix)
             .Build();
         var services = new ServiceCollection();
@@ -92,7 +96,7 @@ public sealed class EmbeddingsOptionsTests : IDisposable
         var embeddings = Embeddings(services);
         var azure = Azure(services);
 
-        embeddings.Should().BeEquivalentTo(new { Enabled = false, Interval = TimeSpan.FromMinutes(5), BatchSize = 64, Model = "" });
+        embeddings.Should().BeEquivalentTo(new { Enabled = false, Interval = TimeSpan.FromMinutes(5), BatchSize = 64, Model = "", UsdPerMillionTokens = (decimal?)null });
         azure.Should().BeEquivalentTo(new { Endpoint = "", Deployment = "", ApiKey = "" });
     }
 
@@ -104,6 +108,7 @@ public sealed class EmbeddingsOptionsTests : IDisposable
             ["Embeddings__Enabled"] = "false",
             ["Embeddings__Interval"] = "00:00:01",
             ["Embeddings__BatchSize"] = "0",
+            ["Embeddings__UsdPerMillionTokens"] = "0",
             ["Embeddings__Azure__Endpoint"] = "not an address",
         });
 
@@ -115,9 +120,21 @@ public sealed class EmbeddingsOptionsTests : IDisposable
     [Fact]
     public void On_FromTheEnvironment_TakesEveryValue()
     {
-        var services = Services(On(with: new() { ["Embeddings__Interval"] = "00:10:00", ["Embeddings__BatchSize"] = "16" }));
+        var services = Services(On(with: new()
+        {
+            ["Embeddings__Interval"] = "00:10:00",
+            ["Embeddings__BatchSize"] = "16",
+            ["Embeddings__UsdPerMillionTokens"] = "0.02",
+        }));
 
-        Embeddings(services).Should().BeEquivalentTo(new { Enabled = true, Interval = TimeSpan.FromMinutes(10), BatchSize = 16, Model = "text-embedding-3-small" });
+        Embeddings(services).Should().BeEquivalentTo(new
+        {
+            Enabled = true,
+            Interval = TimeSpan.FromMinutes(10),
+            BatchSize = 16,
+            Model = "text-embedding-3-small",
+            UsdPerMillionTokens = (decimal?)0.02m,
+        });
         Azure(services).Should().BeEquivalentTo(new
         {
             Endpoint = "https://example.cognitiveservices.azure.com/",
@@ -128,6 +145,7 @@ public sealed class EmbeddingsOptionsTests : IDisposable
 
     [Theory]
     [InlineData("Embeddings__Model", "Embeddings:Model is needed")]
+    [InlineData("Embeddings__UsdPerMillionTokens", "Embeddings:UsdPerMillionTokens is needed")]
     [InlineData("Embeddings__Azure__Endpoint", "Embeddings:Azure:Endpoint is needed")]
     [InlineData("Embeddings__Azure__Deployment", "Embeddings:Azure:Deployment is needed")]
     [InlineData("Embeddings__Azure__ApiKey", "Embeddings:Azure:ApiKey is needed")]
@@ -197,6 +215,39 @@ public sealed class EmbeddingsOptionsTests : IDisposable
     [InlineData("2048")]
     public void On_WithABatchSizeAtTheEdges_IsAccepted(string batchSize) =>
         Embeddings(Services(On(with: new() { ["Embeddings__BatchSize"] = batchSize }))).BatchSize.Should().Be(int.Parse(batchSize, System.Globalization.CultureInfo.InvariantCulture));
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-0.025")]
+    public void On_WithAPriceThatIsntAboveZero_StopsTheStart_NamingIt(string price)
+    {
+        var services = Services(On(with: new() { ["Embeddings__UsdPerMillionTokens"] = price }));
+
+        var reading = () => Embeddings(services);
+
+        reading.Should().Throw<OptionsValidationException>()
+            .WithMessage("*Embeddings:UsdPerMillionTokens is needed when Embeddings:Enabled is true, above 0*");
+    }
+
+    // Compose passes a price left out of .env as an empty value: no price, so off the API starts, and on it stops.
+    [Fact]
+    public void WithThePriceEmpty_AsComposePassesIt_ItIsNoPrice()
+    {
+        var off = Services([], new() { ["Embeddings:UsdPerMillionTokens"] = "" });
+        var on = Services(On(without: "Embeddings__UsdPerMillionTokens"), new() { ["Embeddings:UsdPerMillionTokens"] = "" });
+
+        Embeddings(off).UsdPerMillionTokens.Should().BeNull();
+        var reading = () => Embeddings(on);
+        reading.Should().Throw<OptionsValidationException>().WithMessage("*Embeddings:UsdPerMillionTokens is needed*");
+    }
+
+    [Fact]
+    public void CostOf_IsTheTokensAtThePrice()
+    {
+        var embeddings = Embeddings(Services(On()));
+
+        embeddings.CostOf(2310).Should().Be(0.00005775m);
+    }
 
     [Fact]
     public void Worker_StartsAfterTheDatabaseIsReady()

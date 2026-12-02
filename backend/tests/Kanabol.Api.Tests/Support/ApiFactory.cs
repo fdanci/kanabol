@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
@@ -81,6 +82,8 @@ public sealed class ApiFactory(string connectionString, Func<IEmbeddingModel>? e
             // Checked at start once on, though the test's model replaces Azure's: none of them reaches anything.
             builder.UseSetting("Embeddings:Enabled", "true");
             builder.UseSetting("Embeddings:Model", FakeEmbeddingModel.DefaultName);
+            builder.UseSetting(
+                "Embeddings:UsdPerMillionTokens", FakeEmbeddingModel.UsdPerMillionTokens.ToString(CultureInfo.InvariantCulture));
             builder.UseSetting("Embeddings:Azure:Endpoint", "https://embeddings.invalid/");
             builder.UseSetting("Embeddings:Azure:Deployment", "unused-in-tests");
             builder.UseSetting("Embeddings:Azure:ApiKey", "unused-in-tests");
@@ -99,6 +102,10 @@ public sealed class ApiFactory(string connectionString, Func<IEmbeddingModel>? e
             // The same for the chat, which needs the vectorization on: the test's model replaces the Claude API.
             builder.UseSetting("Chat:Enabled", "true");
             builder.UseSetting("Chat:Model", FakeChatModel.DefaultName);
+            builder.UseSetting(
+                "Chat:InputUsdPerMillionTokens", FakeChatModel.InputUsdPerMillionTokens.ToString(CultureInfo.InvariantCulture));
+            builder.UseSetting(
+                "Chat:OutputUsdPerMillionTokens", FakeChatModel.OutputUsdPerMillionTokens.ToString(CultureInfo.InvariantCulture));
             builder.UseSetting("Chat:Anthropic:ApiKey", "unused-in-tests");
             builder.ConfigureTestServices(services => services.AddScoped(_ => chatModel()));
         }

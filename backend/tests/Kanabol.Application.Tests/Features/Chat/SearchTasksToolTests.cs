@@ -42,6 +42,7 @@ public sealed class SearchTasksToolTests(PostgresFixture postgres) : TaskHandler
         {
             options.Enabled = true;
             options.Model = FakeEmbeddingModel.DefaultName;
+            options.UsdPerMillionTokens = FakeEmbeddingModel.UsdPerMillionTokens;
         });
         services.AddSingleton<IEmbeddingModel>(_model);
     }

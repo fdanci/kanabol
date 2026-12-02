@@ -121,10 +121,11 @@ public sealed class EmbedTasksCommandHandler(
             && row.Content == text.Text));
     }
 
-    /// <summary>The call, with the model's name and the tokens it answered, for the cost calculator; no text goes in its row.</summary>
+    /// <summary>The call, with the model's name, the tokens it answered and their cost at today's price; no text goes in its row.</summary>
     private async Task Record(int textCount, int tokens, CancellationToken ct)
     {
-        var call = new EmbeddingCall(EmbeddingPurpose.Vectorization, model.Name, textCount, tokens, clock.UtcNow);
+        var call = new EmbeddingCall(
+            EmbeddingPurpose.Vectorization, model.Name, textCount, tokens, options.Value.CostOf(tokens), clock.UtcNow);
         db.EmbeddingCalls.Add(call);
         await db.SaveChangesAsync(ct);
         db.EmbeddingCalls.Entry(call).State = EntityState.Detached;

@@ -17,6 +17,9 @@ public sealed class FakeEmbeddingModel(
 {
     public const string DefaultName = "fake-embedding-model";
 
+    /// <summary>The price the tests turn the vectorization on with, text-embedding-3-small's, so a test can work out what a call cost.</summary>
+    public const decimal UsdPerMillionTokens = 0.025m;
+
     public const int DefaultDimensions = 8;
 
     /// <summary>The limit of OpenAI's embedding models.</summary>

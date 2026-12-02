@@ -376,7 +376,7 @@ no_index_on_the_vectors() {
 }
 
 calls_hold_no_text() {
-  is 'id,purpose,model,text_count,tokens,called_at' "$(in_db "SELECT string_agg(column_name, ',' ORDER BY ordinal_position)
+  is 'id,purpose,model,text_count,tokens,called_at,cost_usd' "$(in_db "SELECT string_agg(column_name, ',' ORDER BY ordinal_position)
     FROM information_schema.columns WHERE table_name = 'embedding_calls'")"
 }
 
@@ -394,7 +394,7 @@ search_is_turned_off() {
 turned_on_without_a_model_stops() {
   stop_api
   need_database || return 1
-  launch_api "$scratch/api-no-model.log" Production Embeddings__Enabled=true \
+  launch_api "$scratch/api-no-model.log" Production Embeddings__Enabled=true Embeddings__UsdPerMillionTokens=0.02 \
     Embeddings__Azure__Endpoint="http://127.0.0.1:$stand_in_port" Embeddings__Azure__Deployment=probe-deployment \
     Embeddings__Azure__ApiKey=$probe_key
   waited=0
@@ -501,7 +501,7 @@ JS
 # worker runs at start and not again while the checks look.
 search_api_is_up() {
   stand_in_is_up || return 1
-  start_api Embeddings__Enabled=true Embeddings__Model=probe-model \
+  start_api Embeddings__Enabled=true Embeddings__Model=probe-model Embeddings__UsdPerMillionTokens=0.02 \
     Embeddings__Azure__Endpoint="http://127.0.0.1:$stand_in_port" Embeddings__Azure__Deployment=probe-deployment \
     Embeddings__Azure__ApiKey=$probe_key Embeddings__Interval=01:00:00 Embeddings__BatchSize=2
 }

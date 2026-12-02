@@ -1,3 +1,5 @@
+using Kanabol.Domain.Common;
+
 namespace Kanabol.Application.Features.Search;
 
 /// <summary>
@@ -30,4 +32,17 @@ public sealed class EmbeddingsOptions
     /// No default: a wrong name would mix vectors of two models under one.
     /// </summary>
     public string Model { get; set; } = "";
+
+    /// <summary>
+    /// What a million tokens cost, in dollars, from the provider's price page (SPEC section 23.3): 0.025 for
+    /// text-embedding-3-small. Azure gives it for a thousand tokens, 0.000025. No default: it changes with
+    /// Embeddings:Model.
+    /// </summary>
+    public decimal? UsdPerMillionTokens { get; set; }
+
+    /// <summary>
+    /// What one call costs at today's price, in dollars. Read only with the vectorization on, when the price was
+    /// checked at start.
+    /// </summary>
+    public decimal CostOf(int tokens) => TokenPrice.Cost(tokens, UsdPerMillionTokens!.Value);
 }

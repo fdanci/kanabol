@@ -116,8 +116,9 @@ public static class DependencyInjection
         return services;
     }
 
-    // Checked only when the vectorization is on, so a machine without the keys starts (SPEC section 19.4).
-    // The messages name the setting, never its value: the key would end up in the log of a failed start.
+    // Checked only when the vectorization is on, so a machine without the keys starts (SPEC section 19.4). On, the
+    // model needs its price (section 23.3), as it needs its key. The messages name the setting, never its value:
+    // the key would end up in the log of a failed start.
     private static void AddEmbeddingsOptions(IServiceCollection services, IConfiguration configuration)
     {
         const string WhenOn = "when Embeddings:Enabled is true";
@@ -125,6 +126,9 @@ public static class DependencyInjection
             .Validate(
                 embeddings => !embeddings.Enabled || !string.IsNullOrWhiteSpace(embeddings.Model),
                 $"Embeddings:Model is needed {WhenOn}: the name of the model the deployment runs, such as text-embedding-3-small.")
+            .Validate(
+                embeddings => !embeddings.Enabled || embeddings.UsdPerMillionTokens > 0,
+                $"Embeddings:UsdPerMillionTokens is needed {WhenOn}, above 0: what a million tokens cost, in dollars, from the provider's price page.")
             .Validate(
                 embeddings => !embeddings.Enabled
                     || (embeddings.Interval >= EmbeddingsOptions.MinimumInterval && embeddings.Interval <= EmbeddingsOptions.MaximumInterval),
@@ -145,8 +149,8 @@ public static class DependencyInjection
     }
 
     // Checked only when the chat is on, so a machine without the model's key starts (SPEC section 20.6). On, it
-    // needs the vectorization on too: the chat answers from what the search finds. The messages name the setting,
-    // never its value.
+    // needs the vectorization on too, since the chat answers from what the search finds, and the model's two
+    // prices (section 23.3). The messages name the setting, never its value.
     private static void AddChatOptions(IServiceCollection services, IConfiguration configuration)
     {
         const string WhenOn = "when Chat:Enabled is true";
@@ -157,6 +161,12 @@ public static class DependencyInjection
             .Validate(
                 chat => !chat.Enabled || !string.IsNullOrWhiteSpace(chat.Model),
                 $"Chat:Model is needed {WhenOn}: the id of the chat model, such as claude-opus-5-5.")
+            .Validate(
+                chat => !chat.Enabled || chat.InputUsdPerMillionTokens > 0,
+                $"Chat:InputUsdPerMillionTokens is needed {WhenOn}, above 0: what a million tokens the model reads cost, in dollars, from the provider's price page.")
+            .Validate(
+                chat => !chat.Enabled || chat.OutputUsdPerMillionTokens > 0,
+                $"Chat:OutputUsdPerMillionTokens is needed {WhenOn}, above 0: what a million tokens the model writes cost, in dollars, from the provider's price page.")
             .Validate(
                 chat => !chat.Enabled || chat.MaxToolRounds is >= 1 and <= ChatOptions.MaximumToolRounds,
                 $"Chat:MaxToolRounds must be between 1 and {ChatOptions.MaximumToolRounds}.")

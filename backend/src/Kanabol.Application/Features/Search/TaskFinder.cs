@@ -51,7 +51,8 @@ public sealed class TaskFinder(
             return SearchErrors.ModelFailed;
         }
 
-        db.EmbeddingCalls.Add(new EmbeddingCall(EmbeddingPurpose.Search, model.Name, 1, answer.Tokens, clock.UtcNow));
+        db.EmbeddingCalls.Add(new EmbeddingCall(
+            EmbeddingPurpose.Search, model.Name, 1, answer.Tokens, options.Value.CostOf(answer.Tokens), clock.UtcNow));
         await db.SaveChangesAsync(ct);
 
         var nearest = await search.NearestAsync(Filtered(criteria), answer.Vectors[0], model.Name, criteria.Limit, ct);

@@ -13,6 +13,11 @@ public sealed class FakeChatModel(string name = FakeChatModel.DefaultName) : ICh
 {
     public const string DefaultName = "fake-chat-model";
 
+    /// <summary>The prices the tests turn the chat on with, claude-opus-5-5's, so a test can work out what a call cost.</summary>
+    public const decimal InputUsdPerMillionTokens = 4m;
+
+    public const decimal OutputUsdPerMillionTokens = 20m;
+
     private readonly Queue<Func<ChatRequest, ChatReply>> _script = new();
     private readonly List<ChatRequest> _calls = [];
     private readonly List<ChatReply> _given = [];
