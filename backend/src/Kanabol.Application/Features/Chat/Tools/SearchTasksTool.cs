@@ -111,7 +111,7 @@ public sealed class SearchTasksTool(ToolNames names, TaskFinder finder, IOptions
                 archived_included = filters.IncludeArchived,
             },
         });
-        return new SearchToolRun(content, Failed: false, found.Value.Tasks, found.Value.Tokens, filters);
+        return new SearchToolRun(content, Failed: false, found.Value.Tasks, found.Value.Tokens, found.Value.CostUsd, filters);
     }
 
     ChatTool IChatTool.Definition => Definition;
@@ -128,6 +128,7 @@ public sealed class SearchTasksTool(ToolNames names, TaskFinder finder, IOptions
         {
             Tasks = [.. run.Value.Tasks.Select(task => new ToolTask(task.Id, task.Key, task.Title, task.ProjectId, task.ProjectKey, task.ProjectName, task.Archived))],
             SearchTokens = run.Value.Tokens,
+            SearchCostUsd = run.Value.CostUsd,
             Search = run.Value.Filters,
         };
     }
@@ -181,14 +182,20 @@ public sealed class SearchTasksTool(ToolNames names, TaskFinder finder, IOptions
 
 /// <summary>
 /// What one call of the tool gives: the content for the model, the tasks it holds, which alone can become sources
-/// of the answer, the tokens the search used, and the filters it ran with. Failed tells the model the call
-/// itself was wrong, so it can write it again.
+/// of the answer, the tokens the search used and what they cost, and the filters it ran with. Failed tells the
+/// model the call itself was wrong, so it can write it again.
 /// </summary>
-public sealed record SearchToolRun(string Content, bool Failed, IReadOnlyList<FoundTask> Tasks, int Tokens, SearchFilters? Filters)
+public sealed record SearchToolRun(
+    string Content,
+    bool Failed,
+    IReadOnlyList<FoundTask> Tasks,
+    int Tokens,
+    decimal CostUsd,
+    SearchFilters? Filters)
 {
-    public static SearchToolRun Unreadable(string content) => new(content, Failed: true, [], 0, null);
+    public static SearchToolRun Unreadable(string content) => new(content, Failed: true, [], 0, 0m, null);
 
-    public static SearchToolRun NotFound(string content) => new(content, Failed: false, [], 0, null);
+    public static SearchToolRun NotFound(string content) => new(content, Failed: false, [], 0, 0m, null);
 }
 
 /// <summary>The filters one search ran with, in the words the answer shows: names, days, and the date the period is on.</summary>

@@ -5,10 +5,10 @@ namespace Kanabol.Domain.Chat;
 
 /// <summary>
 /// One question of a conversation, saved with what its asker got back (SPEC section 23.1): the answer's text, how
-/// it ended, the sources, the searches and the figures, with the real names, and the tokens. Only a question that
-/// got an answer is saved, however it ended. The sources, searches and figures are kept as the JSON the answer
-/// gave, so an old question reads the same after its tasks changed; the domain checks only that each is a list.
-/// It comes through ChatConversation, which it belongs to and goes with.
+/// it ended, the sources, the searches and the figures, with the real names, then the tokens and the cost. Only a
+/// question that got an answer is saved, however it ended. The sources, searches and figures are kept as the JSON
+/// the answer gave, so an old question reads the same after its tasks changed; the domain checks only that each
+/// is a list. It comes through ChatConversation, which it belongs to and goes with.
 /// </summary>
 public sealed class ChatQuestion : Entity
 {
@@ -26,6 +26,7 @@ public sealed class ChatQuestion : Entity
         int searchTokens,
         int inputTokens,
         int outputTokens,
+        decimal costUsd,
         DateTimeOffset askedAt)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(question);
@@ -34,6 +35,7 @@ public sealed class ChatQuestion : Entity
         ArgumentOutOfRangeException.ThrowIfNegative(searchTokens);
         ArgumentOutOfRangeException.ThrowIfNegative(inputTokens);
         ArgumentOutOfRangeException.ThrowIfNegative(outputTokens);
+        ArgumentOutOfRangeException.ThrowIfNegative(costUsd);
 
         Question = question;
         IncludeArchived = includeArchived;
@@ -45,6 +47,7 @@ public sealed class ChatQuestion : Entity
         SearchTokens = searchTokens;
         InputTokens = inputTokens;
         OutputTokens = outputTokens;
+        CostUsd = costUsd;
         AskedAt = askedAt;
     }
 
@@ -78,6 +81,12 @@ public sealed class ChatQuestion : Entity
     public int InputTokens { get; private set; }
 
     public int OutputTokens { get; private set; }
+
+    /// <summary>
+    /// What the question cost in dollars (SPEC section 23.2): the sum of the calls it made, to the chat model and for
+    /// its searches, each at the price it was written with. Empty on a question saved before the prices.
+    /// </summary>
+    public decimal? CostUsd { get; private set; }
 
     public DateTimeOffset AskedAt { get; private set; }
 

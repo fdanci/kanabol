@@ -51,8 +51,9 @@ public sealed class TaskFinder(
             return SearchErrors.ModelFailed;
         }
 
+        var cost = options.Value.CostOf(answer.Tokens);
         db.EmbeddingCalls.Add(new EmbeddingCall(
-            EmbeddingPurpose.Search, model.Name, 1, answer.Tokens, options.Value.CostOf(answer.Tokens), clock.UtcNow));
+            EmbeddingPurpose.Search, model.Name, 1, answer.Tokens, cost, clock.UtcNow));
         await db.SaveChangesAsync(ct);
 
         var nearest = await search.NearestAsync(Filtered(criteria), answer.Vectors[0], model.Name, criteria.Limit, ct);
@@ -61,7 +62,7 @@ public sealed class TaskFinder(
             "The search found {TaskCount} tasks, with {TokenCount} tokens for the question",
             found.Count,
             answer.Tokens);
-        return new FoundTasks(found, answer.Tokens);
+        return new FoundTasks(found, answer.Tokens, cost);
     }
 
     /// <summary>
@@ -187,8 +188,8 @@ public enum SearchDate
     Completed,
 }
 
-/// <summary>The tasks found, nearest first, and the tokens the text used.</summary>
-public sealed record FoundTasks(IReadOnlyList<FoundTask> Tasks, int Tokens);
+/// <summary>The tasks found, nearest first, the tokens the text used and what they cost, as written on the call's row.</summary>
+public sealed record FoundTasks(IReadOnlyList<FoundTask> Tasks, int Tokens, decimal CostUsd);
 
 /// <summary>
 /// A task found, with its cosine distance to the text: 0 for the same meaning, larger as the texts drift apart.

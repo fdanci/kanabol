@@ -11,6 +11,7 @@ using Kanabol.Application.Features.Tasks;
 using Kanabol.Application.Tests.Features.Tasks;
 using Kanabol.Domain.Chat;
 using Kanabol.Domain.Projects;
+using Kanabol.Domain.Search;
 using Kanabol.Domain.Users;
 using Kanabol.Tests.Shared.Database;
 using Kanabol.Tests.Shared.Fakes;
@@ -284,6 +285,55 @@ public sealed class AskChatConversationTests(PostgresFixture postgres) : TaskHan
             Question = "La ce lucrează Maria Stan?",
             Answer = "Maria Stan n-are task-uri în Suport.",
         });
+    }
+
+    // SPEC section 23.2: the question keeps the sum of what its calls cost, the chat model's and its searches', at
+    // the prices in the configuration; the rows stay as they were, with nothing that points to the question.
+    [Fact]
+    public async Task Handle_SavesWhatTheQuestionCost_AsTheSumOfItsCallsRows()
+    {
+        var project = await AProject();
+        await ATask(project, "Raport lunar pentru client");
+        await Embed();
+        _chat.AskFor((SearchTasksTool.Name, Search)).Answer("Da.");
+
+        var answer = await Answer("Avem un raport lunar?");
+
+        await using var db = Postgres.CreateContext();
+        var chat = await db.ChatCalls.SumAsync(call => call.CostUsd);
+        var searches = await db.EmbeddingCalls.Where(call => call.Purpose == EmbeddingPurpose.Search).SumAsync(call => call.CostUsd);
+        var saved = await db.ChatQuestions.SingleAsync();
+        answer.Tokens.Search.Should().BeGreaterThan(0, "the search's cost has to be in the sum to be checked");
+        saved.CostUsd.Should().Be(chat + searches).And.BeGreaterThan(0m);
+        saved.CostUsd.Should().Be(
+            ((answer.Tokens.Input * FakeChatModel.InputUsdPerMillionTokens)
+                + (answer.Tokens.Output * FakeChatModel.OutputUsdPerMillionTokens)
+                + (answer.Tokens.Search * FakeEmbeddingModel.UsdPerMillionTokens))
+            / 1_000_000m);
+    }
+
+    // Each question keeps only its own calls: the second, answered without a search, costs only its chat call.
+    [Fact]
+    public async Task Handle_TwoQuestions_EachKeepsWhatItsOwnCallsCost()
+    {
+        var project = await AProject();
+        await ATask(project, "Raport lunar pentru client");
+        await Embed();
+        _chat.AskFor((SearchTasksTool.Name, Search)).Answer("Da.").Answer("Cu plăcere.");
+        var first = await Answer("Avem un raport lunar?");
+        Clock.UtcNow.Returns(_now.AddMinutes(4));
+
+        await Answer("Mulțumesc", first.ConversationId);
+
+        await using var db = Postgres.CreateContext();
+        var questions = await db.ChatQuestions.OrderBy(question => question.AskedAt).ToListAsync();
+        var firstCalls = await db.ChatCalls.Where(call => call.CalledAt == _now).ToListAsync();
+        var secondCall = await db.ChatCalls.SingleAsync(call => call.CalledAt == _now.AddMinutes(4));
+        var search = await db.EmbeddingCalls.SingleAsync(call => call.Purpose == EmbeddingPurpose.Search);
+        firstCalls.Should().HaveCount(2);
+        questions.Should().HaveCount(2);
+        questions[0].CostUsd.Should().Be(firstCalls.Sum(call => call.CostUsd) + search.CostUsd);
+        questions[1].CostUsd.Should().Be(secondCall.CostUsd).And.BeGreaterThan(0m);
     }
 
     [Fact]

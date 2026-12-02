@@ -4,7 +4,7 @@ namespace Kanabol.Domain.Tests.Chat;
 
 /// <summary>
 /// SPEC section 23.1: a saved question keeps what its asker got back, the sources, searches and figures as the JSON
-/// lists the answer gave, and the tokens.
+/// lists the answer gave, the tokens and, from section 23.2, what the question cost.
 /// </summary>
 public sealed class ChatQuestionTests
 {
@@ -15,7 +15,7 @@ public sealed class ChatQuestionTests
     {
         var question = new ChatQuestion(
             "Ce probleme au fost la plăți?", true, "La plăți e FAC-3.", ChatOutcome.Answered,
-            """[{"key":"FAC-3"}]""", """[{"query":"plăți","found":1}]""", "[]", 12, 3401, 120, _now);
+            """[{"key":"FAC-3"}]""", """[{"query":"plăți","found":1}]""", "[]", 12, 3401, 120, 0.0160043m, _now);
 
         question.Should().BeEquivalentTo(new
         {
@@ -29,8 +29,26 @@ public sealed class ChatQuestionTests
             SearchTokens = 12,
             InputTokens = 3401,
             OutputTokens = 120,
+            CostUsd = 0.0160043m,
             AskedAt = _now,
         });
+    }
+
+    [Fact]
+    public void New_WithANegativeCost_IsRefused()
+    {
+        var making = () => new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, -0.000001m, _now);
+
+        making.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be("costUsd");
+    }
+
+    // A model that answered without tokens cost nothing, and that is a cost too.
+    [Fact]
+    public void New_ThatCostNothing_IsAccepted()
+    {
+        var question = Asked();
+
+        question.CostUsd.Should().Be(0m);
     }
 
     // A round limit or a refusal has no text (SPEC section 20.4), and is still saved.
@@ -99,7 +117,7 @@ public sealed class ChatQuestionTests
     [InlineData(0, 0, -1)]
     public void New_WithNegativeTokens_IsRefused(int search, int input, int output)
     {
-        var making = () => new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, "[]", "[]", "[]", search, input, output, _now);
+        var making = () => new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, "[]", "[]", "[]", search, input, output, 0m, _now);
 
         making.Should().Throw<ArgumentOutOfRangeException>();
     }
@@ -112,5 +130,5 @@ public sealed class ChatQuestionTests
         string searches = "[]",
         string figures = "[]",
         DateTimeOffset? at = null) =>
-        new(question, false, answer, outcome, sources, searches, figures, 0, 0, 0, at ?? _now);
+        new(question, false, answer, outcome, sources, searches, figures, 0, 0, 0, 0m, at ?? _now);
 }

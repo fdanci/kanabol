@@ -21,7 +21,7 @@ public interface IChatTool
 /// <summary>
 /// What one call of a tool gives the loop: the content for the model, and whether the call itself was wrong, so the
 /// model can write it again. Beside them, what the application keeps for the answer: the tasks the content holds,
-/// which alone can become sources, and the tokens and the filters of a search.
+/// which alone can become sources, and the tokens, their cost and the filters of a search.
 /// </summary>
 public sealed record ToolRun(string Content, bool Failed)
 {
@@ -30,6 +30,9 @@ public sealed record ToolRun(string Content, bool Failed)
 
     /// <summary>The tokens the embedding model used for a search's text; nothing for the other tools.</summary>
     public int SearchTokens { get; init; }
+
+    /// <summary>What those tokens cost, in dollars, as written on the search's call (SPEC section 23.2).</summary>
+    public decimal SearchCostUsd { get; init; }
 
     /// <summary>The filters a search ran with, null for a call that searched nothing.</summary>
     public SearchFilters? Search { get; init; }

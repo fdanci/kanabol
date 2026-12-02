@@ -19,12 +19,13 @@ namespace Kanabol.Application.Features.Chat.Commands.AskChat;
 /// and sends all the results back in one message, until it writes an answer or has asked Chat:MaxToolRounds times.
 /// The tools are the ones registered, each picked by the name a call gives; the loop doesn't know what any of them
 /// does, and a name none of them has goes back as a failed result. The model never touches the database: it asks,
-/// and this code runs. Each call the model answered is recorded with its tokens, at once, so a later failure
+/// and this code runs. Each call the model answered is recorded with its tokens and cost, at once, so a later failure
 /// doesn't lose it. The sources are set here, from the tasks the tools gave back, not by the model. People's names
 /// don't reach the model (SPEC section 22): the question and every tool's result go to it with aliases, and the
 /// arguments of its calls and its answer come back with the names. The logs hold numbers and the tools' own names,
 /// never a text. An answered question is saved with what its asker got, however it ended, in the conversation named
 /// or in a new one (SPEC section 23.1); each question still goes to the model alone, and a failure saves nothing.
+/// The saved question keeps the sum of what its calls cost (section 23.2); the calls' rows don't point to it.
 /// </summary>
 public sealed class AskChatCommandHandler(
     IChatModel model,
@@ -72,6 +73,7 @@ public sealed class AskChatCommandHandler(
         List<ToolRun> runs = [];
         Dictionary<string, int> asked = [];
         var (rounds, input, output) = (0, 0, 0);
+        var chatCost = 0m;
 
         while (true)
         {
@@ -87,15 +89,12 @@ public sealed class AskChatCommandHandler(
                 return ChatErrors.ModelFailed;
             }
 
-            db.ChatCalls.Add(new ChatCall(
-                reply.Model,
-                reply.InputTokens,
-                reply.OutputTokens,
-                options.Value.CostOf(reply.InputTokens, reply.OutputTokens),
-                clock.UtcNow));
+            var callCost = options.Value.CostOf(reply.InputTokens, reply.OutputTokens);
+            db.ChatCalls.Add(new ChatCall(reply.Model, reply.InputTokens, reply.OutputTokens, callCost, clock.UtcNow));
             await db.SaveChangesAsync(ct);
             input += reply.InputTokens;
             output += reply.OutputTokens;
+            chatCost += callCost;
 
             var outcome = reply.End switch
             {
@@ -112,9 +111,11 @@ public sealed class AskChatCommandHandler(
                 var searches = Searches(runs);
                 var figures = Figures(runs);
                 var tokens = new ChatTokensDto(runs.Sum(run => run.SearchTokens), input, output);
-                conversation = await Save(conversation, command, text, ended, sources, searches, figures, tokens, askedAt, ct);
+                // The sum of the very calls written above, each at its own price, so it matches their rows.
+                var cost = chatCost + runs.Sum(run => run.SearchCostUsd);
+                conversation = await Save(conversation, command, text, ended, sources, searches, figures, tokens, cost, askedAt, ct);
                 logger.LogInformation(
-                    "The chat ended as {Outcome} after {RoundCount} tool rounds, {SearchCount} searches and {FigureCount} calls for figures, with {InputTokens} tokens read and {OutputTokens} written, {SearchTokens} for the searches, {SourceCount} sources, in {ElapsedMs:0} ms; tools asked for: {ToolCalls}; {AliasCount} names went as aliases",
+                    "The chat ended as {Outcome} after {RoundCount} tool rounds, {SearchCount} searches and {FigureCount} calls for figures, with {InputTokens} tokens read and {OutputTokens} written, {SearchTokens} for the searches, costing {CostUsd} dollars, {SourceCount} sources, in {ElapsedMs:0} ms; tools asked for: {ToolCalls}; {AliasCount} names went as aliases",
                     ended,
                     rounds,
                     runs.Count(run => run.Search is not null),
@@ -122,6 +123,7 @@ public sealed class AskChatCommandHandler(
                     input,
                     output,
                     runs.Sum(run => run.SearchTokens),
+                    cost,
                     sources.Count,
                     Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                     string.Join(' ', asked.OrderBy(tool => tool.Key, StringComparer.Ordinal).Select(tool => $"{tool.Key}:{tool.Value}")),
@@ -175,6 +177,7 @@ public sealed class AskChatCommandHandler(
         IReadOnlyList<ChatSearchDto> searches,
         IReadOnlyList<ChatFiguresDto> figures,
         ChatTokensDto tokens,
+        decimal cost,
         DateTimeOffset askedAt,
         CancellationToken ct)
     {
@@ -189,6 +192,7 @@ public sealed class AskChatCommandHandler(
             tokens.Search,
             tokens.Input,
             tokens.Output,
+            cost,
             askedAt);
         if (conversation is null)
         {

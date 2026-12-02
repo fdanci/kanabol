@@ -35,7 +35,7 @@ public sealed class ChatConversationsTests(PostgresFixture postgres) : ProjectHa
         new("completed", null, "Maria Stan", new DateOnly(2026, 11, 2), new DateOnly(2026, 12, 1), ReportGranularity.Week);
 
     private static ChatQuestion Asked(string question, DateTimeOffset at, string answer = "Răspuns", ChatOutcome outcome = ChatOutcome.Answered) =>
-        new(question, false, answer, outcome, "[]", "[]", "[]", 0, 0, 0, at);
+        new(question, false, answer, outcome, "[]", "[]", "[]", 0, 0, 0, 0m, at);
 
     private async Task<ChatConversation> Saved(User owner, params ChatQuestion[] questions)
     {
@@ -124,7 +124,7 @@ public sealed class ChatConversationsTests(PostgresFixture postgres) : ProjectHa
         var me = await CreateUser("me@example.com");
         var first = new ChatQuestion(
             "Ce probleme au fost la plăți?", true, "La plăți e SUP-3.", ChatOutcome.Answered,
-            SavedLists.Write([_source]), SavedLists.Write([_search]), SavedLists.Write([_figures]), 12, 3401, 120, _now);
+            SavedLists.Write([_source]), SavedLists.Write([_search]), SavedLists.Write([_figures]), 12, 3401, 120, 0.0160043m, _now);
         var conversation = await Saved(me, first, Asked("Și la livrări?", _now.AddMinutes(3), answer: "", outcome: ChatOutcome.RoundLimit));
         SignIn(me);
 

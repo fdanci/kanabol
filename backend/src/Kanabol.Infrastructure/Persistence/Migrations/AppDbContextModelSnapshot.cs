@@ -198,6 +198,10 @@ namespace Kanabol.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("conversation_id");
 
+                    b.Property<decimal?>("CostUsd")
+                        .HasColumnType("numeric")
+                        .HasColumnName("cost_usd");
+
                     b.Property<string>("Figures")
                         .IsRequired()
                         .HasColumnType("jsonb")

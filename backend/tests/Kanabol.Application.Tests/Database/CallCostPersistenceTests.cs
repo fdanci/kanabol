@@ -8,7 +8,7 @@ namespace Kanabol.Application.Tests.Database;
 /// <summary>
 /// The cost of each call on a real PostgreSQL (SPEC section 23.3): a numeric with no limit on its digits, so a cost
 /// comes back exactly as it was written, however small, and a sum of many is exact too. The rows written before
-/// step 4 have no cost, and read as such.
+/// step 4 have no cost, and read as such. A saved question's cost (section 23.2) is the same kind of column.
 /// </summary>
 public sealed class CallCostPersistenceTests(PostgresFixture postgres) : PostgresTest(postgres)
 {
@@ -79,6 +79,7 @@ public sealed class CallCostPersistenceTests(PostgresFixture postgres) : Postgre
     [Theory]
     [InlineData("chat_calls")]
     [InlineData("embedding_calls")]
+    [InlineData("chat_questions")]
     public async Task TheCostColumn_IsANumericWithNoLimitOnItsDigits(string table)
     {
         await using var db = Postgres.CreateContext();
