@@ -21,6 +21,7 @@ public sealed class EndpointPermissionsTests(ApiFixture api) : ApiTest(api)
     [InlineData("Users", Permissions.UsersManage, 9)]
     [InlineData("Search", Permissions.ChatUse, 1)]
     [InlineData("Chat", Permissions.ChatUse, 4)]
+    [InlineData("ChatCosts", Permissions.ChatCosts, 1)]
     public void Controller_OnEveryAction_NeedsItsPermission(string controller, string permission, int actions)
     {
         var found = RealActions

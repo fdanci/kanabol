@@ -58,8 +58,8 @@ public sealed record ToolPeriod(DateOnly? From, DateOnly? To)
 
     public static string Written(DateOnly day) => day.ToString(DayFormat, CultureInfo.InvariantCulture);
 
-    /// <summary>Midnight of the day, with the offset the zone has then.</summary>
-    private static DateTimeOffset StartOf(DateOnly day, TimeZoneInfo zone)
+    /// <summary>Midnight of the day, with the offset the zone has then; the cost calculator cuts its periods so too.</summary>
+    public static DateTimeOffset StartOf(DateOnly day, TimeZoneInfo zone)
     {
         var midnight = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
         return new DateTimeOffset(midnight, zone.GetUtcOffset(midnight));

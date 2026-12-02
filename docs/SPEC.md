@@ -245,7 +245,7 @@ columns.manage      chat.use            chat.costs
 
 `chat.use` (grupul 25) e a căutării după sens și, din pasul 2, a chat-ului. Citește singură peste toate proiectele, fără `projects.view_all`, deci se dă doar cui are voie să vadă tot (§19.6). Din pasul 3 dă în chat și cifrele rapoartelor, fără `reports.view`; pagina Rapoarte și endpoint-urile ei rămân cu `reports.view` (§21.3).
 
-`chat.costs` (grupul 28) arată cât au costat chat-ul și vectorizarea și limita lunară. Nu arată textul niciunei întrebări, doar modele, tokeni și dolari. Adminul o are prin seed; un alt rol o primește doar dacă i-o dă cineva.
+`chat.costs` (grupul 28) arată cât au costat chat-ul și vectorizarea și limita lunară. Nu arată textul niciunei întrebări, doar apeluri, tokeni și dolari, din `GET /api/chat/costs` (§23.4). Adminul o are prin seed; un alt rol o primește doar dacă i-o dă cineva.
 
 `tasks.create` se verifică pe lângă apartenența la proiect: creezi task-uri doar în proiectele în care ești membru și doar dacă rolul tău are permisiunea (UI §7.4). Apartenența e cea reală, un rând în `project_members`, nu cea derivată din `projects.view_all` sau `projects.manage`: cine administrează un proiect străin se adaugă întâi ca membru. Un rol poate deci vedea un proiect fără să poată adăuga task-uri în el.
 
@@ -1361,11 +1361,15 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 ### 23.4 Calculatorul de costuri
 
-- **Cere `chat.costs`** (§4.4), din token, nu `chat.use`.
-- **Nu arată niciun text:** doar modele, tokeni, dolari și luni.
-- **Ce arată:** pe luni, chat-ul separat de vectorizare, iar vectorizarea task-urilor (`Vectorization`) separat de a întrebărilor (`Search`); tokenii și dolarii; luna curentă față de limită. Dacă arată și costul pe om se hotărăște cu Florin la implementare.
-- **Luna** e cea calendaristică, în fusul orar al programului de lucru, ca la rapoarte.
-- Ruta, la implementare. Pagina vine în pasul 5.
+- **Cere `chat.costs`** (§4.4), din token, nu `chat.use`. Merge și cu chat-ul oprit, pentru că nu cheamă niciun model.
+- **Nu arată niciun text:** doar apeluri, tokeni, dolari și zile.
+- **Fără costul pe om** (decis 2026-12-02): doar totaluri pe toată aplicația. Rândurile de apel nu țin cine a întrebat (§23.2), iar limita e una, a aplicației (§23.5).
+- **Pe luni sau pe zile** (decis 2026-12-02), ca proba să poată pune o zi lângă consola furnizorului.
+- **Ruta:** `GET /api/chat/costs?from=&to=&by=`. `from` și `to` sunt zile (`AAAA-LL-ZZ`), amândouă incluse, date împreună sau deloc; `by` e `month` (implicit) sau `day`. Fără perioadă: pe luni, luna curentă și cele 11 dinainte; pe zile, luna curentă; în ambele cazuri până azi. Cel mult 366 de zile, ca la rapoarte (§5.1.1). O perioadă greșită primește 400 `Validation`.
+- **Ce arată:** `from`, `to`, `by`, `timeZone`, apoi `total` pe toată perioada și `periods`, în ordine, fiecare cu prima și ultima zi și prezentă chiar fără apeluri. În fiecare: `chat` (apeluri, tokeni la intrare și la ieșire, dolari), `search` și `vectorization` (apeluri, tokeni, dolari), plus `costUsd` și `callsWithoutCost` pe toate trei. Dolarii adună doar apelurile cu cost; `callsWithoutCost` le numără pe cele de dinainte de prețuri, ale căror tokeni intră fără bani (§23.3).
+- **Zilele și lunile** sunt pe ceasul programului de lucru (`Schedule:TimeZone`), ca zilele din uneltele chat-ului (§21.2); fusul e în răspuns, în `timeZone`. O lună e cea calendaristică, tăiată la capetele perioadei. Consola furnizorului poate număra zilele în alt fus, de care proba trebuie să țină cont.
+- **Citește rândurile de apel, nu întrebările** (§23.2), deci numără și apelurile conversațiilor șterse și ale întrebărilor care n-au fost salvate. Rândurile se adună în SQL, iar perioadele se taie în cod, pe ceasul programului.
+- **Luna curentă față de limită** intră în același răspuns odată cu limita (§23.5). Pagina vine în pasul 5.
 
 ### 23.5 Limita lunară
 

@@ -1,0 +1,62 @@
+using Kanabol.Application.Abstractions;
+using Microsoft.EntityFrameworkCore;
+
+namespace Kanabol.Infrastructure.Persistence;
+
+/// <summary>
+/// The calculator's SQL (SPEC section 23.4): each row goes to its period by width_bucket over the periods' starts, so
+/// the periods come from the caller, on whatever clock it cut them, and PostgreSQL only adds up. The chat's calls are
+/// one kind; the embedding model's are split by their purpose, Search or Vectorization, as they are written.
+/// </summary>
+public sealed class CallTotals(AppDbContext db) : ICallTotals
+{
+    public async Task<IReadOnlyList<PeriodCalls>> SumAsync(IReadOnlyList<DateTimeOffset> starts, DateTimeOffset end, CancellationToken ct)
+    {
+        if (starts.Count == 0)
+        {
+            return [];
+        }
+
+        // In UTC: Npgsql writes only those to a timestamptz.
+        var bounds = starts.Select(start => start.ToUniversalTime()).ToArray();
+        var from = bounds[0];
+        var until = end.ToUniversalTime();
+        var rows = await db.Database.SqlQuery<CallTotalsRow>($"""
+            SELECT width_bucket(called_at, {bounds}) - 1 AS period, 'Chat' AS kind, count(*)::int AS calls,
+                   sum(input_tokens)::bigint AS input_tokens, sum(output_tokens)::bigint AS output_tokens,
+                   coalesce(sum(cost_usd), 0) AS cost_usd, (count(*) FILTER (WHERE cost_usd IS NULL))::int AS calls_without_cost
+            FROM chat_calls
+            WHERE called_at >= {from} AND called_at < {until}
+            GROUP BY 1
+            UNION ALL
+            SELECT width_bucket(called_at, {bounds}) - 1, purpose, count(*)::int,
+                   sum(tokens)::bigint, 0::bigint,
+                   coalesce(sum(cost_usd), 0), (count(*) FILTER (WHERE cost_usd IS NULL))::int
+            FROM embedding_calls
+            WHERE called_at >= {from} AND called_at < {until}
+            GROUP BY 1, 2
+            """).ToListAsync(ct);
+
+        return
+        [
+            .. rows.Select(row => new PeriodCalls(
+                row.Period,
+                Enum.Parse<CallKind>(row.Kind),
+                row.Calls,
+                row.InputTokens,
+                row.OutputTokens,
+                row.CostUsd,
+                row.CallsWithoutCost)),
+        ];
+    }
+}
+
+/// <summary>One row of the calculator's SQL, before its kind is read.</summary>
+internal sealed record CallTotalsRow(
+    int Period,
+    string Kind,
+    int Calls,
+    long InputTokens,
+    long OutputTokens,
+    decimal CostUsd,
+    int CallsWithoutCost);

@@ -105,6 +105,7 @@ public static class DependencyInjection
         services.AddScoped<IAppDbContext>(provider => provider.GetRequiredService<AppDbContext>());
         services.AddScoped<ITaskNumbers, TaskNumbers>();
         services.AddScoped<ITaskSearch, TaskSearch>();
+        services.AddScoped<ICallTotals, CallTotals>();
         services.AddScoped<DatabaseSeeder>();
         services.AddHostedService<DatabaseInitializer>();
 
