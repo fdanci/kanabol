@@ -24,10 +24,14 @@ public interface IChatModel
 public sealed record ChatRequest(string Instructions, IReadOnlyList<ChatMessage> Messages, IReadOnlyList<ChatTool> Tools);
 
 /// <summary>
-/// What the model wrote: a text, or the tools it asks for, and the tokens of the call, the ones read apart from
-/// the ones written, since they are priced apart. Model is the one that answered, which sets the price.
-/// ProviderContent is the reply as the provider wrote it: the provider wants it back unchanged in the next call,
-/// so nothing else reads it and it never reaches a log.
+/// What the model wrote: a text, or the tools it asks for, and the tokens of the call, apart by their price (SPEC
+/// section 23.3): InputTokens read at the input price, CacheWriteTokens read and written into the provider's prompt
+/// cache, CacheReadTokens read from it, and OutputTokens written. The three read ones never overlap, and together they
+/// are everything the model read; each implementation translates its provider into them, so a provider that counts
+/// the cached tokens among the input ones gives InputTokens without them, and one that charges nothing to write to
+/// its cache gives no CacheWriteTokens. Model is the one that answered, which sets the price. ProviderContent is the
+/// reply as the provider wrote it: the provider wants it back unchanged in the next call, so nothing else reads it
+/// and it never reaches a log.
 /// </summary>
 public sealed record ChatReply(
     ChatEnd End,
@@ -36,7 +40,13 @@ public sealed record ChatReply(
     string Model,
     int InputTokens,
     int OutputTokens,
-    string? ProviderContent = null);
+    int CacheWriteTokens = 0,
+    int CacheReadTokens = 0,
+    string? ProviderContent = null)
+{
+    /// <summary>Everything the model read, whatever its price: the instructions, the tools and the conversation.</summary>
+    public int ReadTokens => InputTokens + CacheWriteTokens + CacheReadTokens;
+}
 
 /// <summary>Why the model stopped writing.</summary>
 public enum ChatEnd

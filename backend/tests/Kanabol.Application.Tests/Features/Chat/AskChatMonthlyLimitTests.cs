@@ -51,6 +51,8 @@ public sealed class AskChatMonthlyLimitTests(PostgresFixture postgres) : TaskHan
             options.Model = FakeChatModel.DefaultName;
             options.InputUsdPerMillionTokens = FakeChatModel.InputUsdPerMillionTokens;
             options.OutputUsdPerMillionTokens = FakeChatModel.OutputUsdPerMillionTokens;
+            options.CacheWriteUsdPerMillionTokens = FakeChatModel.CacheWriteUsdPerMillionTokens;
+            options.CacheReadUsdPerMillionTokens = FakeChatModel.CacheReadUsdPerMillionTokens;
             options.MonthlyLimitUsd = Limit;
             options.MaxToolRounds = 1;
         });
@@ -68,7 +70,7 @@ public sealed class AskChatMonthlyLimitTests(PostgresFixture postgres) : TaskHan
 
     private static DateTimeOffset Utc(int month, int day, int hour, int minute) => new(2026, month, day, hour, minute, 0, TimeSpan.Zero);
 
-    private static ChatCall Chat(DateTimeOffset at, decimal cost) => new("claude-opus-5-5", 3400, 100, cost, at);
+    private static ChatCall Chat(DateTimeOffset at, decimal cost) => new("claude-opus-5-5", 3400, 100, 0, 0, cost, at);
 
     private static EmbeddingCall Embedding(EmbeddingPurpose purpose, DateTimeOffset at, decimal cost) =>
         new(purpose, "text-embedding-3-small", 1, 12, cost, at);

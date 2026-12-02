@@ -14,9 +14,9 @@ namespace Kanabol.Application.Tests.Features.Chat;
 
 /// <summary>
 /// The Claude API model against fake answers, with no network and no key (SPEC section 20.6): what it sends, the
-/// text or the tool calls it reads, the tokens, the reply sent back as it came in the next round, and the failures
-/// turned into ChatFailedException without the conversation or the key. The call to the real API is
-/// AnthropicChatModelProbe, by hand.
+/// one mark of the prompt cache included (section 23.7), the text or the tool calls it reads, the tokens apart by
+/// price, the reply sent back as it came in the next round, and the failures turned into ChatFailedException without
+/// the conversation or the key. The call to the real API is AnthropicChatModelProbe, by hand.
 /// </summary>
 public sealed class AnthropicChatModelTests
 {
@@ -46,7 +46,9 @@ public sealed class AnthropicChatModelTests
         request.ApiKey.Should().Be(Key, "the SDK sends the key as Authorization: Bearer");
         request.Body["model"]!.GetValue<string>().Should().Be("claude-opus-5-5");
         request.Body["max_tokens"]!.GetValue<int>().Should().Be(2000);
-        request.Body["system"]!.GetValue<string>().Should().Be("Răspunzi doar din ce întorc uneltele.");
+        var instructions = request.Body["system"]!.AsArray().Should().ContainSingle().Subject!;
+        instructions["type"]!.GetValue<string>().Should().Be("text");
+        instructions["text"]!.GetValue<string>().Should().Be("Răspunzi doar din ce întorc uneltele.");
         var tool = request.Body["tools"]!.AsArray().Should().ContainSingle().Subject!;
         tool["name"]!.GetValue<string>().Should().Be("search_tasks");
         tool["description"]!.GetValue<string>().Should().Be("Caută task-uri după înțeles.");
@@ -72,6 +74,71 @@ public sealed class AnthropicChatModelTests
             OutputTokens = 333,
         });
         reply.ToolCalls.Should().BeEmpty();
+    }
+
+    // SPEC section 23.7: the API reads the tools first and the instructions next, the same in every round, so the one
+    // mark at the end of the instructions keeps both; the messages change with each question, and carry none. With no
+    // ttl, the cache keeps them for five minutes, the cheaper write.
+    [Fact]
+    public async Task Ask_MarksTheEndOfTheInstructions_ForThePromptCache_InEveryRound_AndNothingElse()
+    {
+        var claude = new FakeClaude()
+            .Answers(FakeClaude.Tools(("toolu_1", """{"query":"Resetare parola"}""")))
+            .Answers(FakeClaude.Text("Da, DEMO-11."));
+        var model = Model(claude);
+        var first = await model.AskAsync(Asking(), CancellationToken.None);
+
+        await model.AskAsync(
+            Asking(new ChatMessage.FromPerson(Question), new ChatMessage.FromModel(first), new ChatMessage.ToolResults([new("toolu_1", "[]")])),
+            CancellationToken.None);
+
+        claude.Requests.Should().HaveCount(2).And.OnlyContain(request =>
+            JsonNode.DeepEquals(request.Body["system"]![0]!["cache_control"], JsonNode.Parse("""{"type":"ephemeral"}""")));
+        claude.Requests.Select(request => CacheMarks(request.Body)).Should().Equal(1, 1);
+    }
+
+    // SPEC section 23.3: the API's input_tokens are only those read at the input price; it gives those written into
+    // the prompt cache and those read from it apart, and ChatReply keeps them so.
+    [Fact]
+    public async Task Ask_ReadsTheTokensApartByPrice_ThePromptCachesToo()
+    {
+        var usage = new JsonObject
+        {
+            ["input_tokens"] = 46,
+            ["output_tokens"] = 120,
+            ["cache_creation_input_tokens"] = 3355,
+            ["cache_read_input_tokens"] = 3310,
+            ["cache_creation"] = new JsonObject { ["ephemeral_5m_input_tokens"] = 3355, ["ephemeral_1h_input_tokens"] = 0 },
+            ["service_tier"] = "standard",
+        };
+        var claude = new FakeClaude().Answers(FakeClaude.Text("Da, DEMO-11.", usage: usage));
+
+        var reply = await Model(claude).AskAsync(Asking(), CancellationToken.None);
+
+        reply.Should().BeEquivalentTo(new { InputTokens = 46, OutputTokens = 120, CacheWriteTokens = 3355, CacheReadTokens = 3310 });
+        reply.ReadTokens.Should().Be(46 + 3355 + 3310, "the model read the cached tokens too");
+    }
+
+    // Instructions too short for the cache are read at the input price: the usage then has the cache's tokens at 0,
+    // or as null, or not at all.
+    [Theory]
+    [InlineData("0")]
+    [InlineData("null")]
+    [InlineData("")]
+    public async Task Ask_WithNothingCached_ReadsTheCachesTokensAs0(string given)
+    {
+        var usage = new JsonObject { ["input_tokens"] = 1126, ["output_tokens"] = 333 };
+        if (given.Length > 0)
+        {
+            usage["cache_creation_input_tokens"] = JsonNode.Parse(given);
+            usage["cache_read_input_tokens"] = JsonNode.Parse(given);
+        }
+
+        var claude = new FakeClaude().Answers(FakeClaude.Text("Nu.", usage: usage));
+
+        var reply = await Model(claude).AskAsync(Asking(), CancellationToken.None);
+
+        reply.Should().BeEquivalentTo(new { InputTokens = 1126, OutputTokens = 333, CacheWriteTokens = 0, CacheReadTokens = 0 });
     }
 
     [Fact]
@@ -248,6 +315,8 @@ public sealed class AnthropicChatModelTests
                 ["Chat:Model"] = "claude-opus-5-5",
                 ["Chat:InputUsdPerMillionTokens"] = "4",
                 ["Chat:OutputUsdPerMillionTokens"] = "20",
+                ["Chat:CacheWriteUsdPerMillionTokens"] = "5",
+                ["Chat:CacheReadUsdPerMillionTokens"] = "0.2",
                 ["Chat:MonthlyLimitUsd"] = "50",
                 ["Chat:Anthropic:ApiKey"] = Key,
             })
@@ -276,8 +345,10 @@ public sealed class AnthropicChatModelTests
 
         public TimeSpan Delay { get; init; }
 
-        public static string Text(string text, string stopReason = "end_turn", string model = "claude-opus-5-5", int input = 10, int output = 5) =>
-            Message(new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text, ["citations"] = null }), stopReason, model, input, output);
+        /// <summary>A text reply, with the usage given whole, as the API writes it, or with only these two tokens.</summary>
+        public static string Text(
+            string text, string stopReason = "end_turn", string model = "claude-opus-5-5", int input = 10, int output = 5, JsonObject? usage = null) =>
+            Message(new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text, ["citations"] = null }), stopReason, model, usage ?? Usage(input, output));
 
         /// <summary>A reply that thought first, then asked for the search once per pair, as the real model did by hand.</summary>
         public static string Tools(params (string Id, string Input)[] calls)
@@ -295,7 +366,7 @@ public sealed class AnthropicChatModelTests
                 });
             }
 
-            return Message(content, "tool_use", "claude-opus-5-5", 575, 121);
+            return Message(content, "tool_use", "claude-opus-5-5", Usage(575, 121));
         }
 
         public FakeClaude Answers(string body)
@@ -326,7 +397,9 @@ public sealed class AnthropicChatModelTests
             return new HttpResponseMessage(status) { Content = new StringContent(answer, Encoding.UTF8, "application/json") };
         }
 
-        private static string Message(JsonArray content, string stopReason, string model, int input, int output) =>
+        private static JsonObject Usage(int input, int output) => new() { ["input_tokens"] = input, ["output_tokens"] = output };
+
+        private static string Message(JsonArray content, string stopReason, string model, JsonObject usage) =>
             new JsonObject
             {
                 ["id"] = "msg_test",
@@ -336,9 +409,17 @@ public sealed class AnthropicChatModelTests
                 ["content"] = content,
                 ["stop_reason"] = stopReason,
                 ["stop_sequence"] = null,
-                ["usage"] = new JsonObject { ["input_tokens"] = input, ["output_tokens"] = output },
+                ["usage"] = usage,
             }.ToJsonString();
     }
+
+    /// <summary>How many marks of the prompt cache a request carries, wherever they are in it.</summary>
+    private static int CacheMarks(JsonNode? node) => node switch
+    {
+        JsonObject members => members.Sum(member => (member.Key == "cache_control" ? 1 : 0) + CacheMarks(member.Value)),
+        JsonArray items => items.Sum(CacheMarks),
+        _ => 0,
+    };
 
     private sealed record SeenRequest(Uri Uri, string ApiKey, JsonNode Body);
 }

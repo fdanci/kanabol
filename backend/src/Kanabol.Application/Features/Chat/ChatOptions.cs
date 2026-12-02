@@ -5,8 +5,8 @@ namespace Kanabol.Application.Features.Chat;
 /// <summary>
 /// The chat that answers from what the search finds (SPEC section 20.6): off unless Chat:Enabled is true, and then
 /// checked at start, so a machine without the model's key still starts. On, it needs the vectorization on as
-/// well, because without it there is nothing to search, the model's prices (section 23.3) and the monthly limit
-/// (section 23.5).
+/// well, because without it there is nothing to search, the model's four prices, its prompt cache's included
+/// (section 23.3), and the monthly limit (section 23.5).
 /// Chat__Enabled=true and the rest come from .env in compose; the provider's settings are in Chat:Anthropic. A
 /// message names the setting, never its value, so a key can't end up in a log.
 /// </summary>
@@ -34,13 +34,23 @@ public sealed class ChatOptions
     public string Model { get; set; } = "";
 
     /// <summary>
-    /// What a million tokens the model reads cost, in dollars, from the provider's price page: 4 for
-    /// claude-opus-5-5. No default, as for the model: it changes with Chat:Model.
+    /// What a million tokens the model reads outside the provider's prompt cache cost, in dollars, from the
+    /// provider's price page: 4 for claude-opus-5-5. No default, as for the model: it changes with Chat:Model.
     /// </summary>
     public decimal? InputUsdPerMillionTokens { get; set; }
 
     /// <summary>What a million tokens the model writes cost, in dollars, its thinking included: 20 for claude-opus-5-5.</summary>
     public decimal? OutputUsdPerMillionTokens { get; set; }
+
+    /// <summary>
+    /// What a million tokens written into the provider's prompt cache cost, in dollars, for a cache that keeps them
+    /// five minutes: 5 for claude-opus-5-5, more than the input price, since every later call that starts the same way
+    /// reads them back for much less.
+    /// </summary>
+    public decimal? CacheWriteUsdPerMillionTokens { get; set; }
+
+    /// <summary>What a million tokens read from the provider's prompt cache cost, in dollars: 0.20 for claude-opus-5-5.</summary>
+    public decimal? CacheReadUsdPerMillionTokens { get; set; }
 
     /// <summary>
     /// The most the calls to the models may cost in a calendar month, in dollars, for the whole application (SPEC
@@ -63,10 +73,13 @@ public sealed class ChatOptions
     public TimeSpan Timeout { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// What one call costs at today's prices, in dollars. Read only with the chat on, when both prices were
-    /// checked at start.
+    /// What one call costs at today's prices, in dollars: each kind of token at its own price, the ones read at the
+    /// input price, the ones written, the ones written into the prompt cache and the ones read from it, which never
+    /// overlap (SPEC section 23.3). Read only with the chat on, when the four prices were checked at start.
     /// </summary>
-    public decimal CostOf(int inputTokens, int outputTokens) =>
+    public decimal CostOf(int inputTokens, int outputTokens, int cacheWriteTokens, int cacheReadTokens) =>
         TokenPrice.Cost(inputTokens, InputUsdPerMillionTokens!.Value)
-        + TokenPrice.Cost(outputTokens, OutputUsdPerMillionTokens!.Value);
+        + TokenPrice.Cost(outputTokens, OutputUsdPerMillionTokens!.Value)
+        + TokenPrice.Cost(cacheWriteTokens, CacheWriteUsdPerMillionTokens!.Value)
+        + TokenPrice.Cost(cacheReadTokens, CacheReadUsdPerMillionTokens!.Value);
 }

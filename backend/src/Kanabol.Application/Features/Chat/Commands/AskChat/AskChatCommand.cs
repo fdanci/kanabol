@@ -63,5 +63,10 @@ public sealed record ChatFiguresDto(
     DateOnly? To,
     [property: JsonConverter(typeof(JsonStringEnumConverter<ReportGranularity>))] ReportGranularity? By);
 
-/// <summary>The tokens of the question: the searches' texts, and what the chat model read and wrote over all its rounds.</summary>
+/// <summary>
+/// The tokens of the question: the searches' texts, and what the chat model read and wrote over all its rounds. Input
+/// is every token the model read, those its provider read from or wrote into the prompt cache included: the cache
+/// changes their price, which the call rows, the calculator (SPEC section 23.4) and the question's log show apart,
+/// and not what the model read.
+/// </summary>
 public sealed record ChatTokensDto(int Search, int Input, int Output);

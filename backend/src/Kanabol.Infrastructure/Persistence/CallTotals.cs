@@ -6,7 +6,8 @@ namespace Kanabol.Infrastructure.Persistence;
 /// <summary>
 /// The calculator's SQL (SPEC section 23.4): each row goes to its period by width_bucket over the periods' starts, so
 /// the periods come from the caller, on whatever clock it cut them, and PostgreSQL only adds up. The chat's calls are
-/// one kind; the embedding model's are split by their purpose, Search or Vectorization, as they are written.
+/// one kind, with their tokens apart by price, the prompt cache's included; the embedding model's are split by their
+/// purpose, Search or Vectorization, as they are written, and have no cache.
 /// </summary>
 public sealed class CallTotals(AppDbContext db) : ICallTotals
 {
@@ -24,6 +25,7 @@ public sealed class CallTotals(AppDbContext db) : ICallTotals
         var rows = await db.Database.SqlQuery<CallTotalsRow>($"""
             SELECT width_bucket(called_at, {bounds}) - 1 AS period, 'Chat' AS kind, count(*)::int AS calls,
                    sum(input_tokens)::bigint AS input_tokens, sum(output_tokens)::bigint AS output_tokens,
+                   sum(cache_write_tokens)::bigint AS cache_write_tokens, sum(cache_read_tokens)::bigint AS cache_read_tokens,
                    coalesce(sum(cost_usd), 0) AS cost_usd, (count(*) FILTER (WHERE cost_usd IS NULL))::int AS calls_without_cost
             FROM chat_calls
             WHERE called_at >= {from} AND called_at < {until}
@@ -31,6 +33,7 @@ public sealed class CallTotals(AppDbContext db) : ICallTotals
             UNION ALL
             SELECT width_bucket(called_at, {bounds}) - 1, purpose, count(*)::int,
                    sum(tokens)::bigint, 0::bigint,
+                   0::bigint, 0::bigint,
                    coalesce(sum(cost_usd), 0), (count(*) FILTER (WHERE cost_usd IS NULL))::int
             FROM embedding_calls
             WHERE called_at >= {from} AND called_at < {until}
@@ -45,6 +48,8 @@ public sealed class CallTotals(AppDbContext db) : ICallTotals
                 row.Calls,
                 row.InputTokens,
                 row.OutputTokens,
+                row.CacheWriteTokens,
+                row.CacheReadTokens,
                 row.CostUsd,
                 row.CallsWithoutCost)),
         ];
@@ -58,5 +63,7 @@ internal sealed record CallTotalsRow(
     int Calls,
     long InputTokens,
     long OutputTokens,
+    long CacheWriteTokens,
+    long CacheReadTokens,
     decimal CostUsd,
     int CallsWithoutCost);

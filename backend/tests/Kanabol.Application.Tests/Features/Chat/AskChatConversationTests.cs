@@ -53,6 +53,8 @@ public sealed class AskChatConversationTests(PostgresFixture postgres) : TaskHan
             options.Model = FakeChatModel.DefaultName;
             options.InputUsdPerMillionTokens = FakeChatModel.InputUsdPerMillionTokens;
             options.OutputUsdPerMillionTokens = FakeChatModel.OutputUsdPerMillionTokens;
+            options.CacheWriteUsdPerMillionTokens = FakeChatModel.CacheWriteUsdPerMillionTokens;
+            options.CacheReadUsdPerMillionTokens = FakeChatModel.CacheReadUsdPerMillionTokens;
             options.MonthlyLimitUsd = FakeChatModel.MonthlyLimitUsd;
             options.MaxToolRounds = 1;
         });

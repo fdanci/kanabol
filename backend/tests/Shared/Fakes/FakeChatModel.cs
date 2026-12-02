@@ -7,7 +7,9 @@ namespace Kanabol.Tests.Shared.Fakes;
 /// replies a test lined up, in order, and keeps each request, so a test sees what the model was sent. It counts
 /// tokens the way FakeEmbeddingModel does, so a test sees them grow with each round. It fails on demand, as the
 /// provider would when it's down. Like the provider, it refuses a conversation that breaks the rules of tool use:
-/// a reply given back changed, a tool call left without its result, a result nobody asked for.
+/// a reply given back changed, a tool call left without its result, a result nobody asked for. Told to, it keeps the
+/// instructions and the tools in a prompt cache, as the Claude API does with the mark AnthropicChatModel puts at
+/// their end.
 /// </summary>
 public sealed class FakeChatModel(string name = FakeChatModel.DefaultName) : IChatModel
 {
@@ -18,6 +20,11 @@ public sealed class FakeChatModel(string name = FakeChatModel.DefaultName) : ICh
 
     public const decimal OutputUsdPerMillionTokens = 20m;
 
+    /// <summary>Writing into the prompt cache for five minutes, and reading from it, at claude-opus-5-5's prices too.</summary>
+    public const decimal CacheWriteUsdPerMillionTokens = 5m;
+
+    public const decimal CacheReadUsdPerMillionTokens = 0.2m;
+
     /// <summary>
     /// The monthly limit the tests turn the chat on with, in dollars (SPEC section 23.5): far above what this model's
     /// calls cost, so only a test that writes this much reaches it.
@@ -27,6 +34,8 @@ public sealed class FakeChatModel(string name = FakeChatModel.DefaultName) : ICh
     private readonly Queue<Func<ChatRequest, ChatReply>> _script = new();
     private readonly List<ChatRequest> _calls = [];
     private readonly List<ChatReply> _given = [];
+    private readonly HashSet<string> _cached = new(StringComparer.Ordinal);
+    private bool _caching;
     private Exception? _failure;
     private int _failingFrom;
     private int _toolCalls;
@@ -73,13 +82,28 @@ public sealed class FakeChatModel(string name = FakeChatModel.DefaultName) : ICh
         return this;
     }
 
+    /// <summary>
+    /// From now on it keeps the instructions and the tools in a prompt cache, as the provider does: the first request
+    /// that carries them writes them into it, and every later one with the very same instructions and tools reads them
+    /// from it, the next question's too. Only the messages are read at the input price, then. Its cache never expires.
+    /// </summary>
+    public FakeChatModel Caching()
+    {
+        _caching = true;
+        return this;
+    }
+
     /// <summary>About one token per four characters, at least one per text, as the real models count.</summary>
     public static int TokensOf(string text) => Math.Max(1, (text.Length + 3) / 4);
 
+    /// <summary>What every call of a question starts with, the same each round: the instructions and the tools.</summary>
+    public static int PrefixTokensOf(ChatRequest request) =>
+        TokensOf(request.Instructions)
+        + request.Tools.Sum(tool => TokensOf(tool.Name) + TokensOf(tool.Description) + TokensOf(tool.ParametersSchema));
+
     /// <summary>Everything a request carries: the instructions, the tools and every message so far.</summary>
     public static int InputTokensOf(ChatRequest request) =>
-        TokensOf(request.Instructions)
-        + request.Tools.Sum(tool => TokensOf(tool.Name) + TokensOf(tool.Description) + TokensOf(tool.ParametersSchema))
+        PrefixTokensOf(request)
         + request.Messages.Sum(message => message switch
         {
             ChatMessage.FromPerson person => TokensOf(person.Text),
@@ -119,8 +143,29 @@ public sealed class FakeChatModel(string name = FakeChatModel.DefaultName) : ICh
         return this;
     }
 
-    private ChatReply Reply(ChatRequest request, ChatEnd end, string text, IReadOnlyList<ChatToolCall> toolCalls) =>
-        new(end, text, toolCalls, Name, InputTokensOf(request), OutputTokensOf(text, toolCalls), $"fake-content-{_given.Count + 1}");
+    private ChatReply Reply(ChatRequest request, ChatEnd end, string text, IReadOnlyList<ChatToolCall> toolCalls)
+    {
+        var (input, written, read) = (InputTokensOf(request), 0, 0);
+        if (_caching)
+        {
+            // The cache holds what the request starts with, byte for byte: a single change in it is a new entry.
+            var prefix = PrefixTokensOf(request);
+            var key = string.Join('\n', [request.Instructions, .. request.Tools.Select(tool => $"{tool.Name}\n{tool.Description}\n{tool.ParametersSchema}")]);
+            (written, read) = _cached.Add(key) ? (prefix, 0) : (0, prefix);
+            input -= prefix;
+        }
+
+        return new(
+            end,
+            text,
+            toolCalls,
+            Name,
+            input,
+            OutputTokensOf(text, toolCalls),
+            CacheWriteTokens: written,
+            CacheReadTokens: read,
+            ProviderContent: $"fake-content-{_given.Count + 1}");
+    }
 
     // The rules the provider answers 400 to, so a loop that breaks them fails in a test and not in production.
     private void Check(ChatRequest request)

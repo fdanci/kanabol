@@ -70,7 +70,14 @@ public sealed class GetChatCostsQueryHandler(ICallTotals totals, ChatMonthlyLimi
         return new ChatCostPeriodDto(
             from,
             to,
-            new ChatModelCallsDto(chat.Calls, chat.InputTokens, chat.OutputTokens, chat.CostUsd, chat.CallsWithoutCost),
+            new ChatModelCallsDto(
+                chat.Calls,
+                chat.InputTokens,
+                chat.OutputTokens,
+                chat.CacheWriteTokens,
+                chat.CacheReadTokens,
+                chat.CostUsd,
+                chat.CallsWithoutCost),
             new EmbeddingModelCallsDto(search.Calls, search.InputTokens, search.CostUsd, search.CallsWithoutCost),
             new EmbeddingModelCallsDto(vectorization.Calls, vectorization.InputTokens, vectorization.CostUsd, vectorization.CallsWithoutCost),
             chat.CostUsd + search.CostUsd + vectorization.CostUsd,
@@ -87,6 +94,8 @@ public sealed class GetChatCostsQueryHandler(ICallTotals totals, ChatMonthlyLimi
             ofKind.Sum(call => call.Calls),
             ofKind.Sum(call => call.InputTokens),
             ofKind.Sum(call => call.OutputTokens),
+            ofKind.Sum(call => call.CacheWriteTokens),
+            ofKind.Sum(call => call.CacheReadTokens),
             ofKind.Sum(call => call.CostUsd),
             ofKind.Sum(call => call.CallsWithoutCost));
     }

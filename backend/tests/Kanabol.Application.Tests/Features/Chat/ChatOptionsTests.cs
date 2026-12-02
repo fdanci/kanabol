@@ -9,9 +9,9 @@ namespace Kanabol.Application.Tests.Features.Chat;
 
 /// <summary>
 /// SPEC sections 20.6, 23.3 and 23.5: the chat is off by default, and then nothing of it is checked, so the API
-/// starts without any key. On, it needs the vectorization on, and Chat:Model, its two prices, the monthly limit, the
-/// limits of one question and Chat:Anthropic are checked at start; a refusal names the setting, never its value. In
-/// compose they come as Chat__*.
+/// starts without any key. On, it needs the vectorization on, and Chat:Model, its four prices, the prompt cache's
+/// included, the monthly limit, the limits of one question and Chat:Anthropic are checked at start; a refusal names
+/// the setting, never its value. In compose they come as Chat__*.
 /// </summary>
 public sealed class ChatOptionsTests : IDisposable
 {
@@ -29,6 +29,8 @@ public sealed class ChatOptionsTests : IDisposable
         ["Chat__Model"] = "claude-opus-5-5",
         ["Chat__InputUsdPerMillionTokens"] = "4",
         ["Chat__OutputUsdPerMillionTokens"] = "20",
+        ["Chat__CacheWriteUsdPerMillionTokens"] = "5",
+        ["Chat__CacheReadUsdPerMillionTokens"] = "0.2",
         ["Chat__MonthlyLimitUsd"] = "50",
         ["Chat__Anthropic__ApiKey"] = Key,
     };
@@ -105,6 +107,8 @@ public sealed class ChatOptionsTests : IDisposable
             Model = "",
             InputUsdPerMillionTokens = (decimal?)null,
             OutputUsdPerMillionTokens = (decimal?)null,
+            CacheWriteUsdPerMillionTokens = (decimal?)null,
+            CacheReadUsdPerMillionTokens = (decimal?)null,
             MonthlyLimitUsd = (decimal?)null,
             MaxToolRounds = 5,
             MaxAnswerTokens = 4096,
@@ -121,6 +125,8 @@ public sealed class ChatOptionsTests : IDisposable
             ["Chat__Enabled"] = "false",
             ["Chat__InputUsdPerMillionTokens"] = "0",
             ["Chat__OutputUsdPerMillionTokens"] = "-1",
+            ["Chat__CacheWriteUsdPerMillionTokens"] = "0",
+            ["Chat__CacheReadUsdPerMillionTokens"] = "-0.2",
             ["Chat__MonthlyLimitUsd"] = "0",
             ["Chat__MaxToolRounds"] = "0",
             ["Chat__MaxAnswerTokens"] = "1",
@@ -140,6 +146,8 @@ public sealed class ChatOptionsTests : IDisposable
         {
             ["Chat__InputUsdPerMillionTokens"] = "0.8",
             ["Chat__OutputUsdPerMillionTokens"] = "4",
+            ["Chat__CacheWriteUsdPerMillionTokens"] = "1",
+            ["Chat__CacheReadUsdPerMillionTokens"] = "0.08",
             ["Chat__MonthlyLimitUsd"] = "12.5",
             ["Chat__MaxToolRounds"] = "3",
             ["Chat__MaxAnswerTokens"] = "2000",
@@ -152,6 +160,8 @@ public sealed class ChatOptionsTests : IDisposable
             Model = "claude-opus-5-5",
             InputUsdPerMillionTokens = (decimal?)0.8m,
             OutputUsdPerMillionTokens = (decimal?)4m,
+            CacheWriteUsdPerMillionTokens = (decimal?)1m,
+            CacheReadUsdPerMillionTokens = (decimal?)0.08m,
             MonthlyLimitUsd = (decimal?)12.5m,
             MaxToolRounds = 3,
             MaxAnswerTokens = 2000,
@@ -169,6 +179,8 @@ public sealed class ChatOptionsTests : IDisposable
         {
             ["Chat:InputUsdPerMillionTokens"] = "",
             ["Chat:OutputUsdPerMillionTokens"] = "",
+            ["Chat:CacheWriteUsdPerMillionTokens"] = "",
+            ["Chat:CacheReadUsdPerMillionTokens"] = "",
             ["Chat:MonthlyLimitUsd"] = "",
         });
 
@@ -176,6 +188,8 @@ public sealed class ChatOptionsTests : IDisposable
         {
             InputUsdPerMillionTokens = (decimal?)null,
             OutputUsdPerMillionTokens = (decimal?)null,
+            CacheWriteUsdPerMillionTokens = (decimal?)null,
+            CacheReadUsdPerMillionTokens = (decimal?)null,
             MonthlyLimitUsd = (decimal?)null,
         });
     }
@@ -203,20 +217,26 @@ public sealed class ChatOptionsTests : IDisposable
             .WithMessage("*Chat:MonthlyLimitUsd is needed when Chat:Enabled is true, above 0*");
     }
 
-    [Fact]
-    public void On_WithAPriceEmpty_AsComposePassesIt_StopsTheStart_NamingIt()
+    [Theory]
+    [InlineData("OutputUsdPerMillionTokens")]
+    [InlineData("CacheWriteUsdPerMillionTokens")]
+    [InlineData("CacheReadUsdPerMillionTokens")]
+    public void On_WithAPriceEmpty_AsComposePassesIt_StopsTheStart_NamingIt(string price)
     {
-        var services = Services(On(without: "Chat__OutputUsdPerMillionTokens"), new() { ["Chat:OutputUsdPerMillionTokens"] = "" });
+        var services = Services(On(without: $"Chat__{price}"), new() { [$"Chat:{price}"] = "" });
 
         var reading = () => Chat(services);
 
-        reading.Should().Throw<OptionsValidationException>().WithMessage("*Chat:OutputUsdPerMillionTokens is needed*");
+        reading.Should().Throw<OptionsValidationException>().WithMessage($"*Chat:{price} is needed*");
     }
 
     [Theory]
     [InlineData("Chat__InputUsdPerMillionTokens", "0")]
     [InlineData("Chat__InputUsdPerMillionTokens", "-4")]
     [InlineData("Chat__OutputUsdPerMillionTokens", "0")]
+    [InlineData("Chat__CacheWriteUsdPerMillionTokens", "0")]
+    [InlineData("Chat__CacheReadUsdPerMillionTokens", "0")]
+    [InlineData("Chat__CacheReadUsdPerMillionTokens", "-0.2")]
     public void On_WithAPriceThatIsntAboveZero_StopsTheStart_NamingIt(string setting, string value)
     {
         var services = Services(On(with: new() { [setting] = value }));
@@ -227,12 +247,25 @@ public sealed class ChatOptionsTests : IDisposable
             .WithMessage($"*{setting.Replace("__", ":", StringComparison.Ordinal)} is needed when Chat:Enabled is true, above 0*");
     }
 
+    // SPEC section 23.3: a million tokens of each kind cost its own price, from the configuration.
+    [Theory]
+    [InlineData(1_000_000, 0, 0, 0, "4")]
+    [InlineData(0, 1_000_000, 0, 0, "20")]
+    [InlineData(0, 0, 1_000_000, 0, "5")]
+    [InlineData(0, 0, 0, 1_000_000, "0.2")]
+    public void CostOf_TakesEachKindOfTokens_AtItsOwnPrice(int input, int output, int cacheWrite, int cacheRead, string dollars)
+    {
+        var chat = Chat(Services(On()));
+
+        chat.CostOf(input, output, cacheWrite, cacheRead).Should().Be(decimal.Parse(dollars, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     [Fact]
     public void CostOf_IsWhatTheTokensReadAndWrittenCost_EachAtItsPrice()
     {
         var chat = Chat(Services(On()));
 
-        chat.CostOf(3401, 120).Should().Be(0.016004m);
+        chat.CostOf(46, 120, 3355, 3310).Should().Be(0.020021m);
     }
 
     [Fact]
@@ -249,6 +282,8 @@ public sealed class ChatOptionsTests : IDisposable
     [InlineData("Chat__Model", "Chat:Model is needed")]
     [InlineData("Chat__InputUsdPerMillionTokens", "Chat:InputUsdPerMillionTokens is needed")]
     [InlineData("Chat__OutputUsdPerMillionTokens", "Chat:OutputUsdPerMillionTokens is needed")]
+    [InlineData("Chat__CacheWriteUsdPerMillionTokens", "Chat:CacheWriteUsdPerMillionTokens is needed")]
+    [InlineData("Chat__CacheReadUsdPerMillionTokens", "Chat:CacheReadUsdPerMillionTokens is needed")]
     [InlineData("Chat__MonthlyLimitUsd", "Chat:MonthlyLimitUsd is needed")]
     [InlineData("Chat__Anthropic__ApiKey", "Chat:Anthropic:ApiKey is needed")]
     public void On_WithoutOneValue_StopsTheStart_NamingIt(string missing, string message)

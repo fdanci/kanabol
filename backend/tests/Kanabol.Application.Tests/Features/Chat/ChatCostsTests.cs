@@ -14,7 +14,8 @@ namespace Kanabol.Application.Tests.Features.Chat;
 /// <summary>
 /// SPEC section 23.4: the cost calculator adds up the calls' rows by calendar month or by day, on the work schedule's
 /// clock (Europe/Bucharest here, +03:00 until 25 October 2026 and +02:00 after), the chat apart from the embedding
-/// model, and that by purpose. Every period is there, even without calls; a month is cut to the period at its ends.
+/// model, with its tokens apart by price, and that by purpose. Every period is there, even without calls; a month is
+/// cut to the period at its ends.
 /// The calls written before the prices count their tokens, without money. Whatever the period, the current month is
 /// there against the monthly limit (section 23.5), here with the chat off and the limit set. On a real PostgreSQL,
 /// since the SQL adds up.
@@ -25,7 +26,7 @@ public sealed class ChatCostsTests(PostgresFixture postgres) : HandlerTest(postg
 
     private static readonly DateTimeOffset _now = new(2026, 12, 2, 10, 0, 0, TimeSpan.Zero);
 
-    private static readonly ChatModelCallsDto _noChat = new(0, 0, 0, 0m, 0);
+    private static readonly ChatModelCallsDto _noChat = new(0, 0, 0, 0, 0, 0m, 0);
 
     private static readonly EmbeddingModelCallsDto _noEmbedding = new(0, 0, 0m, 0);
 
@@ -42,7 +43,8 @@ public sealed class ChatCostsTests(PostgresFixture postgres) : HandlerTest(postg
 
     private static DateOnly Day(int year, int month, int day) => new(year, month, day);
 
-    private static ChatCall Chat(DateTimeOffset at, int input, int output, decimal cost) => new("claude-opus-5-5", input, output, cost, at);
+    private static ChatCall Chat(DateTimeOffset at, int input, int output, decimal cost, int cacheWrite = 0, int cacheRead = 0) =>
+        new("claude-opus-5-5", input, output, cacheWrite, cacheRead, cost, at);
 
     private static EmbeddingCall Embedding(EmbeddingPurpose purpose, DateTimeOffset at, int tokens, decimal cost) =>
         new(purpose, "text-embedding-3-small", 1, tokens, cost, at);
@@ -87,15 +89,15 @@ public sealed class ChatCostsTests(PostgresFixture postgres) : HandlerTest(postg
                 new ChatCostPeriodDto(
                     Day(2026, 10, 1),
                     Day(2026, 12, 2),
-                    new ChatModelCallsDto(3, 6000, 600, 0.036m, 0),
+                    new ChatModelCallsDto(3, 6000, 600, 0, 0, 0.036m, 0),
                     new EmbeddingModelCallsDto(1, 12, 0.0000003m, 0),
                     new EmbeddingModelCallsDto(1, 5000, 0.000125m, 0),
                     0.0361253m,
                     0),
                 [
-                    new ChatCostPeriodDto(Day(2026, 10, 1), Day(2026, 10, 31), new ChatModelCallsDto(1, 1000, 100, 0.006m, 0), _noEmbedding, new EmbeddingModelCallsDto(1, 5000, 0.000125m, 0), 0.006125m, 0),
-                    new ChatCostPeriodDto(Day(2026, 11, 1), Day(2026, 11, 30), new ChatModelCallsDto(1, 2000, 200, 0.012m, 0), _noEmbedding, _noEmbedding, 0.012m, 0),
-                    new ChatCostPeriodDto(Day(2026, 12, 1), Day(2026, 12, 2), new ChatModelCallsDto(1, 3000, 300, 0.018m, 0), new EmbeddingModelCallsDto(1, 12, 0.0000003m, 0), _noEmbedding, 0.0180003m, 0),
+                    new ChatCostPeriodDto(Day(2026, 10, 1), Day(2026, 10, 31), new ChatModelCallsDto(1, 1000, 100, 0, 0, 0.006m, 0), _noEmbedding, new EmbeddingModelCallsDto(1, 5000, 0.000125m, 0), 0.006125m, 0),
+                    new ChatCostPeriodDto(Day(2026, 11, 1), Day(2026, 11, 30), new ChatModelCallsDto(1, 2000, 200, 0, 0, 0.012m, 0), _noEmbedding, _noEmbedding, 0.012m, 0),
+                    new ChatCostPeriodDto(Day(2026, 12, 1), Day(2026, 12, 2), new ChatModelCallsDto(1, 3000, 300, 0, 0, 0.018m, 0), new EmbeddingModelCallsDto(1, 12, 0.0000003m, 0), _noEmbedding, 0.0180003m, 0),
                 ],
                 costs.CurrentMonth),
             options => options.WithStrictOrdering());
@@ -114,7 +116,7 @@ public sealed class ChatCostsTests(PostgresFixture postgres) : HandlerTest(postg
         costs.By.Should().Be(ChatCostStep.Day);
         costs.Periods.Should().BeEquivalentTo(
             [
-                new ChatCostPeriodDto(Day(2026, 12, 1), Day(2026, 12, 1), new ChatModelCallsDto(2, 3000, 300, 0.018m, 0), _noEmbedding, _noEmbedding, 0.018m, 0),
+                new ChatCostPeriodDto(Day(2026, 12, 1), Day(2026, 12, 1), new ChatModelCallsDto(2, 3000, 300, 0, 0, 0.018m, 0), _noEmbedding, _noEmbedding, 0.018m, 0),
                 new ChatCostPeriodDto(Day(2026, 12, 2), Day(2026, 12, 2), _noChat, _noEmbedding, _noEmbedding, 0m, 0),
                 new ChatCostPeriodDto(Day(2026, 12, 3), Day(2026, 12, 3), _noChat, new EmbeddingModelCallsDto(1, 12, 0.0000003m, 0), _noEmbedding, 0.0000003m, 0),
             ],
@@ -164,7 +166,28 @@ public sealed class ChatCostsTests(PostgresFixture postgres) : HandlerTest(postg
             (Day(2027, 1, 1), Day(2027, 1, 10), 1));
     }
 
-    // SPEC section 23.3: the rows from before the prices have no cost; their tokens count, without money.
+    // SPEC section 23.3: the chat's tokens apart by price, as the provider bills them. Each question's first round writes
+    // the instructions and the tools into the prompt cache, the next rounds read them from it; the next day's
+    // instructions have another date, so they're written again.
+    [Fact]
+    public async Task TheChatsCacheTokens_AreAddedUpApartFromTheInputOnes_EachInItsPeriod()
+    {
+        await Written(
+            Chat(Utc(2026, 12, 1, 9, 0), 46, 120, 0.019359m, cacheWrite: 3355),
+            Chat(Utc(2026, 12, 1, 9, 1), 230, 300, 0.007591m, cacheRead: 3355),
+            Chat(Utc(2026, 12, 1, 9, 2), 520, 250, 0.007751m, cacheRead: 3355),
+            Chat(Utc(2026, 12, 2, 9, 0), 50, 80, 0.0186m, cacheWrite: 3360));
+
+        var costs = await CostsOf(new GetChatCostsQuery(Day(2026, 12, 1), Day(2026, 12, 2), ChatCostStep.Day));
+
+        costs.Periods.Select(period => period.Chat).Should().Equal(
+            new ChatModelCallsDto(3, 796, 670, 3355, 6710, 0.034701m, 0),
+            new ChatModelCallsDto(1, 50, 80, 3360, 0, 0.0186m, 0));
+        costs.Total.Chat.Should().Be(new ChatModelCallsDto(4, 846, 750, 6715, 6710, 0.053301m, 0));
+    }
+
+    // SPEC section 23.3: the rows from before the prices have no cost; their tokens count, without money. They come from
+    // before the prompt cache too, and have none of its tokens.
     [Fact]
     public async Task TheCallsWrittenBeforeThePrices_CountTheirTokens_WithoutMoney()
     {
@@ -182,7 +205,7 @@ public sealed class ChatCostsTests(PostgresFixture postgres) : HandlerTest(postg
         costs.Total.Should().BeEquivalentTo(new ChatCostPeriodDto(
             Day(2026, 12, 1),
             Day(2026, 12, 1),
-            new ChatModelCallsDto(2, 4401, 220, 0.006m, 1),
+            new ChatModelCallsDto(2, 4401, 220, 0, 0, 0.006m, 1),
             _noEmbedding,
             new EmbeddingModelCallsDto(1, 700, 0m, 1),
             0.006m,

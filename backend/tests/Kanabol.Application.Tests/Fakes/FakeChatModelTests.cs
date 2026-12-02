@@ -5,9 +5,9 @@ namespace Kanabol.Application.Tests.Fakes;
 
 /// <summary>
 /// The fake chat model the other tests lean on (SPEC section 20.6): it gives the replies a test lined up, in
-/// order; it keeps each request; its tokens grow with the conversation; it fails on demand, then recovers; and it
-/// refuses what the provider refuses: a reply given back changed, a tool call without its result, a result
-/// nobody asked for.
+/// order; it keeps each request; its tokens grow with the conversation; told to, it keeps the instructions and the
+/// tools in a prompt cache, as the provider does (section 23.7); it fails on demand, then recovers; and it refuses
+/// what the provider refuses: a reply given back changed, a tool call without its result, a result nobody asked for.
 /// </summary>
 public sealed class FakeChatModelTests
 {
@@ -63,6 +63,51 @@ public sealed class FakeChatModelTests
         first.OutputTokens.Should().Be(FakeChatModel.TokensOf("search_tasks") + FakeChatModel.TokensOf(Search));
         second.InputTokens.Should().Be(first.InputTokens + first.OutputTokens + 100);
         second.OutputTokens.Should().Be(FakeChatModel.TokensOf("Da, DEMO-11."));
+    }
+
+    [Fact]
+    public async Task WithoutCaching_ReadsEveryTokenAtTheInputPrice()
+    {
+        var model = new FakeChatModel().Answer("Unu.").Answer("Doi.");
+        var question = Asking(Question());
+
+        var replies = new[] { await model.AskAsync(question, CancellationToken.None), await model.AskAsync(question, CancellationToken.None) };
+
+        replies.Should().OnlyContain(reply =>
+            reply.InputTokens == FakeChatModel.InputTokensOf(question) && reply.CacheWriteTokens == 0 && reply.CacheReadTokens == 0);
+    }
+
+    // As the provider does with the mark AnthropicChatModel puts at the end of the instructions.
+    [Fact]
+    public async Task Caching_TheFirstRequestWritesTheInstructionsAndTheToolsIntoTheCache_TheNextOnesReadThemFromIt()
+    {
+        var model = new FakeChatModel().Caching().AskFor(("search_tasks", Search)).Answer("Da, DEMO-11.").Answer("Tot DEMO-11.");
+        var question = Asking(Question());
+        var prefix = FakeChatModel.PrefixTokensOf(question);
+
+        var first = await model.AskAsync(question, CancellationToken.None);
+        var followUp = Asking(Question(), new ChatMessage.FromModel(first), new ChatMessage.ToolResults([new(first.ToolCalls[0].Id, "[]")]));
+        var second = await model.AskAsync(followUp, CancellationToken.None);
+        var nextQuestion = await model.AskAsync(Asking(Question("Și despre conturi?")), CancellationToken.None);
+
+        prefix.Should().BePositive();
+        first.Should().BeEquivalentTo(new { InputTokens = FakeChatModel.InputTokensOf(question) - prefix, CacheWriteTokens = prefix, CacheReadTokens = 0 });
+        second.Should().BeEquivalentTo(new { InputTokens = FakeChatModel.InputTokensOf(followUp) - prefix, CacheWriteTokens = 0, CacheReadTokens = prefix });
+        nextQuestion.Should().BeEquivalentTo(new { CacheWriteTokens = 0, CacheReadTokens = prefix });
+        second.ReadTokens.Should().Be(FakeChatModel.InputTokensOf(followUp), "the cache changes the price of what the model reads, not how much");
+    }
+
+    // The next day's instructions have another date: the cache holds them byte for byte, so they're a new entry.
+    [Fact]
+    public async Task Caching_OtherInstructions_AreWrittenIntoTheCacheAgain()
+    {
+        var model = new FakeChatModel().Caching().Answer("Unu.").Answer("Doi.");
+        await model.AskAsync(Asking(Question()), CancellationToken.None);
+        var tomorrow = new ChatRequest("Răspunzi doar din ce întorc uneltele. Azi e 2026-12-03.", [Question()], [_searchTool]);
+
+        var reply = await model.AskAsync(tomorrow, CancellationToken.None);
+
+        reply.Should().BeEquivalentTo(new { CacheWriteTokens = FakeChatModel.PrefixTokensOf(tomorrow), CacheReadTokens = 0 });
     }
 
     [Fact]

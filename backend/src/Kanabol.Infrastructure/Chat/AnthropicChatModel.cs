@@ -14,8 +14,11 @@ namespace Kanabol.Infrastructure.Chat;
 /// The chat model behind the Claude API (SPEC section 20.6), through the official SDK: one call per round, with the
 /// instructions, the whole conversation and the tools. The reply's blocks are kept as they came in
 /// ChatReply.ProviderContent and sent back the same in the next round, the model's thinking with its signature
-/// included, because the API refuses a reply that was changed. The tokens come from the answer's usage. Any
-/// failure becomes a ChatFailedException whose message has the status, never the conversation or the key.
+/// included, because the API refuses a reply that was changed. The instructions carry the one mark of the prompt
+/// cache (section 23.7): the API keeps everything up to it, the tools and the instructions, for five minutes, so
+/// the next rounds and the next questions read them from there, for much less. The tokens come from the answer's
+/// usage, which gives them apart already: read at the input price, written into the cache, read from it, written.
+/// Any failure becomes a ChatFailedException whose message has the status, never the conversation or the key.
 /// </summary>
 public sealed class AnthropicChatModel : IChatModel
 {
@@ -51,7 +54,10 @@ public sealed class AnthropicChatModel : IChatModel
         {
             Model = Name,
             MaxTokens = _maxAnswerTokens,
-            System = request.Instructions,
+            // The API reads the tools first and the instructions next, the same in every call of every question that
+            // day, so the mark at their end caches both (SPEC section 23.7). The messages come after it, unmarked: they
+            // change with each question, and what the last round wrote into the cache no other call would read.
+            System = new List<TextBlockParam> { new() { Text = request.Instructions, CacheControl = new CacheControlEphemeral() } },
             Tools = [.. request.Tools.Select(AsTool)],
             Messages = [.. request.Messages.Select(AsMessage)],
         };
@@ -175,6 +181,8 @@ public sealed class AnthropicChatModel : IChatModel
             throw new ChatFailedException($"The chat model stopped with {reason} and {calls.Count} tool calls.");
         }
 
+        // The API's input_tokens are only those it neither wrote into the cache nor read from it, priced as input; those
+        // two come apart, and may be missing when nothing was cached, as when the instructions are too short for it.
         return new ChatReply(
             end,
             string.Concat(text),
@@ -182,7 +190,9 @@ public sealed class AnthropicChatModel : IChatModel
             answer.Model.Raw(),
             checked((int)answer.Usage.InputTokens),
             checked((int)answer.Usage.OutputTokens),
-            kept.ToJsonString());
+            CacheWriteTokens: checked((int)(answer.Usage.CacheCreationInputTokens ?? 0)),
+            CacheReadTokens: checked((int)(answer.Usage.CacheReadInputTokens ?? 0)),
+            ProviderContent: kept.ToJsonString());
     }
 
     private static string Text(JsonNode block, string member) => block[member]?.GetValue<string>() ?? "";

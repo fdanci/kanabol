@@ -110,11 +110,17 @@ git tag -a v0.2.0 -m "Kanabol v0.2.0"
 git push origin main v0.2.0
 ```
 
-Pe server:
+Pe server, întâi backup-ul și codul nou, apoi ce s-a schimbat în `.env.example` de la versiunea de acum, cea din `KANABOL_VERSION` din `.env` (aici `v0.1.2`):
 
 ```sh
 scripts/backup.sh
 git pull
+git diff v0.1.2 HEAD -- .env.example
+```
+
+O variabilă nouă se trece în `.env` înainte de `up -d` dacă e obligatorie sau dacă e a unei funcții pornite pe server. API-ul verifică la pornire setările funcțiilor pornite și nu pornește fără ele: de exemplu, cu `CHAT_ENABLED=true`, fără prețurile chat-ului sau fără limita lui lunară (`docs/SPEC.md` §20.6, §23.3, §23.5). Apoi:
+
+```sh
 scripts/release.sh v0.2.0
 docker compose -f compose.yaml -f compose.prod.yaml up -d
 ```

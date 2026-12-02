@@ -57,6 +57,8 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
             options.Model = FakeChatModel.DefaultName;
             options.InputUsdPerMillionTokens = FakeChatModel.InputUsdPerMillionTokens;
             options.OutputUsdPerMillionTokens = FakeChatModel.OutputUsdPerMillionTokens;
+            options.CacheWriteUsdPerMillionTokens = FakeChatModel.CacheWriteUsdPerMillionTokens;
+            options.CacheReadUsdPerMillionTokens = FakeChatModel.CacheReadUsdPerMillionTokens;
             options.MonthlyLimitUsd = FakeChatModel.MonthlyLimitUsd;
             options.MaxToolRounds = 2;
         });
@@ -201,6 +203,59 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
         calls.Should().HaveCount(2);
         calls[0].CostUsd.Should().Be(((calls[0].InputTokens * 4m) + (calls[0].OutputTokens * 20m)) / 1_000_000m);
         calls[1].CostUsd.Should().Be(((calls[1].InputTokens * 8m) + (calls[1].OutputTokens * 40m)) / 1_000_000m);
+    }
+
+    // SPEC sections 23.3 and 23.7: the first call of a question writes the instructions and the tools into the prompt
+    // cache and the next ones read them from it. Each row keeps its tokens apart by price and costs them at the four
+    // prices; the person gets every token the model read as one number, the cached ones included. Three calls, so
+    // what was read from the cache and what was written into it are not the same number, in the rows or in the log.
+    [Fact]
+    public async Task Handle_WithThePromptCache_WritesEachCallsTokensApartByPrice_AndTheirCostAtTheFourPrices()
+    {
+        var project = await AProject();
+        await ATask(project, "Raport lunar pentru client", _east);
+        await Embed();
+        _chat.Caching().AskFor((SearchTasksTool.Name, Search)).AskFor((SearchTasksTool.Name, Search)).Answer("Am găsit un task.");
+
+        var answer = await Answer();
+
+        var calls = await ChatCalls();
+        var prefix = FakeChatModel.PrefixTokensOf(_chat.Calls[0]);
+        calls.Select(call => (call.CacheWriteTokens, call.CacheReadTokens)).Should().Equal((prefix, 0), (0, prefix), (0, prefix));
+        calls.Select(call => call.InputTokens).Should().Equal(_chat.Calls.Select(request => FakeChatModel.InputTokensOf(request) - prefix));
+        calls.Should().OnlyContain(call => call.CostUsd ==
+            ((call.InputTokens * FakeChatModel.InputUsdPerMillionTokens)
+                + (call.OutputTokens * FakeChatModel.OutputUsdPerMillionTokens)
+                + (call.CacheWriteTokens * FakeChatModel.CacheWriteUsdPerMillionTokens)
+                + (call.CacheReadTokens * FakeChatModel.CacheReadUsdPerMillionTokens)) / 1_000_000m);
+        answer.Tokens.Input.Should().Be(_chat.Calls.Sum(FakeChatModel.InputTokensOf), "the cache changes the price of what the model reads, not how much");
+        await using var db = Postgres.CreateContext();
+        var saved = await db.ChatQuestions.SingleAsync();
+        saved.InputTokens.Should().Be(answer.Tokens.Input, "the saved question keeps the number its asker was shown");
+        var searches = await db.EmbeddingCalls.Where(call => call.Purpose == Domain.Search.EmbeddingPurpose.Search).SumAsync(call => call.CostUsd);
+        saved.CostUsd.Should().Be(calls.Sum(call => call.CostUsd) + searches, "the question costs what its calls cost, each kind of token at its own price");
+        Logs.Entries.Should().ContainSingle(entry => entry.Message.Contains(
+            $"with {answer.Tokens.Input} tokens read, {2 * prefix} of them from the prompt cache and {prefix} into it, and {answer.Tokens.Output} written",
+            StringComparison.Ordinal));
+    }
+
+    // The instructions and the tools are the same all day: the next question, a minute later, reads them from the cache
+    // from its first call. The next day's instructions have another date, so they're written again.
+    [Fact]
+    public async Task Handle_TheNextQuestionOfTheDay_ReadsTheInstructionsAndTheToolsFromTheCache_TheNextDaysWritesThemAgain()
+    {
+        await AProject();
+        _chat.Caching().Answer("Primul răspuns.").Answer("Al doilea răspuns.").Answer("Al treilea răspuns.");
+        await Answer();
+        Clock.UtcNow.Returns(Now.AddMinutes(1));
+        await Answer("Și despre conturi?");
+        Clock.UtcNow.Returns(Now.AddDays(1));
+
+        await Answer("Și azi?");
+
+        var calls = await ChatCalls();
+        calls.Select(call => (Wrote: call.CacheWriteTokens > 0, Read: call.CacheReadTokens > 0)).Should().Equal((true, false), (false, true), (true, false));
+        _chat.Calls[2].Instructions.Should().NotBe(_chat.Calls[1].Instructions);
     }
 
     [Fact]

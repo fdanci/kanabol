@@ -28,7 +28,7 @@ public sealed class ChatCostsEndpointTests(ApiFixture api) : ManagementApiTest(a
     {
         var at = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
         await Written(
-            new ChatCall("claude-opus-5-5", 3401, 120, 0.016004m, at),
+            new ChatCall("claude-opus-5-5", 46, 120, 3355, 3310, 0.020021m, at),
             new EmbeddingCall(EmbeddingPurpose.Search, "text-embedding-3-small", 1, 12, 0.0000003m, at));
         var token = await TokenWith(Permissions.ChatCosts);
 
@@ -43,13 +43,15 @@ public sealed class ChatCostsEndpointTests(ApiFixture api) : ManagementApiTest(a
         costs.GetProperty("timeZone").GetString().Should().NotBeNullOrEmpty();
         var total = costs.GetProperty("total");
         total.GetProperty("chat").GetProperty("calls").GetInt32().Should().Be(1);
-        total.GetProperty("chat").GetProperty("inputTokens").GetInt64().Should().Be(3401);
+        total.GetProperty("chat").GetProperty("inputTokens").GetInt64().Should().Be(46);
         total.GetProperty("chat").GetProperty("outputTokens").GetInt64().Should().Be(120);
-        total.GetProperty("chat").GetProperty("costUsd").GetDecimal().Should().Be(0.016004m);
+        total.GetProperty("chat").GetProperty("cacheWriteTokens").GetInt64().Should().Be(3355);
+        total.GetProperty("chat").GetProperty("cacheReadTokens").GetInt64().Should().Be(3310);
+        total.GetProperty("chat").GetProperty("costUsd").GetDecimal().Should().Be(0.020021m);
         total.GetProperty("search").GetProperty("tokens").GetInt64().Should().Be(12);
         total.GetProperty("search").GetProperty("costUsd").GetDecimal().Should().Be(0.0000003m);
         total.GetProperty("vectorization").GetProperty("calls").GetInt32().Should().Be(0);
-        total.GetProperty("costUsd").GetDecimal().Should().Be(0.0160043m);
+        total.GetProperty("costUsd").GetDecimal().Should().Be(0.0200213m);
         total.GetProperty("callsWithoutCost").GetInt32().Should().Be(0);
         costs.GetProperty("periods").EnumerateArray().Select(period => (period.GetProperty("from").GetString(), period.GetProperty("to").GetString()))
             .Should().Equal(("2026-11-01", "2026-11-30"), ("2026-12-01", "2026-12-31"));

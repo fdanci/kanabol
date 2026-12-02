@@ -204,7 +204,7 @@ public sealed class ChatEndpointTests(ApiFixture api) : ProjectApiTest(api)
         var token = await TokenWith(Permissions.ChatUse);
         await using (var db = Api.Postgres.CreateContext())
         {
-            db.ChatCalls.Add(new ChatCall("claude-opus-5-5", 3400, 100, FakeChatModel.MonthlyLimitUsd, DateTimeOffset.UtcNow));
+            db.ChatCalls.Add(new ChatCall("claude-opus-5-5", 3400, 100, 0, 0, FakeChatModel.MonthlyLimitUsd, DateTimeOffset.UtcNow));
             await db.SaveChangesAsync();
         }
 

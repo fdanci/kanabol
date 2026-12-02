@@ -1077,7 +1077,7 @@ docs_explain_the_deploy() {
   file_has docs/deploy.md 'cp .env.example .env' POSTGRES_PASSWORD JWT_SECRET SEQ_ADMIN_HASH ADMIN_INITIAL_PASSWORD \
     scripts/make-certs.sh 'docker compose -f compose.yaml -f compose.prod.yaml up -d' \
     scripts/seq-retention.sh scripts/backup.sh docs/backup.md ca.crt docs/tls.md 'git pull' \
-    'scripts/release.sh v0.2.0' KANABOL_VERSION \
+    'git diff v0.1.2 HEAD -- .env.example' 'scripts/release.sh v0.2.0' KANABOL_VERSION \
     APP_VERSION frontend/src/app/core/layout/sidenav.ts "image: kanabol-api:\${KANABOL_VERSION:-v0.2.0}" || return 1
   # The first install names a version too.
   grep -qE '^scripts/release\.sh v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' docs/deploy.md || {

@@ -46,10 +46,19 @@ public sealed record ChatCostPeriodDto(
     int CallsWithoutCost);
 
 /// <summary>
-/// The chat model's calls, with the tokens read apart from those written, which cost more. CostUsd adds up the calls
-/// that have a cost; CallsWithoutCost counts those from before the prices, whose tokens are counted without money.
+/// The chat model's calls, with their tokens apart by price, as the provider bills them (SPEC section 23.3):
+/// InputTokens read at the input price, OutputTokens written, which cost more, CacheWriteTokens written into the
+/// prompt cache and CacheReadTokens read from it, which never overlap the input ones. CostUsd adds up the calls that
+/// have a cost; CallsWithoutCost counts those from before the prices, whose tokens are counted without money.
 /// </summary>
-public sealed record ChatModelCallsDto(int Calls, long InputTokens, long OutputTokens, decimal CostUsd, int CallsWithoutCost);
+public sealed record ChatModelCallsDto(
+    int Calls,
+    long InputTokens,
+    long OutputTokens,
+    long CacheWriteTokens,
+    long CacheReadTokens,
+    decimal CostUsd,
+    int CallsWithoutCost);
 
 /// <summary>The embedding model's calls of one purpose; the cost as for the chat's.</summary>
 public sealed record EmbeddingModelCallsDto(int Calls, long Tokens, decimal CostUsd, int CallsWithoutCost);

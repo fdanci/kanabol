@@ -174,7 +174,7 @@ public sealed class ChatConversationsTests(PostgresFixture postgres) : ProjectHa
         var kept = await Saved(me, Asked("Rămâne", _now));
         await using (var db = Postgres.CreateContext())
         {
-            db.ChatCalls.Add(new ChatCall("claude-opus-5-5", 3401, 120, 0.016004m, _now));
+            db.ChatCalls.Add(new ChatCall("claude-opus-5-5", 3401, 120, 0, 0, 0.016004m, _now));
             db.EmbeddingCalls.Add(new EmbeddingCall(EmbeddingPurpose.Search, "text-embedding-3-small", 1, 12, 0.0000003m, _now));
             await db.SaveChangesAsync();
         }

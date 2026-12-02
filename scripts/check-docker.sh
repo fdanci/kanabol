@@ -496,7 +496,8 @@ compose_as() { # compose_as <project> <arguments...>
 
 # Each variable compose reads for the chat, as a commented line: .env.example holds no values.
 env_example_names_the_chat() {
-  for name in CHAT_ENABLED CHAT_MODEL CHAT_INPUT_USD_PER_MILLION_TOKENS CHAT_OUTPUT_USD_PER_MILLION_TOKENS CHAT_MONTHLY_LIMIT_USD CHAT_ANTHROPIC_API_KEY; do
+  for name in CHAT_ENABLED CHAT_MODEL CHAT_INPUT_USD_PER_MILLION_TOKENS CHAT_OUTPUT_USD_PER_MILLION_TOKENS CHAT_CACHE_WRITE_USD_PER_MILLION_TOKENS \
+    CHAT_CACHE_READ_USD_PER_MILLION_TOKENS CHAT_MONTHLY_LIMIT_USD CHAT_ANTHROPIC_API_KEY; do
     grep -qx "# $name=" .env.example || {
       echo ".env.example has no '# $name='"
       return 1
@@ -531,6 +532,22 @@ config_satisfies() { # config_satisfies <-f arguments, or nothing for the defaul
 
 base='-f compose.yaml'
 prod='-f compose.yaml -f compose.prod.yaml'
+
+# Each price and the monthly limit, given a value of its own, reach the setting of their name and no other: two of
+# them swapped in compose would cost every call at the wrong price, and the checks with all of them empty can't
+# see it (docs/SPEC.md §23.3, §23.5, §23.7). The values come from the shell, in a subshell, so the other checks still
+# find them empty.
+prices_reach_their_settings() (
+  export EMBEDDINGS_USD_PER_MILLION_TOKENS=0.025 CHAT_INPUT_USD_PER_MILLION_TOKENS=4 CHAT_OUTPUT_USD_PER_MILLION_TOKENS=20 \
+    CHAT_CACHE_WRITE_USD_PER_MILLION_TOKENS=5 CHAT_CACHE_READ_USD_PER_MILLION_TOKENS=0.2 CHAT_MONTHLY_LIMIT_USD=10
+  config_satisfies "$base" \
+    "env('api').Embeddings__UsdPerMillionTokens === '0.025'
+     && env('api').Chat__InputUsdPerMillionTokens === '4'
+     && env('api').Chat__OutputUsdPerMillionTokens === '20'
+     && env('api').Chat__CacheWriteUsdPerMillionTokens === '5'
+     && env('api').Chat__CacheReadUsdPerMillionTokens === '0.2'
+     && env('api').Chat__MonthlyLimitUsd === '10'"
+)
 
 # The version the sidebar shows, APP_VERSION in sidenav.ts. The commit a version tags sets it, and the
 # default tag of compose.prod.yaml with it (docs/SPEC.md §13.5).
@@ -797,10 +814,12 @@ task_3() {
     "env('api').Embeddings__Enabled === 'false'
      && ['Model', 'UsdPerMillionTokens', 'Azure__Endpoint', 'Azure__Deployment', 'Azure__ApiKey'].every((name) => env('api')['Embeddings__' + name] === '')"
   check ".env.example names the vectorization's settings, commented out" env_example_names_the_embeddings
-  check "the chat is off unless .env turns it on, with no key, price or limit in compose (docs/SPEC.md §20.6, §23.3, §23.5)" config_satisfies "$base" \
+  check "the chat is off unless .env turns it on, with no key, price or limit in compose (docs/SPEC.md §20.6, §23.3, §23.5, §23.7)" config_satisfies "$base" \
     "env('api').Chat__Enabled === 'false'
-     && ['Model', 'InputUsdPerMillionTokens', 'OutputUsdPerMillionTokens', 'MonthlyLimitUsd', 'Anthropic__ApiKey'].every((name) => env('api')['Chat__' + name] === '')"
+     && ['Model', 'InputUsdPerMillionTokens', 'OutputUsdPerMillionTokens', 'CacheWriteUsdPerMillionTokens', 'CacheReadUsdPerMillionTokens',
+       'MonthlyLimitUsd', 'Anthropic__ApiKey'].every((name) => env('api')['Chat__' + name] === '')"
   check ".env.example names the chat's settings, commented out" env_example_names_the_chat
+  check "each price and the monthly limit reach their own setting, not another's (docs/SPEC.md §23.3, §23.5, §23.7)" prices_reach_their_settings
   check "the API waits for a healthy database" config_satisfies "$base" \
     "services.api.depends_on.postgres.condition === 'service_healthy'"
   check "data lives in named volumes" config_satisfies "$base" \

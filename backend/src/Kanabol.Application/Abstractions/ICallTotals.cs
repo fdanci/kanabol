@@ -20,8 +20,11 @@ public enum CallKind
 
 /// <summary>
 /// The calls of one kind in one period, by its index among the starts; a period without calls of the kind has no
-/// row. An embedding model only reads, so its tokens are InputTokens and OutputTokens is 0. CostUsd adds up the calls
-/// that have a cost; CallsWithoutCost counts those written before the prices, whose tokens count without money.
+/// row. The tokens are apart by price, as on the rows (SPEC section 23.3): InputTokens read at the input price,
+/// OutputTokens written, CacheWriteTokens written into the chat model's prompt cache and CacheReadTokens read from it.
+/// An embedding model only reads and has no cache, so its tokens are InputTokens and the other three are 0. CostUsd
+/// adds up the calls that have a cost; CallsWithoutCost counts those written before the prices, whose tokens count
+/// without money.
 /// </summary>
 public sealed record PeriodCalls(
     int Period,
@@ -29,5 +32,7 @@ public sealed record PeriodCalls(
     int Calls,
     long InputTokens,
     long OutputTokens,
+    long CacheWriteTokens,
+    long CacheReadTokens,
     decimal CostUsd,
     int CallsWithoutCost);

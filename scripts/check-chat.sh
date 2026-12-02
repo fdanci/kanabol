@@ -1,6 +1,6 @@
 #!/bin/sh
-# Acceptance checks for the chat's first answer, its figures and people's aliases (groups 26, 27 and 31 in the
-# project's Tasks.md; docs/SPEC.md §20, §21, §22, §14.7).
+# Acceptance checks for the chat's first answer, its figures, people's aliases and the prompt cache (groups 26,
+# 27, 31 and 28 in the project's Tasks.md; docs/SPEC.md §20, §21, §22, §23.7, §14.7).
 # The tests hold the rules, so these checks run them, and add what they can't see: the real API process on a
 # real PostgreSQL with pgvector, its Claude API client talking HTTP to a stand-in for the chat model, its
 # Azure client to a stand-in for Azure, its tables and its logs.
@@ -17,8 +17,11 @@
 #      then answers with the keys it was given, plus one it made up. The answer names the tasks found, its
 #      sources are only tasks a search gave back, archived ones only when the request asks; the stand-in
 #      got the key, the tool, the reply back and one message with the results, and never the question or a
-#      task's text in the instructions; each call it answered is a row in chat_calls with its tokens, each
-#      search a row in embedding_calls; a model that keeps asking for tools ends as RoundLimit; when the
+#      task's text in the instructions; each request marks the end of the instructions, and nothing else, for
+#      the prompt cache, which the stand-in keeps as the Claude API does, and the second call reads from it
+#      what the first wrote; each call it answered is a row in chat_calls with its tokens apart by price, row
+#      by row as the stand-in counted them, each search a row in embedding_calls; a model that keeps asking
+#      for tools ends as RoundLimit; when the
 #      stand-in fails, 503 Chat.ModelFailed; without a token, 401; the API's log holds no text and no key.
 #      Docker, PostgreSQL, Node.
 #   3  the group's documents and CI: docs/SPEC.md §20, backend/CLAUDE.md, this script in a shard of
@@ -457,10 +460,12 @@ api_is_up() {
 # "de" and "in", and no period. Any other question gets search_tasks with the question as its text. A
 # conversation that ends in tool results gets a text naming the keys in them, except BETA's, plus ZZZ-999, which
 # no tool gave, and every alias (Om-1) it was sent. A question with "fara sfarsit" in it gets a request for the
-# tool every time. One line per call goes in the chat-requests file: the path, the key and counts, and whether
-# the instructions hold the question or a task's text, but no text. What the tools gave back goes in the
-# chat-results file, and every request whole in chat-bodies, both the stand-in's own, for the checks to read.
-# With a file named chat-fail in its folder, it answers 500.
+# tool every time. It keeps a prompt cache as the Claude API does: with the instructions' last block marked, the
+# tools and the instructions are written into it the first time and read from it after, their tokens apart from
+# input_tokens; a token is four characters. One line per call goes in the chat-requests file: the path, the key and
+# counts, the cache's marks and tokens, and whether the instructions hold the question or a task's text, but no
+# text. What the tools gave back goes in the chat-results file, and every request whole in chat-bodies, both the
+# stand-in's own, for the checks to read. With a file named chat-fail in its folder, it answers 500.
 chat_stand_in_is_up() {
   [ -n "$chat_pid" ] && kill -0 "$chat_pid" 2>/dev/null && return 0
   mkdir -p "$stand_in_dir"
@@ -484,6 +489,7 @@ const asked = (question) => {
   return { name: 'search_tasks', input: { query: question } };
 };
 let made = 0;
+const cached = new Set();
 http.createServer((req, res) => {
   let body = '';
   req.on('data', (chunk) => (body += chunk));
@@ -504,6 +510,11 @@ http.createServer((req, res) => {
     const last = request.messages[request.messages.length - 1];
     const results = Array.isArray(last.content) ? last.content.filter((block) => block.type === 'tool_result') : [];
     const input = Math.ceil(body.length / 4);
+    const instructions = Array.isArray(request.system) ? request.system : [];
+    const marked = instructions.length > 0 && JSON.stringify(instructions[instructions.length - 1].cache_control) === '{"type":"ephemeral"}';
+    const prefix = marked ? JSON.stringify([request.model, request.tools, request.system]) : '';
+    const [cacheWrite, cacheRead] = !marked ? [0, 0] : cached.has(prefix) ? [0, Math.ceil(prefix.length / 4)] : [Math.ceil(prefix.length / 4), 0];
+    cached.add(prefix);
     note({
       ...seen,
       model: request.model,
@@ -511,10 +522,14 @@ http.createServer((req, res) => {
       roles: request.messages.map((message) => message.role).join(),
       tools: (request.tools || []).map((tool) => tool.name).join(),
       results: results.length,
-      instructions_hold_question: String(request.system).includes(question),
-      instructions_hold_task: String(request.system).includes('TOTUL-E-BINE'),
+      instructions_hold_question: text(request.system).includes(question),
+      instructions_hold_task: text(request.system).includes('TOTUL-E-BINE'),
       results_hold_task: results.some((result) => text(result.content).includes('TOTUL-E-BINE')),
+      marks: (body.match(/"cache_control"/g) || []).length,
+      marked,
       input,
+      cache_write: cacheWrite,
+      cache_read: cacheRead,
     });
     const reply = (content, stop, output) => {
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -526,7 +541,12 @@ http.createServer((req, res) => {
         content,
         stop_reason: stop,
         stop_sequence: null,
-        usage: { input_tokens: input, output_tokens: output },
+        usage: {
+          input_tokens: input - cacheWrite - cacheRead,
+          output_tokens: output,
+          cache_creation_input_tokens: cacheWrite,
+          cache_read_input_tokens: cacheRead,
+        },
       }));
     };
     if (results.length === 0 || question.includes('fara sfarsit')) {
@@ -568,7 +588,8 @@ chat_api_is_up() {
   start_api Embeddings__Enabled=true Embeddings__Model=probe-model Embeddings__UsdPerMillionTokens=0.02 \
     Embeddings__Azure__Endpoint="http://127.0.0.1:$stand_in_port" Embeddings__Azure__Deployment=probe-deployment \
     Embeddings__Azure__ApiKey=$probe_key Embeddings__Interval=01:00:00 \
-    Chat__Enabled=true Chat__Model=probe-chat-model Chat__InputUsdPerMillionTokens=3 Chat__OutputUsdPerMillionTokens=15 Chat__MonthlyLimitUsd=50 \
+    Chat__Enabled=true Chat__Model=probe-chat-model Chat__InputUsdPerMillionTokens=3 Chat__OutputUsdPerMillionTokens=15 \
+    Chat__CacheWriteUsdPerMillionTokens=3.75 Chat__CacheReadUsdPerMillionTokens=0.3 Chat__MonthlyLimitUsd=50 \
     Chat__MaxToolRounds=2 \
     Chat__Anthropic__Endpoint="http://127.0.0.1:$chat_port" Chat__Anthropic__ApiKey=$chat_key
 }
@@ -626,12 +647,14 @@ turned_on_without_the_key_stops() {
     Embeddings__Enabled=true Embeddings__Model=probe-model Embeddings__UsdPerMillionTokens=0.02 \
     Embeddings__Azure__Endpoint="http://127.0.0.1:$stand_in_port" Embeddings__Azure__Deployment=probe-deployment \
     Embeddings__Azure__ApiKey=$probe_key Chat__Enabled=true Chat__Model=probe-chat-model \
-    Chat__InputUsdPerMillionTokens=3 Chat__OutputUsdPerMillionTokens=15 Chat__MonthlyLimitUsd=50
+    Chat__InputUsdPerMillionTokens=3 Chat__OutputUsdPerMillionTokens=15 \
+    Chat__CacheWriteUsdPerMillionTokens=3.75 Chat__CacheReadUsdPerMillionTokens=0.3 Chat__MonthlyLimitUsd=50
 }
 
 turned_on_without_the_vectorization_stops() {
   stops_at_start api-no-vectors.log 'Embeddings:Enabled must be true when Chat:Enabled is true' \
-    Chat__Enabled=true Chat__Model=probe-chat-model Chat__InputUsdPerMillionTokens=3 Chat__OutputUsdPerMillionTokens=15 Chat__MonthlyLimitUsd=50 \
+    Chat__Enabled=true Chat__Model=probe-chat-model Chat__InputUsdPerMillionTokens=3 Chat__OutputUsdPerMillionTokens=15 \
+    Chat__CacheWriteUsdPerMillionTokens=3.75 Chat__CacheReadUsdPerMillionTokens=0.3 Chat__MonthlyLimitUsd=50 \
     Chat__Anthropic__ApiKey=$chat_key
 }
 
@@ -691,12 +714,24 @@ people_text_stays_out_of_the_instructions() {
     "$(chat_seen "[r.map(x => x.instructions_hold_question).join(), r.map(x => x.instructions_hold_task).join(), r.map(x => x.results_hold_task).join()].join('|')")"
 }
 
-# The question's three words are the search's tokens, as the stand-in for Azure counts them.
+# SPEC section 23.7: each request has one mark of the prompt cache, at the end of the instructions. The first call
+# writes the tools and the instructions into the cache, unless a question before it did; the second reads them.
+the_instructions_and_tools_are_cached() {
+  is '1,1|true,true|true|true' "$(chat_seen "[r.map(x => x.marks).join(), r.map(x => x.marked).join(), r[0].cache_write + r[0].cache_read > 0,
+    r[1].cache_write === 0 && r[1].cache_read === r[0].cache_write + r[0].cache_read].join('|')")"
+}
+
+# The question's three words are the search's tokens, as the stand-in for Azure counts them. The answer has every
+# token the model read; each row has them apart by price, those of the prompt cache in their own columns. Row by
+# row, in the order of the calls: the first writes into the cache as many tokens as the second reads, so sums
+# alone would not tell the two apart.
 tokens_are_counted_and_recorded() {
   sent=$(chat_seen "r.reduce((n, x) => n + x.input, 0)")
   is "3|$sent|50" "$(node -e "const b = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'));
     console.log([b.tokens.search, b.tokens.input, b.tokens.output].join('|'))" "$(native "$scratch/first-answer.json")" | tr -d '\r')" || return 1
-  is "2|probe-chat-model|$sent|50" "$(in_db "SELECT count(*), min(model), sum(input_tokens), sum(output_tokens) FROM chat_calls")" || return 1
+  is "2|probe-chat-model|50|$(chat_seen "r.map(x => [x.input - x.cache_write - x.cache_read, x.cache_write, x.cache_read].join()).join(';')")" \
+    "$(in_db "SELECT count(*), min(model), sum(output_tokens),
+      string_agg(input_tokens || ',' || cache_write_tokens || ',' || cache_read_tokens, ';' ORDER BY called_at, id) FROM chat_calls")" || return 1
   is '1|3' "$(in_db "SELECT count(*), sum(tokens) FROM embedding_calls WHERE purpose = 'Search'")"
 }
 
@@ -743,7 +778,9 @@ task_2() {
   check "the Claude API client sent the key, the tool, the reply back and one message with the results" stand_in_got_the_loop
   check "the question and a task's text never reach the instructions; the task's text comes as a tool result" \
     people_text_stays_out_of_the_instructions
-  check "the tokens are in the answer, each chat call in chat_calls, the search in embedding_calls" \
+  check "the end of the instructions is the one mark of the prompt cache; the second call reads what the first wrote" \
+    the_instructions_and_tools_are_cached
+  check "the tokens are in the answer, each chat call in chat_calls apart by price, the search in embedding_calls" \
     tokens_are_counted_and_recorded
   check "archived tasks become sources only when the request asks" archived_only_when_asked
   check "a model that keeps asking for tools ends as RoundLimit, each call recorded" round_limit_ends_the_answer
