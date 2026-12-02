@@ -46,5 +46,9 @@ public interface IAppDbContext
 
     DbSet<ChatCall> ChatCalls { get; }
 
+    DbSet<ChatConversation> ChatConversations { get; }
+
+    DbSet<ChatQuestion> ChatQuestions { get; }
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

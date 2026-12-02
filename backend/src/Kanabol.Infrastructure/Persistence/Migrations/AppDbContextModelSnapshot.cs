@@ -142,6 +142,109 @@ namespace Kanabol.Infrastructure.Persistence.Migrations
                     b.ToTable("chat_calls", (string)null);
                 });
 
+            modelBuilder.Entity("Kanabol.Domain.Chat.ChatConversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("LastAskedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_asked_at");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("title");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_chat_conversations");
+
+                    b.HasIndex("UserId", "LastAskedAt")
+                        .HasDatabaseName("ix_chat_conversations_user_id_last_asked_at");
+
+                    b.ToTable("chat_conversations", (string)null);
+                });
+
+            modelBuilder.Entity("Kanabol.Domain.Chat.ChatQuestion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Answer")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("answer");
+
+                    b.Property<DateTimeOffset>("AskedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("asked_at");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<string>("Figures")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("figures");
+
+                    b.Property<bool>("IncludeArchived")
+                        .HasColumnType("boolean")
+                        .HasColumnName("include_archived");
+
+                    b.Property<int>("InputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("outcome");
+
+                    b.Property<int>("OutputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<string>("Question")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("question");
+
+                    b.Property<int>("SearchTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("search_tokens");
+
+                    b.Property<string>("Searches")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("searches");
+
+                    b.Property<string>("Sources")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("sources");
+
+                    b.HasKey("Id")
+                        .HasName("pk_chat_questions");
+
+                    b.HasIndex("ConversationId")
+                        .HasDatabaseName("ix_chat_questions_conversation_id");
+
+                    b.ToTable("chat_questions", (string)null);
+                });
+
             modelBuilder.Entity("Kanabol.Domain.Notifications.Notification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -903,6 +1006,26 @@ namespace Kanabol.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_role_permissions_roles_role_id");
                 });
 
+            modelBuilder.Entity("Kanabol.Domain.Chat.ChatConversation", b =>
+                {
+                    b.HasOne("Kanabol.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_chat_conversations_users_user_id");
+                });
+
+            modelBuilder.Entity("Kanabol.Domain.Chat.ChatQuestion", b =>
+                {
+                    b.HasOne("Kanabol.Domain.Chat.ChatConversation", null)
+                        .WithMany("Questions")
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_chat_questions_chat_conversations_conversation_id");
+                });
+
             modelBuilder.Entity("Kanabol.Domain.Notifications.Notification", b =>
                 {
                     b.HasOne("Kanabol.Domain.Tasks.TaskItem", null)
@@ -1096,6 +1219,11 @@ namespace Kanabol.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Kanabol.Domain.Authorization.Role", b =>
                 {
                     b.Navigation("RolePermissions");
+                });
+
+            modelBuilder.Entity("Kanabol.Domain.Chat.ChatConversation", b =>
+                {
+                    b.Navigation("Questions");
                 });
 
             modelBuilder.Entity("Kanabol.Domain.Projects.Project", b =>

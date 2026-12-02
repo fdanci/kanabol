@@ -586,7 +586,7 @@ older_backup_is_there() {
   status=$?
   in_probe "$run_id-a" up -d --wait api >/dev/null 2>&1
   [ "$status" -eq 0 ] || return 1
-  # The migrations from AddVectorExtension on are group 25's: the extension and the two tables.
+  # The migrations from AddVectorExtension on are group 25's and the chat's: the extension and their tables.
   first=$(probe_sql "$run_id-a" "select min(migration_id) from \"__EFMigrationsHistory\"
     where migration_id like '%_AddVectorExtension'" kanabol_older)
   [ -n "$first" ] || {
@@ -594,7 +594,7 @@ older_backup_is_there() {
     return 1
   }
   in_probe "$run_id-a" exec -T postgres psql -X -q -U kanabol -d kanabol_older -v ON_ERROR_STOP=1 \
-    -c 'drop table task_embeddings, embedding_calls, chat_calls' -c 'drop extension vector' \
+    -c 'drop table task_embeddings, embedding_calls, chat_calls, chat_questions, chat_conversations' -c 'drop extension vector' \
     -c "delete from \"__EFMigrationsHistory\" where migration_id >= '$first'" >/dev/null || return 1
   in_probe "$run_id-a" exec -T -u postgres postgres pg_dump -Fc -U kanabol -d kanabol_older >"$older/db.dump" || return 1
   probe_sql "$run_id-a" 'drop database kanabol_older' postgres >/dev/null || return 1

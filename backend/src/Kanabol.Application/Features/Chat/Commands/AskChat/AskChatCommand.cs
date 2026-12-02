@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Kanabol.Application.Abstractions.Messaging;
 using Kanabol.Application.Features.Reports;
 using Kanabol.Application.Features.Search;
+using Kanabol.Domain.Chat;
 
 namespace Kanabol.Application.Features.Chat.Commands.AskChat;
 
@@ -12,7 +13,7 @@ namespace Kanabol.Application.Features.Chat.Commands.AskChat;
 /// </summary>
 public sealed record AskChatCommand(string Question, bool IncludeArchived = false) : ICommand<ChatAnswerDto>
 {
-    public const int MaxQuestionLength = 1000;
+    public const int MaxQuestionLength = ChatQuestion.MaxQuestionLength;
 }
 
 /// <summary>
@@ -26,22 +27,6 @@ public sealed record ChatAnswerDto(
     IReadOnlyList<ChatSearchDto> Searches,
     IReadOnlyList<ChatFiguresDto> Figures,
     ChatTokensDto Tokens);
-
-/// <summary>How the answer ended.</summary>
-public enum ChatOutcome
-{
-    /// <summary>The model wrote a whole answer.</summary>
-    Answered,
-
-    /// <summary>The model reached Chat:MaxAnswerTokens, so the text is only the start of the answer.</summary>
-    CutShort,
-
-    /// <summary>The model kept asking for tools past Chat:MaxToolRounds, so there is no answer, only the searches.</summary>
-    RoundLimit,
-
-    /// <summary>The provider declined the question, so there is no answer.</summary>
-    Refused,
-}
 
 /// <summary>
 /// A task the answer names and a tool of this question gave back: the application sets the sources, not the
