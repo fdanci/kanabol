@@ -8,17 +8,20 @@ namespace Kanabol.Application.Features.Chat.Commands.AskChat;
 
 /// <summary>
 /// One question, one answer, with no history (SPEC section 20.1): the chat model writes the answer only from what
-/// its tools give back. IncludeArchived is the person's choice, applied to every search of the question. A
-/// command, not a query: each call to a model is recorded.
+/// its tools give back, even inside a conversation (SPEC section 23.1). IncludeArchived is the person's choice,
+/// applied to every search of the question. ConversationId names one of the asker's conversations to add the
+/// question to; without it, the question starts a new one. A command, not a query: each call to a model is
+/// recorded, and the answered question is saved.
 /// </summary>
-public sealed record AskChatCommand(string Question, bool IncludeArchived = false) : ICommand<ChatAnswerDto>
+public sealed record AskChatCommand(string Question, bool IncludeArchived = false, Guid? ConversationId = null) : ICommand<ChatAnswerDto>
 {
     public const int MaxQuestionLength = ChatQuestion.MaxQuestionLength;
 }
 
 /// <summary>
-/// The answer (SPEC sections 20.4 and 21.6): the text, how it ended, the tasks it leans on, the searches it made
-/// and the figures it asked for, with the filters each ran with, and the tokens used.
+/// The answer (SPEC sections 20.4, 21.6 and 23.1): the text, how it ended, the tasks it leans on, the searches it
+/// made and the figures it asked for, with the filters each ran with, the tokens used, and the conversation the
+/// question was saved in.
 /// </summary>
 public sealed record ChatAnswerDto(
     string Text,
@@ -26,7 +29,8 @@ public sealed record ChatAnswerDto(
     IReadOnlyList<ChatSourceDto> Sources,
     IReadOnlyList<ChatSearchDto> Searches,
     IReadOnlyList<ChatFiguresDto> Figures,
-    ChatTokensDto Tokens);
+    ChatTokensDto Tokens,
+    Guid ConversationId);
 
 /// <summary>
 /// A task the answer names and a tool of this question gave back: the application sets the sources, not the

@@ -1082,10 +1082,10 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 
 ### 20.1 O întrebare, un răspuns
 
-- Fiecare întrebare e de sine stătătoare. Cererea nu primește nimic din întrebările dinainte, și nicio conversație nu se salvează până în pasul 4.
+- Fiecare întrebare e de sine stătătoare. Cererea nu primește nimic din întrebările dinainte. Din pasul 4, întrebarea cu răspuns se salvează într-o conversație, dar la model pleacă tot singură (§23.1).
 - Răspunsul e scris doar din ce întorc uneltele. În pasul 2 e o singură unealtă, căutarea task-urilor după înțeles.
 - Cere `chat.use`, din token, ca și căutarea (§19.6).
-- Întrebarea vine în body-ul unui `POST`, din același motiv ca la căutare: adresa ajunge în access log, iar textele trimise la un model nu ajung în niciun log. Ruta e `POST /api/chat/answers`, cu `question` (1–1000 de caractere, fără caractere ascunse) și `includeArchived`.
+- Întrebarea vine în body-ul unui `POST`, din același motiv ca la căutare: adresa ajunge în access log, iar textele trimise la un model nu ajung în niciun log. Ruta e `POST /api/chat/answers`, cu `question` (1–1000 de caractere, fără caractere ascunse), `includeArchived` și, din pasul 4, `conversationId`, opțional (§23.1).
 
 ### 20.2 Bucla de unelte
 
@@ -1113,6 +1113,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 - **Sursele:** doar task-urile pe care răspunsul le numește și pe care o unealtă a cererii chiar le-a întors (decis 2026-11-26; din pasul 3, orice unealtă, nu doar căutarea, §21.6). Le stabilește aplicația, din rezultatele uneltelor, nu modelul: o cheie pe care modelul o scrie fără s-o fi primit nu ajunge sursă.
 - **Filtrele folosite:** proiectul, omul, perioada cu felul datei, arhivatele, pentru fiecare căutare (`searches`). Din pasul 3, și cifrele cerute, cu filtrele lor (`figures`, §21.6).
 - **Tokenii:** ai căutărilor și ai modelului de chat, la intrare și la ieșire.
+- **Conversația** (`conversationId`, din pasul 4): cea în care s-a salvat întrebarea (§23.1).
 - **Cum s-a încheiat** (`outcome`): `Answered`, cu răspunsul întreg; `CutShort`, cu începutul lui, tăiat la limita de tokeni; `RoundLimit` și `Refused`, fără text. Sursele se caută doar într-un text scris de model.
 - **O cheie e numită** când apare întreagă în text: `SUP-1` nu e numit de `SUP-12`.
 
@@ -1326,9 +1327,10 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **O conversație e a celui care a început-o.** Doar el o vede, o continuă și o șterge (decis 2026-11-19). Nicio permisiune nu dă acces la conversațiile altcuiva, nici Adminului.
 - **Conversația altcuiva** primește același răspuns ca una care nu există, 404, ca să nu se afle că există.
 - **Totul cere `chat.use`**, din token: întrebarea, citirea conversațiilor și ștergerea lor.
-- **Cererea de chat** (§20.1) primește opțional conversația; fără ea începe una nouă. Răspunsul spune în ce conversație a intrat întrebarea. Titlul conversației e începutul primei întrebări; lungimea, la implementare.
-- **Se salvează doar o întrebare care a primit răspuns**, oricum s-a încheiat (`outcome`, §20.4). Chat-ul oprit, limita lunară, argumentele greșite sau modelul care nu răspunde nu lasă nimic în conversație, iar o conversație nouă nu se creează. Apelurile plătite rămân oricum în `chat_calls` și `embedding_calls`.
-- **Ce se salvează** e ce a primit omul: întrebarea, „și arhivatele”, textul, `outcome`, sursele, `searches`, `figures`, tokenii și costul, cu numele adevărate. Aliasurile nu se salvează. Sursele se țin cum au fost date, ca o întrebare veche să se citească la fel și după ce task-ul s-a schimbat.
+- **Cererea de chat** (§20.1) primește opțional conversația, în `conversationId`; fără ea începe una nouă. Răspunsul spune în ce conversație a intrat întrebarea, tot în `conversationId` (§20.4). Titlul conversației e începutul primei întrebări, pe un rând, cel mult 80 de caractere, tăiat la ultimul cuvânt întreg, cu „…” (§5.1).
+- **O conversație care nu e a celui care întreabă** se refuză înaintea oricărui apel la un model, cu 404 `Chat.ConversationNotFound`, același și pentru una care nu există.
+- **Se salvează doar o întrebare care a primit răspuns**, oricum s-a încheiat (`outcome`, §20.4). Chat-ul oprit, limita lunară, argumentele greșite, o conversație negăsită, o unealtă care nu poate rula sau modelul care nu răspunde nu lasă nimic în conversație, iar o conversație nouă nu se creează. Apelurile plătite rămân oricum în `chat_calls` și `embedding_calls`, scrise înaintea întrebării.
+- **Ce se salvează** e ce a primit omul: întrebarea, „și arhivatele”, textul, `outcome`, sursele, `searches`, `figures`, tokenii și costul, cu numele adevărate. Aliasurile nu se salvează. Sursele se țin cum au fost date, ca o întrebare veche să se citească la fel și după ce task-ul s-a schimbat. Listele se scriu ca JSON cu setările web ale API-ului (chei camelCase), adică în forma în care le-a primit omul. Momentul întrebării e cel în care a fost pusă, nu cel al răspunsului.
 - **Ștergerea e definitivă** (decis 2026-12-01): conversația, cu toate întrebările ei. E o excepție de la arhivare (§0), pentru că textele sunt ale omului care le-a scris. Rândurile din `chat_calls` și `embedding_calls` rămân, pentru că nu țin niciun text și dau costurile.
 - **Citirea:** lista conversațiilor proprii, cele cu ultima întrebare mai nouă întâi, în pagini; o conversație, cu întrebările ei în ordinea în care au fost puse. Rutele, la implementare.
 

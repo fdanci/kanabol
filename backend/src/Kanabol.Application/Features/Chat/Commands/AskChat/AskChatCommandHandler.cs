@@ -23,7 +23,8 @@ namespace Kanabol.Application.Features.Chat.Commands.AskChat;
 /// doesn't lose it. The sources are set here, from the tasks the tools gave back, not by the model. People's names
 /// don't reach the model (SPEC section 22): the question and every tool's result go to it with aliases, and the
 /// arguments of its calls and its answer come back with the names. The logs hold numbers and the tools' own names,
-/// never a text.
+/// never a text. An answered question is saved with what its asker got, however it ended, in the conversation named
+/// or in a new one (SPEC section 23.1); each question still goes to the model alone, and a failure saves nothing.
 /// </summary>
 public sealed class AskChatCommandHandler(
     IChatModel model,
@@ -32,6 +33,7 @@ public sealed class AskChatCommandHandler(
     IOptions<ChatOptions> options,
     IOptions<ScheduleOptions> schedule,
     IClock clock,
+    ICurrentUser currentUser,
     ILogger<AskChatCommandHandler> logger) : ICommandHandler<AskChatCommand, ChatAnswerDto>
 {
     private const string UnknownTool = "unknown";
@@ -41,6 +43,20 @@ public sealed class AskChatCommandHandler(
         if (!options.Value.Enabled)
         {
             return ChatErrors.TurnedOff;
+        }
+
+        // Before any call to a model: a conversation that isn't the asker's costs nothing to refuse. Someone else's
+        // reads as one that doesn't exist (SPEC section 23.1).
+        var askedAt = clock.UtcNow;
+        ChatConversation? conversation = null;
+        if (command.ConversationId is { } conversationId)
+        {
+            var owner = currentUser.Id;
+            conversation = await db.ChatConversations.SingleOrDefaultAsync(found => found.Id == conversationId && found.UserId == owner, ct);
+            if (conversation is null)
+            {
+                return ChatErrors.ConversationNotFound;
+            }
         }
 
         var started = Stopwatch.GetTimestamp();
@@ -88,6 +104,10 @@ public sealed class AskChatCommandHandler(
             {
                 var text = ended is ChatOutcome.Answered or ChatOutcome.CutShort ? aliases.Show(reply.Text) : "";
                 var sources = Sources(text, runs);
+                var searches = Searches(runs);
+                var figures = Figures(runs);
+                var tokens = new ChatTokensDto(runs.Sum(run => run.SearchTokens), input, output);
+                conversation = await Save(conversation, command, text, ended, sources, searches, figures, tokens, askedAt, ct);
                 logger.LogInformation(
                     "The chat ended as {Outcome} after {RoundCount} tool rounds, {SearchCount} searches and {FigureCount} calls for figures, with {InputTokens} tokens read and {OutputTokens} written, {SearchTokens} for the searches, {SourceCount} sources, in {ElapsedMs:0} ms; tools asked for: {ToolCalls}; {AliasCount} names went as aliases",
                     ended,
@@ -101,7 +121,7 @@ public sealed class AskChatCommandHandler(
                     Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                     string.Join(' ', asked.OrderBy(tool => tool.Key, StringComparer.Ordinal).Select(tool => $"{tool.Key}:{tool.Value}")),
                     aliases.Count);
-                return new ChatAnswerDto(text, ended, sources, Searches(runs), Figures(runs), new ChatTokensDto(runs.Sum(run => run.SearchTokens), input, output));
+                return new ChatAnswerDto(text, ended, sources, searches, figures, tokens, conversation.Id);
             }
 
             rounds++;
@@ -134,6 +154,49 @@ public sealed class AskChatCommandHandler(
             messages.Add(new ChatMessage.FromModel(reply));
             messages.Add(new ChatMessage.ToolResults(results));
         }
+    }
+
+    /// <summary>
+    /// The answered question, saved with what its asker gets back, the names and not the aliases, into the
+    /// conversation named or into a new one, which it starts (SPEC section 23.1). The calls to the models are saved
+    /// already, so a failure here loses none of them.
+    /// </summary>
+    private async Task<ChatConversation> Save(
+        ChatConversation? conversation,
+        AskChatCommand command,
+        string text,
+        ChatOutcome outcome,
+        IReadOnlyList<ChatSourceDto> sources,
+        IReadOnlyList<ChatSearchDto> searches,
+        IReadOnlyList<ChatFiguresDto> figures,
+        ChatTokensDto tokens,
+        DateTimeOffset askedAt,
+        CancellationToken ct)
+    {
+        var question = new ChatQuestion(
+            command.Question,
+            command.IncludeArchived,
+            text,
+            outcome,
+            SavedLists.Write(sources),
+            SavedLists.Write(searches),
+            SavedLists.Write(figures),
+            tokens.Search,
+            tokens.Input,
+            tokens.Output,
+            askedAt);
+        if (conversation is null)
+        {
+            conversation = new ChatConversation(currentUser.Id, question);
+            db.ChatConversations.Add(conversation);
+        }
+        else
+        {
+            conversation.Add(question);
+        }
+
+        await db.SaveChangesAsync(ct);
+        return conversation;
     }
 
     /// <summary>

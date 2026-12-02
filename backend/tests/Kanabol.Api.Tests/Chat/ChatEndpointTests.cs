@@ -10,15 +10,17 @@ using Kanabol.Application.Features.Chat.Tools;
 using Kanabol.Application.Features.Search.Commands.EmbedTasks;
 using Kanabol.Domain.Authorization;
 using Kanabol.Tests.Shared.Fakes;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Kanabol.Api.Tests.Chat;
 
 /// <summary>
-/// SPEC section 20: POST /api/chat/answers, for chat.use, answers one question with the text, how it ended, the
-/// sources, the searches and the tokens. 409 Chat.TurnedOff with the chat off, 503 Chat.ModelFailed when the model
-/// doesn't answer, 400 without a question, and no text of the question or of the answer in the logs. Against the
-/// second API, which has the chat on with the tests' fake models.
+/// SPEC sections 20 and 23.1: POST /api/chat/answers, for chat.use, answers one question with the text, how it
+/// ended, the sources, the searches, the tokens and the conversation it was saved in. Someone else's conversation is
+/// 404, 409 Chat.TurnedOff with the chat off, 503 Chat.ModelFailed when the model doesn't answer, 400 without a
+/// question, and no text of the question or of the answer in the logs. Against the second API, which has the chat
+/// on with the tests' fake models.
 /// </summary>
 public sealed class ChatEndpointTests(ApiFixture api) : ProjectApiTest(api)
 {
@@ -124,6 +126,41 @@ public sealed class ChatEndpointTests(ApiFixture api) : ProjectApiTest(api)
         figures[1].GetProperty("kind").GetString().Should().Be("tasks_now");
         figures[1].GetProperty("from").ValueKind.Should().Be(JsonValueKind.Null);
         json.RootElement.GetProperty("searches").GetArrayLength().Should().Be(0);
+    }
+
+    // SPEC section 23.1: the answered question is saved, and the answer says in which conversation.
+    [Fact]
+    public async Task Ask_SavesTheQuestion_AndTellsItsConversation_WhichTheNextQuestionCanName()
+    {
+        var token = await TokenWith(Permissions.ChatUse);
+        Model.Answer("Primul.").Answer("Al doilea.");
+
+        var first = await Post(_chatting, token, new { question = "Prima întrebare" });
+        using var firstJson = await JsonFrom(first);
+        var conversationId = firstJson.RootElement.GetProperty("conversationId").GetGuid();
+        var second = await Post(_chatting, token, new { question = "A doua întrebare", conversationId });
+
+        second.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var secondJson = await JsonFrom(second);
+        secondJson.RootElement.GetProperty("conversationId").GetGuid().Should().Be(conversationId);
+        await using var db = Api.Postgres.CreateContext();
+        (await db.ChatQuestions.CountAsync(question => question.ConversationId == conversationId)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Ask_WithSomeoneElsesConversation_Returns404_AndAsksNoModel()
+    {
+        var owner = await TokenWith(Permissions.ChatUse);
+        var other = await TokenWith(Permissions.ChatUse);
+        Model.Answer("Al proprietarului.");
+        using var theirs = await JsonFrom(await Post(_chatting, owner, new { question = "Întrebarea lui" }));
+        var conversationId = theirs.RootElement.GetProperty("conversationId").GetGuid();
+
+        var response = await Post(_chatting, other, new { question = "Ce a întrebat?", conversationId });
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await CodeFrom(response)).Should().Be("Chat.ConversationNotFound");
+        Model.Calls.Should().ContainSingle("only the owner's question reached the model");
     }
 
     [Fact]
