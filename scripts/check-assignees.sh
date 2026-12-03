@@ -972,12 +972,13 @@ migration_tests_pass() {
     AddTaskAssigneesMigrationTests.Migrate_BackFromSeveralAssignees_KeepsTheFirstOneAssignedOfEachTask
 }
 
-# check-tasks.sh and check-board.sh call the new API, and check-backend.sh probes the new schema.
+# check-tasks.sh and check-board.sh call the new API, and check-backend.sh probes the new schema. Its list of the
+# migrated tables is looked up by its first table, since later tables come in beside task_assignees.
 the_other_checks_follow() {
   lacks '/assignee"|\\"assigneeId\\":\\"|"assigneeId":null|assignee_id FROM task_items|"assignee":' scripts/check-tasks.sh scripts/check-board.sh &&
     lacks 'fk_task_items_users_assignee_id|AssigneeId' scripts/check-backend.sh &&
     in_file 'Has("CREATE TABLE task_assignees (");' scripts/check-backend.sh &&
-    in_file '"roles", "task_assignees", "task_history_entries"' scripts/check-backend.sh &&
+    grep -qE 'string\[\] expected = \["__EFMigrationsHistory", .*"task_assignees"' scripts/check-backend.sh &&
     in_file 'PUT "/api/tasks/$edt_task/assignees"' scripts/check-tasks.sh
 }
 
