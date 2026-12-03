@@ -7,7 +7,7 @@ paths:
 
 ## Chat
 
-One question, one answer, with no history (`docs/SPEC.md` §20), off unless `Chat:Enabled` is true.
+One question, one answer, with no history sent to the model (`docs/SPEC.md` §20), off unless `Chat:Enabled` is true. Each answered question is saved in a conversation of its asker's, every call to a model has its cost, and a monthly limit stops the chat (§23). Its checks are `scripts/check-chat.sh`: 7 for the conversations, 8 for the costs and the limit.
 
 | Endpoint                              | Does                                                                                                                                                                                                                                                                                                                                                                     | Needs        |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |

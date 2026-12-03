@@ -1,6 +1,7 @@
 #!/bin/sh
-# Acceptance checks for the chat's first answer, its figures, people's aliases and the prompt cache (groups 26,
-# 27, 31 and 28 in the project's Tasks.md; docs/SPEC.md §20, §21, §22, §23.7, §14.7).
+# Acceptance checks for the chat's first answer, its figures, people's aliases, the saved conversations, the
+# costs and the monthly limit (groups 26, 27, 31 and 28 in the project's Tasks.md; docs/SPEC.md §20, §21, §22,
+# §23, §14.7).
 # The tests hold the rules, so these checks run them, and add what they can't see: the real API process on a
 # real PostgreSQL with pgvector, its Claude API client talking HTTP to a stand-in for the chat model, its
 # Azure client to a stand-in for Azure, its tables and its logs.
@@ -46,6 +47,32 @@
 #      run on the names, so the report's count is the page's; the answer, the figures and the searches have the
 #      names; the log holds no name and no alias, and says how many names went as aliases. Docker,
 #      PostgreSQL, Node.
+#   7  the saved conversations (group 28; docs/SPEC.md §23.1): their tests, then, on the same API and stand-ins,
+#      a question with no conversation starts one, its asker's, titled with the question, and one that names it
+#      joins it; the conversation gives each question back as it was answered, text, outcome, sources, searches,
+#      figures and tokens, a RoundLimit too, with people's names and never an alias; the list is the asker's
+#      own, the latest question first, in pages; someone else, an Admin too, gets 404 Chat.ConversationNotFound
+#      on reading, asking into it and deleting, as for one that doesn't exist, with no call to the model; when
+#      the model fails after a tool ran, nothing is saved and the calls it answered stay in chat_calls and
+#      embedding_calls; a deleted conversation is gone with its questions, and the calls' rows and their costs
+#      stay; the log holds no question, answer or title, only the id of the deleted one. Docker, PostgreSQL,
+#      Node.
+#   8  the costs and the monthly limit (group 28; docs/SPEC.md §23.2 to §23.5): their tests, then, on the same
+#      API and stand-ins, every call's row has the cost its tokens make at the prices these checks set, each
+#      kind of token at its own, a search of three tokens kept exact; a saved question's cost is the sum of its
+#      calls, and no answer shows a cost; GET /api/chat/costs gives, by day, what the rows add up to, cut on
+#      Europe/Bucharest's days, and, by month, a call from before the prices with its tokens and no money; the
+#      current month is under the limit. Then the API starts again with the limit under what the month cost: the
+#      worker still vectorizes a task made before, the chat answers 409 Chat.MonthlyLimitReached, with no amount,
+#      no call to either stand-in and nothing saved, the trial search still answers and counts, and the
+#      calculator says the limit is reached. At the end the API starts with no chat setting, where the
+#      calculator and the conversations still answer and the limit is empty. Docker, PostgreSQL, Node.
+#   9  the documents of group 28: docs/SPEC.md §23 and the backend notes name the routes, the errors and the
+#      tables, compose.yaml and .env.example the prices and the limit, the roles screen chat.costs, and the two
+#      scripts that list the tables have the new ones. Only files.
+#
+# Tasks 2 to 8 share one database and build on each other's work, so they are meant in this order: 2 counts
+# the first calls, and 8 leaves the API with the chat off.
 #
 # PostgreSQL means one with the pgvector extension installed, whose user may create databases, with its
 # connection string in KANABOL_CHECK_DB or else in the API's user secrets (ConnectionStrings:Default); each
@@ -83,6 +110,16 @@ new_admin_password='alta parola pentru verificari'
 # The keys the API sends the stand-ins, which no log may hold.
 probe_key=probe-key-that-no-log-may-hold
 chat_key=chat-key-that-no-log-may-hold
+# What the API is told a million tokens cost, in dollars: the chat's read, written, written into the prompt
+# cache and read from it, and the embedding model's. And two monthly limits: one no run reaches, and one under
+# what a single question costs.
+price_input=3
+price_output=15
+price_cache_write=3.75
+price_cache_read=0.3
+price_embedding=0.02
+monthly_limit=50
+low_limit=0.000001
 
 check() { # check <description> <command...>
   description=$1
@@ -463,7 +500,7 @@ api_is_up() {
 # "de" and "in", and no period. Any other question gets search_tasks with the question as its text. A
 # conversation that ends in tool results gets a text naming the keys in them, except BETA's, plus ZZZ-999, which
 # no tool gave, and every alias (Om-1) it was sent. A question with "fara sfarsit" in it gets a request for the
-# tool every time. It keeps a prompt cache as the Claude API does: with the instructions' last block marked, the
+# tool every time, and one with "cade la urma" gets the tool and then, with its results, a 500. It keeps a prompt cache as the Claude API does: with the instructions' last block marked, the
 # tools and the instructions are written into it the first time and read from it after, their tokens apart from
 # input_tokens; a token is four characters. One line per call goes in the chat-requests file: the path, the key and
 # counts, the cache's marks and tokens, and whether the instructions hold the question or a task's text, but no
@@ -512,6 +549,11 @@ http.createServer((req, res) => {
     const question = text(request.messages[0].content);
     const last = request.messages[request.messages.length - 1];
     const results = Array.isArray(last.content) ? last.content.filter((block) => block.type === 'tool_result') : [];
+    if (question.includes('cade la urma') && results.length > 0) {
+      note({ ...seen, failed: true });
+      res.writeHead(500, { 'content-type': 'application/json' });
+      return res.end('{"type":"error","error":{"type":"api_error","message":"the stand-in fails at the end"}}');
+    }
     const input = Math.ceil(body.length / 4);
     const instructions = Array.isArray(request.system) ? request.system : [];
     const marked = instructions.length > 0 && JSON.stringify(instructions[instructions.length - 1].cache_control) === '{"type":"ephemeral"}';
@@ -584,16 +626,18 @@ JS
   : >"$stand_in_dir/chat-requests"
 }
 
-# The API with the vectorization and the chat on, each sent to its stand-in, with two rounds of tools at most.
-# The worker's interval is an hour, so it runs at start and not again while the checks look.
-chat_api_is_up() {
+# The API with the vectorization and the chat on, each sent to its stand-in, with two rounds of tools at most
+# and the monthly limit given, or else one no run reaches. The worker's interval is an hour, so it runs at start
+# and not again while the checks look.
+chat_api_is_up() { # chat_api_is_up [monthly limit]
   stand_in_is_up && chat_stand_in_is_up || return 1
-  start_api Embeddings__Enabled=true Embeddings__Model=probe-model Embeddings__UsdPerMillionTokens=0.02 \
+  start_api Embeddings__Enabled=true Embeddings__Model=probe-model Embeddings__UsdPerMillionTokens=$price_embedding \
     Embeddings__Azure__Endpoint="http://127.0.0.1:$stand_in_port" Embeddings__Azure__Deployment=probe-deployment \
     Embeddings__Azure__ApiKey=$probe_key Embeddings__Interval=01:00:00 \
-    Chat__Enabled=true Chat__Model=probe-chat-model Chat__InputUsdPerMillionTokens=3 Chat__OutputUsdPerMillionTokens=15 \
-    Chat__CacheWriteUsdPerMillionTokens=3.75 Chat__CacheReadUsdPerMillionTokens=0.3 Chat__MonthlyLimitUsd=50 \
-    Chat__MaxToolRounds=2 \
+    Chat__Enabled=true Chat__Model=probe-chat-model \
+    Chat__InputUsdPerMillionTokens=$price_input Chat__OutputUsdPerMillionTokens=$price_output \
+    Chat__CacheWriteUsdPerMillionTokens=$price_cache_write Chat__CacheReadUsdPerMillionTokens=$price_cache_read \
+    Chat__MonthlyLimitUsd="${1:-$monthly_limit}" Chat__MaxToolRounds=2 \
     Chat__Anthropic__Endpoint="http://127.0.0.1:$chat_port" Chat__Anthropic__ApiKey=$chat_key
 }
 
@@ -602,8 +646,21 @@ chat_seen() { # chat_seen <JavaScript expression on r, the chat stand-in's lines
     console.log(eval(process.argv[2]))" "$(native "$stand_in_dir/chat-requests")" "$1" | tr -d '\r'
 }
 
-ask() { # ask <question> [includeArchived]: the answer in the scratch folder, prints the status
-  as "$admin_token" POST /api/chat/answers "{\"question\":\"$1\",\"includeArchived\":${2:-false}}"
+ask() { # ask <question> [includeArchived] [conversation id]: the answer in the scratch folder, prints the status
+  as "$admin_token" POST /api/chat/answers \
+    "{\"question\":\"$1\",\"includeArchived\":${2:-false}${3:+,\"conversationId\":\"$3\"}}"
+}
+
+lines_of() { # lines_of <file>: how many lines it has, as a bare number
+  echo $(($(wc -l <"$1")))
+}
+
+same_numbers() { # same_numbers <a|b|c> <a|b|c>: the same numbers, however each side writes them
+  node -e "const [a, b] = process.argv.slice(1, 3).map((line) => line.split('|').map(Number));
+    if (a.length !== b.length || a.some((n, i) => Number.isNaN(n) || n !== b[i])) {
+      console.log('expected ' + process.argv[1] + ', got ' + process.argv[2]);
+      process.exit(1);
+    }" "$1" "$2"
 }
 
 # ---- Task 1: the tests and the switch.
@@ -688,10 +745,12 @@ chat_work_is_there() {
   make_task "$beta_id" 'Copii de siguranta in alta locatie' null
 }
 
+# The five tasks have their vectors. Later tasks make others, which the worker finds at a later start.
 chat_is_ready() {
   chat_work_is_there || return 1
   chat_api_is_up && worker_ran || return 1
-  is 5 "$(in_db "SELECT count(*) FROM task_embeddings WHERE model = 'probe-model'")"
+  is 5 "$(in_db "SELECT count(*) FROM task_embeddings e JOIN task_items t ON t.id = e.task_id
+    WHERE e.model = 'probe-model' AND t.project_id IN ('$alfa_id', '$beta_id')")"
 }
 
 # The four tasks that aren't archived come back. The stand-in names ALFA's and leaves BETA-1 out, so BETA-1 is
@@ -1043,6 +1102,17 @@ task_5() {
 # ---- Task 6: people's aliases (group 31).
 
 stefan_name='Ștefan Pădure'
+stefan_password='o parola doar pentru verificari'
+
+# The second user, an Admin as the first: the one user with a name to hide and, for the conversations of task
+# 7, someone else.
+stefan_is_there() {
+  [ -n "${stefan_id:-}" ] && return 0
+  admin_is_ready || return 1
+  admin_role=$(in_db "SELECT id FROM roles WHERE name = 'Admin'")
+  status_is 201 "$(as "$admin_token" POST /api/users "{\"email\":\"stefan@kanabol.local\",\"displayName\":\"$stefan_name\",\"roleId\":\"$admin_role\",\"initialPassword\":\"$stefan_password\"}")" || return 1
+  stefan_id=$(body_field id)
+}
 
 aliases_tests_pass() {
   tests_pass Kanabol.Application.Tests "$(classes ChatAliasesTests AskChatAliasesTests)" 55
@@ -1053,12 +1123,7 @@ aliases_tests_pass() {
 # run, so neither has a vector, which no question here needs.
 aliases_work_is_there() {
   [ -n "${gama_id:-}" ] && return 0
-  chat_is_ready || return 1
-  if [ -z "${stefan_id:-}" ]; then
-    admin_role=$(in_db "SELECT id FROM roles WHERE name = 'Admin'")
-    status_is 201 "$(as "$admin_token" POST /api/users "{\"email\":\"stefan@kanabol.local\",\"displayName\":\"$stefan_name\",\"roleId\":\"$admin_role\",\"initialPassword\":\"o parola doar pentru verificari\"}")" || return 1
-    stefan_id=$(body_field id)
-  fi
+  chat_is_ready && stefan_is_there || return 1
   make_project GAMA 'Proba Gama' || return 1
   status_is 201 "$(as "$admin_token" POST "/api/projects/$project_id/members" "{\"userId\":\"$stefan_id\",\"role\":\"Member\"}")" || return 1
   make_task "$project_id" 'Factura pentru client' "\"$stefan_name o trimite vineri.\"" "$stefan_id" || return 1
@@ -1176,8 +1241,471 @@ task_6() {
   check "docs/SPEC.md has §22.1 to §22.6, and the backend notes the aliases" spec_has_the_aliases
 }
 
+# ---- Task 7: the saved conversations (group 28).
+
+conversations_tests_pass() {
+  tests_pass Kanabol.Domain.Tests "$(classes ChatConversationTests ChatQuestionTests)" 26 || return 1
+  tests_pass Kanabol.Application.Tests \
+    "$(classes ChatConversationPersistenceTests AskChatConversationTests ChatConversationsTests)" 33 || return 1
+  tests_pass Kanabol.Api.Tests "$(classes ChatConversationsEndpointTests)" 4
+}
+
+# The first question of these checks' own conversation, of the backup topic, so its search finds ALFA-1.
+conversation_is_started() {
+  chat_is_ready || return 1
+  [ -n "${talk_id:-}" ] && return 0
+  status_is 200 "$(ask 'backup pentru conversatie')" || return 1
+  cp "$scratch/body" "$scratch/talk-1.json"
+  talk_id=$(body_field conversationId)
+  [ -n "$talk_id" ]
+}
+
+read_conversation() { # read_conversation <id>: the conversation in the scratch folder, prints the status
+  as "$admin_token" GET "/api/chat/conversations/$1"
+}
+
+# Whether the conversation read last gives a question back as its answer gave it: prints same, or the fields
+# that differ. jsonb keeps the content and not the order of the keys, so the keys are compared sorted.
+as_answered() { # as_answered <file of the answer> <place of the question in the conversation, from 0>
+  node -e "const read = (file) => JSON.parse(require('fs').readFileSync(file, 'utf8'));
+    const plain = (value) => Array.isArray(value) ? value.map(plain) : value && typeof value === 'object'
+      ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, plain(value[key])])) : value;
+    const answer = read(process.argv[1]);
+    const saved = read(process.argv[2]).questions[Number(process.argv[3])] || {};
+    const differ = ['text', 'outcome', 'sources', 'searches', 'figures', 'tokens']
+      .filter((name) => answer[name] === undefined || JSON.stringify(plain(answer[name])) !== JSON.stringify(plain(saved[name])));
+    console.log(differ.join() || 'same')" "$(native "$1")" "$(native "$scratch/body")" "$2" | tr -d '\r'
+}
+
+question_starts_a_conversation() {
+  conversation_is_started || return 1
+  is "$admin_id|backup pentru conversatie|1" "$(in_db "SELECT c.user_id, c.title,
+    (SELECT count(*) FROM chat_questions q WHERE q.conversation_id = c.id AND q.asked_at = c.started_at)
+    FROM chat_conversations c WHERE c.id = '$talk_id'")" || return 1
+  status_is 200 "$(read_conversation "$talk_id")" || return 1
+  is "$talk_id|backup pentru conversatie|backup pentru conversatie|false|Answered|true|same" \
+    "$(json "[b.id, b.title, b.questions[0].question, b.questions[0].includeArchived, b.questions[0].outcome,
+      b.questions[0].sources.some(s => s.key === 'ALFA-1')].join('|')")|$(as_answered "$scratch/talk-1.json" 0)"
+}
+
+# The second question is one of figures, with the archived ones asked for. The title stays the first question's.
+question_joins_its_conversation() {
+  conversation_is_started || return 1
+  status_is 200 "$(ask 'cate task-uri sunt in ALFA' true "$talk_id")" || return 1
+  cp "$scratch/body" "$scratch/talk-2.json"
+  is "$talk_id|1" "$(json "[b.conversationId, b.figures.length].join('|')")" || return 1
+  status_is 200 "$(read_conversation "$talk_id")" || return 1
+  is 'backup pentru conversatie|backup pentru conversatie,cate task-uri sunt in ALFA|false,true|true|true|same|same' \
+    "$(json "[b.title, b.questions.slice(0, 2).map(q => q.question).join(), b.questions.slice(0, 2).map(q => q.includeArchived).join(),
+      Date.parse(b.questions[0].askedAt) < Date.parse(b.questions[1].askedAt),
+      b.startedAt === b.questions[0].askedAt && b.lastAskedAt === b.questions.at(-1).askedAt].join('|')")|$(as_answered "$scratch/talk-1.json" 0)|$(as_answered "$scratch/talk-2.json" 1)"
+}
+
+# Three rounds of tools end as RoundLimit, with no text: an answer too, so it is saved as it was given.
+round_limit_is_saved() {
+  conversation_is_started || return 1
+  status_is 200 "$(ask 'conversatie fara sfarsit' false "$talk_id")" || return 1
+  cp "$scratch/body" "$scratch/talk-limit.json"
+  is "RoundLimit||$talk_id" "$(json "[b.outcome, b.text, b.conversationId].join('|')")" || return 1
+  status_is 200 "$(read_conversation "$talk_id")" || return 1
+  place=$(json "b.questions.length - 1")
+  is 'conversatie fara sfarsit|RoundLimit|same' \
+    "$(json "[b.questions.at(-1).question, b.questions.at(-1).outcome].join('|')")|$(as_answered "$scratch/talk-limit.json" "$place")"
+}
+
+# ALFA-1 is the Administrator's. The model gets the question and the task with an alias in his place, and the
+# stand-in writes back every alias it got; what is saved is what the asker wrote and read.
+saved_with_names_not_aliases() {
+  conversation_is_started || return 1
+  status_is 200 "$(ask 'ce e cu ALFA-1 pentru Administrator' false "$talk_id")" || return 1
+  is true "$(json "b.text.includes('Administrator')")" || return 1
+  in_file 'ce e cu ALFA-1 pentru Om-' "$stand_in_dir/chat-bodies" || {
+    echo "the model didn't get the question with an alias"
+    return 1
+  }
+  is 'ce e cu ALFA-1 pentru Administrator|True|0|0' "$(in_db "SELECT question, position('Administrator' in answer) > 0
+    FROM chat_questions WHERE conversation_id = '$talk_id' ORDER BY asked_at DESC LIMIT 1")|$(in_db "SELECT count(*) FROM chat_questions
+    WHERE concat(question, answer, sources, searches, figures) ~ 'Om-[0-9]'")|$(in_db "SELECT count(*) FROM chat_conversations WHERE title ~ 'Om-[0-9]'")"
+}
+
+# A second conversation, asked later, comes first. A conversation of the list has no question's text but its title.
+list_is_the_askers_latest_first() {
+  conversation_is_started || return 1
+  status_is 200 "$(ask 'factura pentru alta conversatie')" || return 1
+  later_talk_id=$(body_field conversationId)
+  own=$(in_db "SELECT count(*) FROM chat_conversations WHERE user_id = '$admin_id'")
+  status_is 200 "$(as "$admin_token" GET '/api/chat/conversations?page=1&pageSize=1')" || return 1
+  is "1|1|$own|1|$later_talk_id|factura pentru alta conversatie|1|id,lastAskedAt,questionCount,startedAt,title" \
+    "$(json "[b.page, b.pageSize, b.totalCount, b.items.length, b.items[0].id, b.items[0].title, b.items[0].questionCount,
+      Object.keys(b.items[0]).sort().join()].join('|')")" || return 1
+  status_is 200 "$(as "$admin_token" GET '/api/chat/conversations?page=2&pageSize=1')" || return 1
+  is "$talk_id|$(in_db "SELECT count(*) FROM chat_questions WHERE conversation_id = '$talk_id'")" \
+    "$(json "[b.items[0].id, b.items[0].questionCount].join('|')")"
+}
+
+# Ștefan Pădure, past his forced password change. He is an Admin, and the conversation is the first Admin's.
+stefan_is_signed_in() {
+  stefan_is_there || return 1
+  [ -n "${stefan_token:-}" ] && return 0
+  status_is 200 "$(login stefan@kanabol.local "$stefan_password")" || return 1
+  forced=$(body_field accessToken)
+  status_is 200 "$(as "$forced" POST /api/auth/change-password \
+    "{\"currentPassword\":\"$stefan_password\",\"newPassword\":\"$new_admin_password\"}")" || return 1
+  stefan_token=$(body_field accessToken)
+  [ -n "$stefan_token" ]
+}
+
+# Someone else's conversation reads as one that doesn't exist, with the same words, and asking into it calls no
+# model and saves nothing. His own list is empty: every question of this run was the first Admin's.
+someone_else_gets_404() {
+  conversation_is_started && stefan_is_signed_in || return 1
+  questions=$(in_db "SELECT count(*) FROM chat_questions")
+  model_calls=$(lines_of "$stand_in_dir/chat-requests")
+  code_is 404 Chat.ConversationNotFound "$(as "$stefan_token" GET "/api/chat/conversations/$talk_id")" || return 1
+  someone_elses=$(json "b.detail")
+  code_is 404 Chat.ConversationNotFound "$(as "$stefan_token" POST /api/chat/answers \
+    "{\"question\":\"backup in conversatia altcuiva\",\"conversationId\":\"$talk_id\"}")" || return 1
+  code_is 404 Chat.ConversationNotFound "$(as "$stefan_token" DELETE "/api/chat/conversations/$talk_id")" || return 1
+  code_is 404 Chat.ConversationNotFound "$(read_conversation 00000000-0000-7000-8000-000000000000)" || return 1
+  is "$someone_elses" "$(json "b.detail")" || return 1
+  status_is 200 "$(as "$stefan_token" GET /api/chat/conversations)" || return 1
+  is "0|0|$questions|$model_calls|1" "$(json "[b.totalCount, b.items.length].join('|')")|$(in_db "SELECT count(*) FROM chat_questions")|$(lines_of "$stand_in_dir/chat-requests")|$(in_db "SELECT count(*) FROM chat_conversations WHERE id = '$talk_id'")"
+}
+
+# The stand-in asks for the search, the search runs, and then the stand-in fails: two calls were paid, to the
+# chat model and to the embedding model, and no answer came. Their rows are there, and no conversation is.
+failure_saves_nothing_and_keeps_the_calls() {
+  conversation_is_started || return 1
+  saved=$(in_db "SELECT (SELECT count(*) FROM chat_conversations) + (SELECT count(*) FROM chat_questions)")
+  chat_calls=$(in_db "SELECT count(*) FROM chat_calls WHERE cost_usd > 0")
+  searches=$(in_db "SELECT count(*) FROM embedding_calls WHERE purpose = 'Search' AND cost_usd > 0")
+  code_is 503 Chat.ModelFailed "$(ask 'backup care cade la urma')" || return 1
+  is "$saved|$((chat_calls + 1))|$((searches + 1))" "$(in_db "SELECT (SELECT count(*) FROM chat_conversations) + (SELECT count(*) FROM chat_questions)")|$(in_db "SELECT count(*) FROM chat_calls WHERE cost_usd > 0")|$(in_db "SELECT count(*) FROM embedding_calls WHERE purpose = 'Search' AND cost_usd > 0")"
+}
+
+# What the calls cost, to the last digit: the rows of both tables, counted and added up.
+calls_and_costs() {
+  in_db "SELECT concat_ws('/', (SELECT count(*) FROM chat_calls), (SELECT sum(cost_usd) FROM chat_calls),
+    (SELECT count(*) FROM embedding_calls), (SELECT sum(cost_usd) FROM embedding_calls))"
+}
+
+# The last check of the conversation: it is gone for good, for its owner too, and the next check starts another.
+deleted_conversation_is_gone_and_its_costs_stay() {
+  conversation_is_started || return 1
+  paid=$(calls_and_costs)
+  [ "$(in_db "SELECT count(*) FROM chat_questions WHERE conversation_id = '$talk_id'")" -ge 1 ] || {
+    echo "the conversation has no question to lose"
+    return 1
+  }
+  status_is 204 "$(as "$admin_token" DELETE "/api/chat/conversations/$talk_id")" || return 1
+  deleted_talk_id=$talk_id
+  talk_id=
+  code_is 404 Chat.ConversationNotFound "$(read_conversation "$deleted_talk_id")" || return 1
+  code_is 404 Chat.ConversationNotFound "$(as "$admin_token" DELETE "/api/chat/conversations/$deleted_talk_id")" || return 1
+  code_is 404 Chat.ConversationNotFound "$(ask 'backup pentru conversatie' false "$deleted_talk_id")" || return 1
+  status_is 200 "$(as "$admin_token" GET '/api/chat/conversations?pageSize=100')" || return 1
+  is "false|0|0|$paid" "$(json "b.items.some(c => c.id === '$deleted_talk_id')")|$(in_db "SELECT count(*) FROM chat_conversations
+    WHERE id = '$deleted_talk_id'")|$(in_db "SELECT count(*) FROM chat_questions WHERE conversation_id = '$deleted_talk_id'")|$(calls_and_costs)"
+}
+
+# No question, answer or title, which is the first question; the delete leaves a line with the id.
+conversations_log_holds_no_text() {
+  touch "$scratch/api-earlier.log"
+  for text in 'pentru conversatie' 'alta conversatie' 'conversatia altcuiva' 'cade la urma' 'conversatie fara sfarsit' 'pentru Administrator'; do
+    lacks "$text" "$api_log" "$scratch/api-earlier.log" || return 1
+  done
+  cat "$api_log" "$scratch/api-earlier.log" >"$scratch/api-all.log"
+  file_has "$scratch/api-all.log" '"@mt":"Chat conversation {ConversationId} deleted with its questions"' \
+    "\"ConversationId\":\"${deleted_talk_id:-no conversation was deleted}\""
+}
+
+task_7() {
+  echo "28.7 The saved conversations, on the real API against stand-ins for the chat model and for Azure"
+  check "Docker is running" docker_is_running
+  check "the tests of the conversations, of saving a question and of reading and deleting pass" conversations_tests_pass
+  check "a question with no conversation starts one, its asker's, and is saved as it was answered" question_starts_a_conversation
+  check "a question that names its conversation joins it, in order, under the first question's title" question_joins_its_conversation
+  check "an answer that ended as RoundLimit is saved too" round_limit_is_saved
+  check "what is saved has people's names, as the asker wrote and read them, and never an alias" saved_with_names_not_aliases
+  check "the list is the asker's own, the latest question first, in pages, with no question's text" list_is_the_askers_latest_first
+  check "someone else, an Admin too, gets 404 as for one that doesn't exist, and asking into it calls no model" someone_else_gets_404
+  check "when the model fails after a tool ran, nothing is saved and the calls it answered stay" failure_saves_nothing_and_keeps_the_calls
+  check "a deleted conversation is gone with its questions, and the calls' rows and costs stay" deleted_conversation_is_gone_and_its_costs_stay
+  check "the log holds no question, answer or title, only the deleted conversation's id" conversations_log_holds_no_text
+}
+
+# ---- Task 8: the costs and the monthly limit (group 28).
+
+costs_tests_pass() {
+  tests_pass Kanabol.Domain.Tests "$(classes TokenPriceTests)" 8 || return 1
+  tests_pass Kanabol.Application.Tests "$(classes CallCostPersistenceTests ChatCostsTests AskChatMonthlyLimitTests)" 36 || return 1
+  tests_pass Kanabol.Api.Tests "$(classes ChatCostsEndpointTests)" 8
+}
+
+# What every call of both tables cost so far, added up, as PostgreSQL writes a numeric.
+all_paid() {
+  in_db "SELECT ((SELECT coalesce(sum(cost_usd), 0) FROM chat_calls) + (SELECT coalesce(sum(cost_usd), 0) FROM embedding_calls))::text"
+}
+
+# One question with a search, asked under the limit, and what its calls cost: the difference the rows make.
+costs_work_is_there() {
+  chat_is_ready || return 1
+  [ -n "${paid_talk_id:-}" ] && return 0
+  paid_before=$(all_paid)
+  status_is 200 "$(ask 'backup de noapte')" || return 1
+  cp "$scratch/body" "$scratch/paid-answer.json"
+  paid_cost=$(in_db "SELECT ($(all_paid) - $paid_before)::text")
+  paid_talk_id=$(body_field conversationId)
+  [ -n "$paid_talk_id" ] && [ -n "$paid_cost" ]
+}
+
+# The cost is the tokens times the price of a million, each kind of the chat's tokens at its own price. The
+# arithmetic is PostgreSQL's, on exact numbers, and the prices are the ones the API was started with. The
+# question's three words are three tokens for the stand-in for Azure: 6 hundred-millionths of a dollar, kept whole.
+each_call_has_the_cost_of_its_tokens() {
+  costs_work_is_there || return 1
+  is 'True|True|True|0|0' "$(in_db "SELECT count(*) > 0, count(*) FILTER (WHERE cache_write_tokens > 0) > 0,
+    count(*) FILTER (WHERE cache_read_tokens > 0) > 0, count(*) FILTER (WHERE cost_usd IS NULL),
+    count(*) FILTER (WHERE cost_usd * 1000000 <> input_tokens * $price_input + output_tokens * $price_output
+      + cache_write_tokens * $price_cache_write + cache_read_tokens * $price_cache_read)
+    FROM chat_calls WHERE model = 'probe-chat-model'")" || return 1
+  is 'True|True|0|0|True' "$(in_db "SELECT count(*) FILTER (WHERE purpose = 'Search') > 0, count(*) FILTER (WHERE purpose = 'Vectorization') > 0,
+    count(*) FILTER (WHERE cost_usd IS NULL), count(*) FILTER (WHERE cost_usd * 1000000 <> tokens * $price_embedding),
+    count(*) FILTER (WHERE purpose = 'Search' AND tokens = 3 AND cost_usd = 0.00000006) > 0 FROM embedding_calls")"
+}
+
+# The saved question has the cost of its own calls, the chat's and the search's. No answer shows it.
+question_cost_is_the_sum_of_its_calls() {
+  costs_work_is_there || return 1
+  is "True|True" "$(in_db "SELECT cost_usd > 0, cost_usd = $paid_cost FROM chat_questions WHERE conversation_id = '$paid_talk_id'")" || return 1
+  ! grep -qi 'cost' "$scratch/paid-answer.json" || {
+    echo "the answer shows a cost"
+    return 1
+  }
+  status_is 200 "$(read_conversation "$paid_talk_id")" || return 1
+  ! grep -qi 'cost' "$scratch/body" || {
+    echo "the conversation shows a cost"
+    return 1
+  }
+}
+
+# The rows added up as the calculator's total has them: the chat's calls and its four kinds of tokens, the
+# searches and the vectorization, each with its dollars, then the dollars of all and the calls without a cost.
+totals_in_db() { # totals_in_db [condition on the rows]
+  in_db "SELECT concat_ws('|', c.calls, c.tin, c.tout, c.written, c.cached, c.cost, s.calls, s.tokens, s.cost,
+      v.calls, v.tokens, v.cost, c.cost + s.cost + v.cost, c.unpriced + s.unpriced + v.unpriced)
+    FROM (SELECT count(*) calls, coalesce(sum(input_tokens), 0) tin, coalesce(sum(output_tokens), 0) tout,
+        coalesce(sum(cache_write_tokens), 0) written, coalesce(sum(cache_read_tokens), 0) cached,
+        coalesce(sum(cost_usd), 0) cost, count(*) FILTER (WHERE cost_usd IS NULL) unpriced
+      FROM chat_calls WHERE ${1:-true}) c,
+      (SELECT count(*) calls, coalesce(sum(tokens), 0) tokens, coalesce(sum(cost_usd), 0) cost,
+        count(*) FILTER (WHERE cost_usd IS NULL) unpriced FROM embedding_calls WHERE purpose = 'Search' AND ${1:-true}) s,
+      (SELECT count(*) calls, coalesce(sum(tokens), 0) tokens, coalesce(sum(cost_usd), 0) cost,
+        count(*) FILTER (WHERE cost_usd IS NULL) unpriced FROM embedding_calls WHERE purpose = 'Vectorization' AND ${1:-true}) v"
+}
+
+# The same numbers, in the same order, from one period of the calculator's answer: p is that period.
+period_numbers="[p.chat.calls, p.chat.inputTokens, p.chat.outputTokens, p.chat.cacheWriteTokens, p.chat.cacheReadTokens, p.chat.costUsd,
+  p.search.calls, p.search.tokens, p.search.costUsd, p.vectorization.calls, p.vectorization.tokens, p.vectorization.costUsd,
+  p.costUsd, p.callsWithoutCost].join('|')"
+
+# The rows of the current month, on the clock of Europe/Bucharest, the API's default zone.
+this_month="called_at >= date_trunc('month', now() AT TIME ZONE 'Europe/Bucharest') AT TIME ZONE 'Europe/Bucharest'"
+
+read_costs() { # read_costs [query]: the calculator's answer in the scratch folder, prints the status
+  as "$admin_token" GET "/api/chat/costs${1:+?$1}"
+}
+
+# Yesterday, today and tomorrow in Europe/Bucharest, so a run over midnight still has its rows inside. Each day
+# is there, with or without calls, and the days that have chat calls are the ones PostgreSQL puts the rows on.
+calculator_by_day_is_the_rows() {
+  costs_work_is_there || return 1
+  days=$(node -e "const day = (ahead) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Bucharest' }).format(Date.now() + ahead * 86400000);
+    console.log(day(-1) + '|' + day(0) + '|' + day(1))" | tr -d '\r')
+  status_is 200 "$(read_costs "by=day&from=${days%%|*}&to=${days##*|}")" || return 1
+  is "Day|Europe/Bucharest|${days%%|*}|${days##*|}|$days|true" "$(json "[b.by, b.timeZone, b.from, b.to, b.periods.map(p => p.from).join('|'),
+    b.periods.every(p => p.from === p.to)].join('|')")" || return 1
+  same_numbers "$(totals_in_db "called_at > now() - interval '1 day'")" "$(json "const p = b.total; $period_numbers")" || return 1
+  is "$(in_db "SELECT string_agg(day || ':' || calls, ',' ORDER BY day) FROM (SELECT to_char(called_at AT TIME ZONE 'Europe/Bucharest', 'YYYY-MM-DD') AS day,
+    count(*) AS calls FROM chat_calls WHERE called_at > now() - interval '1 day' GROUP BY 1) days")" \
+    "$(json "b.periods.filter(p => p.chat.calls > 0).map(p => p.from + ':' + p.chat.calls).join()")"
+}
+
+# A call written before the prices, 40 days ago, with no cost: by month, with no period named, the calculator
+# shows the last 12 months, and that call in its month, with its tokens, counted apart and adding no money.
+call_without_a_cost_counts_no_money() {
+  costs_work_is_there || return 1
+  [ -n "${old_call_made:-}" ] || in_db "INSERT INTO chat_calls (id, model, input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, cost_usd, called_at)
+    VALUES (gen_random_uuid(), 'model-before-the-prices', 1000, 100, 0, 0, NULL, now() - interval '40 days')" || return 1
+  old_call_made=yes
+  status_is 200 "$(read_costs)" || return 1
+  month=$(in_db "SELECT to_char((now() - interval '40 days') AT TIME ZONE 'Europe/Bucharest', 'YYYY-MM')")
+  is 'Month|12|1|1|1|1000|100|0' "$(json "const p = b.periods.find(p => p.from.startsWith('$month')); [b.by, b.periods.length, b.total.callsWithoutCost,
+    p.callsWithoutCost, p.chat.calls, p.chat.inputTokens, p.chat.outputTokens, p.costUsd].join('|')")" || return 1
+  same_numbers "$(totals_in_db)" "$(json "const p = b.total; $period_numbers")"
+}
+
+month_numbers() { # the current month in the rows: its cost, as the calculator's currentMonth has it
+  in_db "SELECT ((SELECT coalesce(sum(cost_usd), 0) FROM chat_calls WHERE $this_month)
+    + (SELECT coalesce(sum(cost_usd), 0) FROM embedding_calls WHERE $this_month))::text"
+}
+
+# The month runs from its first day to its last, whatever period was asked for.
+current_month_is_under_the_limit() {
+  costs_work_is_there || return 1
+  status_is 200 "$(read_costs 'by=day&from=2026-01-01&to=2026-01-02')" || return 1
+  is "false|$(in_db "SELECT concat_ws('|', to_char(date_trunc('month', now() AT TIME ZONE 'Europe/Bucharest'), 'YYYY-MM-DD'),
+    to_char(date_trunc('month', now() AT TIME ZONE 'Europe/Bucharest') + interval '1 month' - interval '1 day', 'YYYY-MM-DD'))")" \
+    "$(json "[b.currentMonth.reached, b.currentMonth.from, b.currentMonth.to].join('|')")" || return 1
+  same_numbers "$(month_numbers)|$monthly_limit" "$(json "[b.currentMonth.costUsd, b.currentMonth.limitUsd].join('|')")"
+}
+
+calculator_needs_a_token() {
+  status_is 401 "$(send GET /api/chat/costs)"
+}
+
+# The API again, with the limit under what the month already cost. DELTA-1 is made before it, so it has no
+# vector: the worker's run at this start, over the limit, has to give it one. From here on no check may ask for
+# the API under the limit, which would start it once more.
+limit_is_low() {
+  if [ -z "${delta_task_id:-}" ]; then
+    costs_work_is_there || return 1
+    make_project DELTA 'Proba Delta' || return 1
+    make_task "$project_id" 'Concediu de vara' null || return 1
+    delta_task_id=$task_id
+    vectorizations=$(in_db "SELECT count(*) FROM embedding_calls WHERE purpose = 'Vectorization' AND cost_usd > 0")
+  fi
+  chat_api_is_up "$low_limit" && worker_ran
+}
+
+calculator_says_the_limit_is_reached() {
+  limit_is_low || return 1
+  status_is 200 "$(read_costs)" || return 1
+  is true "$(json "b.currentMonth.reached")" || return 1
+  same_numbers "$(month_numbers)|$low_limit" "$(json "[b.currentMonth.costUsd, b.currentMonth.limitUsd].join('|')")"
+}
+
+# DELTA-1 has its vector, made when the month's chat calls already cost more than the limit.
+vectorization_goes_on_over_the_limit() {
+  limit_is_low || return 1
+  is 'True|True' "$(in_db "SELECT (SELECT coalesce(sum(cost_usd), 0) FROM chat_calls WHERE called_at < e.embedded_at AND $this_month) >= $low_limit
+    FROM task_embeddings e WHERE e.task_id = '$delta_task_id'")|$(in_db "SELECT count(*) > $vectorizations FROM embedding_calls
+    WHERE purpose = 'Vectorization' AND cost_usd > 0")"
+}
+
+# Refused before anything else: neither stand-in hears of it, and no conversation, question or call is written.
+# The words give no amount. Naming a conversation of the asker's changes nothing.
+chat_stops_at_the_limit() {
+  limit_is_low || return 1
+  model_calls=$(lines_of "$stand_in_dir/chat-requests")
+  azure_calls=$(lines_of "$stand_in_dir/requests")
+  written=$(in_db "SELECT (SELECT count(*) FROM chat_conversations) + (SELECT count(*) FROM chat_questions) + (SELECT count(*) FROM chat_calls)")
+  code_is 409 Chat.MonthlyLimitReached "$(ask 'backup peste limita')" || return 1
+  is false "$(json "/[0-9]/.test(b.detail)")" || return 1
+  code_is 409 Chat.MonthlyLimitReached "$(ask 'backup peste limita' false "$paid_talk_id")" || return 1
+  is "$model_calls|$azure_calls|$written" "$(lines_of "$stand_in_dir/chat-requests")|$(lines_of "$stand_in_dir/requests")|$(in_db "SELECT (SELECT count(*) FROM chat_conversations)
+    + (SELECT count(*) FROM chat_questions) + (SELECT count(*) FROM chat_calls)")"
+}
+
+# The trial search asks the embedding model, not the chat's: it answers, and its call is one more row with a cost.
+search_goes_on_over_the_limit() {
+  limit_is_low || return 1
+  searches=$(in_db "SELECT count(*) FROM embedding_calls WHERE purpose = 'Search' AND cost_usd > 0")
+  status_is 200 "$(as "$admin_token" POST /api/search/tasks '{"question":"backup de noapte"}')" || return 1
+  is "$((searches + 1))" "$(in_db "SELECT count(*) FROM embedding_calls WHERE purpose = 'Search' AND cost_usd > 0")"
+}
+
+# The refusal's line has the month's cost and the limit, and no question; an answer's closing line has its cost.
+costs_log_holds_numbers_and_no_text() {
+  touch "$scratch/api-earlier.log"
+  lacks 'peste limita' "$api_log" "$scratch/api-earlier.log" || return 1
+  cat "$api_log" "$scratch/api-earlier.log" >"$scratch/api-all.log"
+  grep -F '"@mt":"The chat refused a question: this month' "$scratch/api-all.log" >"$scratch/refusals.log" || {
+    echo "no line of a refused question"
+    return 1
+  }
+  file_has "$scratch/refusals.log" '"CostUsd":' '"LimitUsd":' || return 1
+  grep -F '"@mt":"The chat ended as ' "$scratch/api-all.log" | grep -qF '"CostUsd":'
+}
+
+# As a server's .env leaves it, with no Chat and no Embeddings setting. The calculator asks no model, so it still
+# adds up every row, with no limit to hold them against; the conversations are still read; a question is refused.
+costs_answer_with_the_chat_off() {
+  [ -n "${paid_talk_id:-}" ] || costs_work_is_there || return 1
+  api_is_up || return 1
+  status_is 200 "$(read_costs)" || return 1
+  is 'null|false' "$(json "[String(b.currentMonth.limitUsd), b.currentMonth.reached].join('|')")" || return 1
+  same_numbers "$(totals_in_db)" "$(json "const p = b.total; $period_numbers")" || return 1
+  same_numbers "$(month_numbers)" "$(json "b.currentMonth.costUsd")" || return 1
+  status_is 200 "$(read_conversation "$paid_talk_id")" || return 1
+  code_is 409 Chat.TurnedOff "$(ask 'backup de noapte')"
+}
+
+task_8() {
+  echo "28.8 The costs and the monthly limit, on the real API against stand-ins for the chat model and for Azure"
+  check "Docker is running" docker_is_running
+  check "the tests of the prices, the costs on the rows, the calculator and the monthly limit pass" costs_tests_pass
+  check "every call's row has the cost of its tokens at the prices set, each kind at its own, kept exact" each_call_has_the_cost_of_its_tokens
+  check "a saved question's cost is the sum of its calls, and no answer shows a cost" question_cost_is_the_sum_of_its_calls
+  check "the calculator, by day, gives what the rows add up to, on the days of Europe/Bucharest" calculator_by_day_is_the_rows
+  check "a call from before the prices is in its month with its tokens, counted apart, and no money" call_without_a_cost_counts_no_money
+  check "the current month is held against the limit, and is under it" current_month_is_under_the_limit
+  check "without a token the calculator answers 401" calculator_needs_a_token
+  check "with the limit under the month's cost, the calculator says it is reached" calculator_says_the_limit_is_reached
+  check "over the limit the worker still vectorizes a task, and its call has a cost" vectorization_goes_on_over_the_limit
+  check "over the limit the chat answers 409 Chat.MonthlyLimitReached, calls no model and saves nothing" chat_stops_at_the_limit
+  check "over the limit the trial search still answers, and its call counts" search_goes_on_over_the_limit
+  check "the log has the refusal with the month's cost and the limit, each answer's cost, and no question" costs_log_holds_numbers_and_no_text
+  check "with the chat off the calculator and the conversations still answer, with no limit" costs_answer_with_the_chat_off
+}
+
+# ---- Task 9: the documents of group 28.
+
+spec_has_the_conversations_and_costs() {
+  file_has docs/SPEC.md '### 23.1 ' '### 23.2 ' '### 23.3 ' '### 23.4 ' '### 23.5 ' '### 23.6 ' '### 23.7 ' '### 23.8 ' \
+    'GET /api/chat/conversations' 'DELETE /api/chat/conversations/{id}' 'GET /api/chat/costs' 'Chat.ConversationNotFound' \
+    'Chat.MonthlyLimitReached' 'chat_conversations' 'chat_questions' 'cost_usd' 'Chat:MonthlyLimitUsd' 'cache_control'
+}
+
+backend_guide_has_the_conversations_and_costs() {
+  file_has "$backend_notes" 'GET /api/chat/conversations' 'DELETE /api/chat/conversations/{id}' 'GET /api/chat/costs' \
+    'Chat.ConversationNotFound' 'Chat.MonthlyLimitReached' 'ChatConversation' 'ChatMonthlyLimit' 'ICallTotals' 'TokenPrice' \
+    '7 is the saved conversations' '8 the costs and the monthly limit'
+}
+
+prices_and_limit_come_from_env() {
+  file_has compose.yaml 'Embeddings__UsdPerMillionTokens: ${EMBEDDINGS_USD_PER_MILLION_TOKENS:-}' \
+    'Chat__InputUsdPerMillionTokens: ${CHAT_INPUT_USD_PER_MILLION_TOKENS:-}' \
+    'Chat__OutputUsdPerMillionTokens: ${CHAT_OUTPUT_USD_PER_MILLION_TOKENS:-}' \
+    'Chat__CacheWriteUsdPerMillionTokens: ${CHAT_CACHE_WRITE_USD_PER_MILLION_TOKENS:-}' \
+    'Chat__CacheReadUsdPerMillionTokens: ${CHAT_CACHE_READ_USD_PER_MILLION_TOKENS:-}' \
+    'Chat__MonthlyLimitUsd: ${CHAT_MONTHLY_LIMIT_USD:-}' || return 1
+  file_has .env.example '# EMBEDDINGS_USD_PER_MILLION_TOKENS=' '# CHAT_INPUT_USD_PER_MILLION_TOKENS=' '# CHAT_OUTPUT_USD_PER_MILLION_TOKENS=' \
+    '# CHAT_CACHE_WRITE_USD_PER_MILLION_TOKENS=' '# CHAT_CACHE_READ_USD_PER_MILLION_TOKENS=' '# CHAT_MONTHLY_LIMIT_USD=' || return 1
+  file_has docs/deploy.md 'CHAT_ENABLED=true'
+}
+
+roles_screen_has_the_costs() {
+  file_has frontend/src/app/features/roles/permission-groups.ts 'PERMISSIONS.chatUse' 'PERMISSIONS.chatCosts'
+}
+
+# The list of every table in check-backend.sh, and the tables check-release.sh drops for its backup from before pgvector.
+other_checks_have_the_tables() {
+  file_has scripts/check-backend.sh '"chat_calls", "chat_conversations", "chat_questions"' &&
+    file_has scripts/check-release.sh 'chat_questions, chat_conversations'
+}
+
+task_9() {
+  echo "28.9 The documents of the conversations and the costs"
+  check "docs/SPEC.md has §23.1 to §23.8, the routes, the errors, the tables and the limit" spec_has_the_conversations_and_costs
+  check "the backend notes have the routes, the errors, the pieces and tasks 7 and 8 of this script" backend_guide_has_the_conversations_and_costs
+  check "compose.yaml and .env.example take the prices and the monthly limit, and the deploy guide says so" prices_and_limit_come_from_env
+  check "the roles screen has chat.costs under chat.use" roles_screen_has_the_costs
+  check "check-backend.sh and check-release.sh have the conversations' tables" other_checks_have_the_tables
+}
+
 if [ "$#" -eq 0 ]; then
-  set -- 1 2 3 4 5 6
+  set -- 1 2 3 4 5 6 7 8 9
 fi
 for task in "$@"; do
   "task_$task"
