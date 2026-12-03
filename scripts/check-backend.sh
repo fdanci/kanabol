@@ -18,6 +18,9 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 root=$(pwd -W 2>/dev/null || pwd)
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
 check_db="kanabol_check_$$"
 api_dir=backend/src/Kanabol.Api
 api_port=5290
@@ -348,7 +351,7 @@ task_1() {
   check "the solution keeps Release|Any CPU" grep -qF 'Release|Any CPU = Release|Any CPU' backend/Kanabol.sln
   check "the solution builds with warnings as errors" solution_builds
   check "dotnet format is clean" formatting_is_clean
-  check "the backend notes run the moved project" grep -qF 'dotnet run --project src/Kanabol.Api' backend/CLAUDE.md
+  check "the backend notes run the moved project" grep -qF 'dotnet run --project src/Kanabol.Api' "$backend_notes"
   check "the lint checks follow the move" not_in_file 'backend/Kanabol.Api' scripts/check-lint.sh
   check "the foundation checks follow the move" not_in_file 'backend/Kanabol.Api' scripts/check-foundation.sh
 }
@@ -1453,8 +1456,8 @@ task_11() {
   check "the backend builds" build_backend
   check "Development starts from user secrets and its settings file" development_starts_from_its_own_settings
   check "the local settings file overrides, in Development only" local_settings_override_development_only
-  check "the backend notes explain user secrets" grep -qF 'dotnet user-secrets' backend/CLAUDE.md
-  check "the backend notes explain the local settings file" grep -qF 'appsettings.Development.local.json' backend/CLAUDE.md
+  check "the backend notes explain user secrets" grep -qF 'dotnet user-secrets' "$backend_notes"
+  check "the backend notes explain the local settings file" grep -qF 'appsettings.Development.local.json' "$backend_notes"
 }
 
 correlation_header() { # correlation_header [curl-arguments...]: the id the API answers with
@@ -2069,12 +2072,12 @@ task_15() {
 }
 
 notes_have() { # notes_have <text>
-  grep -qF -- "$1" backend/CLAUDE.md
+  grep -qF -- "$1" "$backend_notes"
 }
 
 task_16() {
   echo "2.16 The backend notes"
-  check "the notes no longer say there's no database" not_in_file 'No database' backend/CLAUDE.md
+  check "the notes no longer say there's no database" not_in_file 'No database' "$backend_notes"
   check "they say how to restore dotnet-ef" notes_have 'dotnet tool restore'
   check "they say how to add a migration" notes_have 'dotnet ef migrations add <Name> -p src/Kanabol.Infrastructure -s src/Kanabol.Api -o Persistence/Migrations'
   check "they say how to read a migration's SQL" notes_have 'dotnet ef migrations script -p src/Kanabol.Infrastructure -s src/Kanabol.Api'

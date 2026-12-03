@@ -18,6 +18,12 @@ docker() {
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
+# The frontend's notes: frontend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+frontend_notes=$scratch/frontend-notes.md
+cat frontend/CLAUDE.md .claude/rules/frontend-*.md >"$frontend_notes"
 run_id="kanabol-check-$$"
 network="$run_id-net"
 api_image="kanabol-check-api:$$"
@@ -978,8 +984,8 @@ task_4() {
   check "/hubs upgrades to a WebSocket" ng_serve_upgrades_hubs
   check "control: without the proxy, /api doesn't reach it" ng_serve_without_the_proxy_misses_the_stub
   stop_host_processes
-  check "the frontend notes say how it connects" in_file 'proxy.conf.json' frontend/CLAUDE.md
-  check "they no longer say it isn't connected" not_in_file 'Not connected to the backend' frontend/CLAUDE.md
+  check "the frontend notes say how it connects" in_file 'proxy.conf.json' "$frontend_notes"
+  check "they no longer say it isn't connected" not_in_file 'Not connected to the backend' "$frontend_notes"
   check "Prettier accepts the files" sh -c 'cd frontend && npx prettier --check proxy.conf.json angular.json'
 }
 
@@ -1125,9 +1131,9 @@ task_5() {
   check "there's still one policy" retention_is_30_days
   check "the retention survives a restart" retention_survives_a_restart
   stop_host_processes
-  check "the backend notes explain .env" in_file '.env.example' backend/CLAUDE.md
-  check "they say how to set the retention" in_file 'seq-retention.sh' backend/CLAUDE.md
-  check "they no longer wait for compose.yaml" not_in_file 'Once `compose.yaml` exists' backend/CLAUDE.md
+  check "the backend notes explain .env" in_file '.env.example' "$backend_notes"
+  check "they say how to set the retention" in_file 'seq-retention.sh' "$backend_notes"
+  check "they no longer wait for compose.yaml" not_in_file 'Once `compose.yaml` exists' "$backend_notes"
 }
 
 # The script, in a folder of its own, so the real certs/ stays out of this.

@@ -24,7 +24,7 @@
 #      for tools ends as RoundLimit; when the
 #      stand-in fails, 503 Chat.ModelFailed; without a token, 401; the API's log holds no text and no key.
 #      Docker, PostgreSQL, Node.
-#   3  the group's documents and CI: docs/SPEC.md §20, backend/CLAUDE.md, this script in a shard of
+#   3  the group's documents and CI: docs/SPEC.md §20, the backend notes, this script in a shard of
 #      scripts/ci-plan.sh, compose.yaml and .env.example with the chat off unless set, the Chat group on the
 #      roles screen, the trial task whose description gives orders, the architecture test (Application
 #      without Anthropic), and the probe of the real chat model skipped without KANABOL_CLAUDE_PROBE, so no
@@ -38,7 +38,7 @@
 #      result; the log counts the calls of each tool by name and holds no text. The two tests of who gets the
 #      figures run here too, and scripts/report-data.sql, the past of the trial tasks, is run on this database,
 #      where it has to fit the tables and change nothing. Docker, PostgreSQL, Node.
-#   5  the documents of group 27: docs/SPEC.md §21 and backend/CLAUDE.md name the tools. Only files.
+#   5  the documents of group 27: docs/SPEC.md §21 and the backend notes name the tools. Only files.
 #   6  people's aliases (group 31; docs/SPEC.md §22): the tests of the aliases, then, on the same API and
 #      stand-ins, a user with diacritics in his name and a project of its own. A report on him, the rows per
 #      person of a report, a task given to him by its key, a name not found and a search with his name: what
@@ -60,6 +60,9 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
 check_db="kanabol_chat_check_$$"
 api_dir=backend/src/Kanabol.Api
 api_port=5299
@@ -797,7 +800,7 @@ spec_has_the_step() {
 }
 
 backend_guide_is_current() {
-  file_has backend/CLAUDE.md 'POST /api/chat/answers' 'chat_calls' 'scripts/check-chat.sh' 'AnthropicChatModelProbe' 'Chat__Enabled'
+  file_has "$backend_notes" 'POST /api/chat/answers' 'chat_calls' 'scripts/check-chat.sh' 'AnthropicChatModelProbe' 'Chat__Enabled'
 }
 
 this_script_has_a_shard() {
@@ -838,7 +841,7 @@ claude_probe_is_skipped() {
 task_3() {
   echo "26.3 The group's documents and CI"
   check "docs/SPEC.md has §20.1 to §20.8, the route, chat_calls and this script" spec_has_the_step
-  check "backend/CLAUDE.md has the endpoint, chat_calls, the probe and this script" backend_guide_is_current
+  check "the backend notes have the endpoint, chat_calls, the probe and this script" backend_guide_is_current
   check "scripts/ci-plan.sh puts this script in a shard of the full gate" this_script_has_a_shard
   check "compose.yaml and .env.example leave the chat off unless set" off_unless_set
   check "the roles screen has chat.use in a group of its own, Chat" roles_screen_has_the_group
@@ -1028,13 +1031,13 @@ spec_has_the_figures() {
 }
 
 backend_guide_has_the_tools() {
-  file_has backend/CLAUDE.md 'ReportTool' 'CountTasksTool' 'GetTaskTool' 'IChatTool' 'ToolDurations' 'TaskCountsReport'
+  file_has "$backend_notes" 'ReportTool' 'CountTasksTool' 'GetTaskTool' 'IChatTool' 'ToolDurations' 'TaskCountsReport'
 }
 
 task_5() {
   echo "27.5 The documents of the figures"
   check "docs/SPEC.md has §21.1 to §21.9 and names the tools and the figures of the answer" spec_has_the_figures
-  check "backend/CLAUDE.md has the tools, their interface and what they read" backend_guide_has_the_tools
+  check "the backend notes have the tools, their interface and what they read" backend_guide_has_the_tools
 }
 
 # ---- Task 6: people's aliases (group 31).
@@ -1156,7 +1159,7 @@ log_holds_no_name_and_no_alias() {
 
 spec_has_the_aliases() {
   file_has docs/SPEC.md '### 22.1 ' '### 22.2 ' '### 22.3 ' '### 22.4 ' '### 22.5 ' '### 22.6 ' 'Om-1' &&
-    file_has backend/CLAUDE.md 'ChatAliases' 'HideJson' 'ShowJson'
+    file_has "$backend_notes" 'ChatAliases' 'HideJson' 'ShowJson'
 }
 
 task_6() {
@@ -1170,7 +1173,7 @@ task_6() {
   check "a search runs, and is shown, with the name the model wrote as an alias" search_keeps_the_name
   check "no user's name is in anything the stand-in for the chat model got" no_name_reaches_the_model
   check "the log holds no name and no alias, only how many names went as aliases" log_holds_no_name_and_no_alias
-  check "docs/SPEC.md has §22.1 to §22.6, and backend/CLAUDE.md the aliases" spec_has_the_aliases
+  check "docs/SPEC.md has §22.1 to §22.6, and the backend notes the aliases" spec_has_the_aliases
 }
 
 if [ "$#" -eq 0 ]; then

@@ -26,6 +26,9 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 failures=0
 scratch=$(mktemp -d)
+# The frontend's notes: frontend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+frontend_notes=$scratch/frontend-notes.md
+cat frontend/CLAUDE.md .claude/rules/frontend-*.md >"$frontend_notes"
 check_db="kanabol_realtime_check_$$"
 api_dir=backend/src/Kanabol.Api
 api_port=5294
@@ -952,9 +955,9 @@ no_token_goes_to_the_log() {
 }
 
 the_frontend_notes_say_it() {
-  in_file '## Real time' "$web/CLAUDE.md" &&
-    in_file 'X-Connection-Id' "$web/CLAUDE.md" &&
-    in_file 'provideFakeRealtime()' "$web/CLAUDE.md"
+  in_file '## Real time' "$frontend_notes" &&
+    in_file 'X-Connection-Id' "$frontend_notes" &&
+    in_file 'provideFakeRealtime()' "$frontend_notes"
 }
 
 task_3() {
@@ -979,7 +982,7 @@ task_3() {
   check "the lint is clean" frontend_lint_is_clean
   check "the formatting is clean" frontend_formatting_is_clean
   check "the first bundle sends X-Connection-Id, and SignalR comes with the board" signalr_comes_with_the_board
-  check "frontend/CLAUDE.md says how it works" the_frontend_notes_say_it
+  check "the frontend notes say how it works" the_frontend_notes_say_it
 }
 
 # ---- 14.4: the group's flows end to end, as Tasks.md lists them.

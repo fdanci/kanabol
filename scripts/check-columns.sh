@@ -94,7 +94,7 @@
 #      the restore; Arhivate held the task, from În pauză with its reason and its time, and has it no more;
 #      the board, the database and the history tell it the same way; work-time counts its estimate and time
 #      by Dan and by CAP, cycle-time from În lucru, between the time worked and the lead time. Last,
-#      backend/CLAUDE.md and frontend/CLAUDE.md say what the group changed, and nothing of what it took away.
+#      the backend notes and the frontend notes say what the group changed, and nothing of what it took away.
 #      Docker, PostgreSQL, Node.
 #   7  group 23: the tests (PermissionsTests, ProjectColumnTests, ProjectAccessTests, the column handlers, the
 #      board's query and endpoint, BoardEventsHandlerTests, GetArchivedTasksQueryHandlerTests,
@@ -123,7 +123,7 @@
 #      name said under the field of "+ Coloană" and of the rename, which stays open (group 24), the settings' day names whole with
 #      the short ones aria-hidden and docs/ui-review.md's axe-core run, the report's work time in hours and
 #      minutes with its screenshot taken again since v1.1.0, and the specs of the board, the roles, the panel,
-#      the settings, the reports and the confirmation sheet. Last, backend/CLAUDE.md and frontend/CLAUDE.md say
+#      the settings, the reports and the confirmation sheet. Last, the backend notes and the frontend notes say
 #      what the group changed. Its controls, run by hand: columns.manage without the membership let Vera in;
 #      the move's check without the archived tasks let Review cross; the board without ColumnsChanged's handler
 #      heard nothing; the column without Arhivate among the reserved names took it; the API asking an estimate
@@ -144,6 +144,12 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
+# The frontend's notes: frontend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+frontend_notes=$scratch/frontend-notes.md
+cat frontend/CLAUDE.md .claude/rules/frontend-*.md >"$frontend_notes"
 old_db="kanabol_columns_old_$$"
 api_db="kanabol_columns_check_$$"
 check_db=$api_db
@@ -1864,19 +1870,19 @@ notes_say() { # notes_say <file> <text...>: each text, as it is, in the file
 }
 
 the_backend_notes_are_up_to_date() {
-  notes_say backend/CLAUDE.md '`GET /api/projects/{id}/board-columns`, `GET …/board-columns/{columnId}` | The columns, from the left, each with its `kind`' \
+  notes_say "$backend_notes" '`GET /api/projects/{id}/board-columns`, `GET …/board-columns/{columnId}` | The columns, from the left, each with its `kind`' \
     '`Column.Fixed`' '`Task.CannotMoveBack`' '`PUT /api/tasks/{id}/estimate`' '`GET /api/projects/{id}/board/archived?page=1&pageSize=50`' \
     '`canSeeArchived`' '`WorkingTime.Between`' '`AddWorkedTime`' '`GET /api/settings/work-schedule`' '`PUT /api/settings/work-schedule`' \
     '`Settings.ChangedMeanwhile`' '| `Schedule__TimeZone` ' '`GET /api/reports/work-time?from=' '`EstimatedMinutes`, `Assignees`' \
     '`scripts/check-columns.sh [task-number...]`' || return 1
-  lacks 'and `isDone`|Column\.LastColumn|MarkColumnDone|done column,|starts in the first one|with the default columns' backend/CLAUDE.md
+  lacks 'and `isDone`|Column\.LastColumn|MarkColumnDone|done column,|starts in the first one|with the default columns' "$backend_notes"
 }
 
 the_frontend_notes_are_up_to_date() {
-  notes_say frontend/CLAUDE.md '`cdkDropListEnterPredicate`' '`MoveQuestions`' '`EstimateSheet`' '`PauseSheet`' '`kb-archived-column`' \
+  notes_say "$frontend_notes" '`cdkDropListEnterPredicate`' '`MoveQuestions`' '`EstimateSheet`' '`PauseSheet`' '`kb-archived-column`' \
     '`kb.board.archived`' '`kb-refresh-button`' '`SettingsPage`' '`ReportsStore.workTime`' '`scripts/check-columns.sh 5`' \
     'is 707 kB after group 22' || return 1
-  lacks 'isDone|LastColumn|Marchează ca terminată|is 706 kB' frontend/CLAUDE.md
+  lacks 'isDone|LastColumn|Marchează ca terminată|is 706 kB' "$frontend_notes"
 }
 
 task_6() {
@@ -1894,8 +1900,8 @@ task_6() {
   check "Arhivate held it, from În pauză with its reason, and lets it go at the restore" arhivate_held_it_while_archived
   check "the board and the history tell it the same way" the_board_and_the_history_agree
   check "work-time and cycle-time count it: the estimate and the time worked, by Dan and by CAP" the_reports_count_it
-  check "backend/CLAUDE.md says the fixed columns, the moves, the worked time, Arhivate and the settings" the_backend_notes_are_up_to_date
-  check "frontend/CLAUDE.md says the board's rules, the sheets, Arhivate, the settings and the first bundle" the_frontend_notes_are_up_to_date
+  check "the backend notes say the fixed columns, the moves, the worked time, Arhivate and the settings" the_backend_notes_are_up_to_date
+  check "the frontend notes say the board's rules, the sheets, Arhivate, the settings and the first bundle" the_frontend_notes_are_up_to_date
 }
 
 # ---- Task 7: group 23, the columns' permission, dragging the columns and the fixes of group 22.
@@ -2293,13 +2299,13 @@ the_board_listens_to_columns_changed() {
 }
 
 the_notes_say_group_23() {
-  notes_say backend/CLAUDE.md '`columns.manage` (group 23' '`IProjectAccess.EnsureColumnManagerAsync`' \
+  notes_say "$backend_notes" '`columns.manage` (group 23' '`IProjectAccess.EnsureColumnManagerAsync`' \
     '`Column.CrossesInProgress`' 'nor Arhivate' '`ColumnsChangedEvent`' '| `ColumnsChanged`' '`canManageColumns`' \
     '`archivedCount`' '7 (group 23)' &&
-    notes_say frontend/CLAUDE.md '`scripts/check-columns.sh 7`' 'For `canManageColumns`' '"Tragerea coloanelor"' \
+    notes_say "$frontend_notes" '`scripts/check-columns.sh 7`' 'For `canManageColumns`' '"Tragerea coloanelor"' \
     '`div.cards-group`' '`Confirmation.tell`' 'So does `ColumnsChanged`' '`BoardStore.archivedCount`' \
     '`formatWorkDuration`' 'no `aria-label`, so the name read holds what is seen' 'after group 23' &&
-    lacks 'For `canManage` \(an owner|their full names in `aria-label`' frontend/CLAUDE.md
+    lacks 'For `canManage` \(an owner|their full names in `aria-label`' "$frontend_notes"
 }
 
 group_23_specs_pass() {
@@ -2335,7 +2341,7 @@ task_7() {
   check "Setări generale names each day whole, the short name aria-hidden; ui-review.md has axe-core's run" the_days_are_named_whole
   check "Estimare și timp lucrat writes hours and minutes, never days; its screenshot taken again" the_work_time_is_in_hours
   check "the board's and the roles screen's specs pass" group_23_specs_pass
-  check "backend/CLAUDE.md and frontend/CLAUDE.md say what group 23 changed" the_notes_say_group_23
+  check "the backend notes and the frontend notes say what group 23 changed" the_notes_say_group_23
 }
 
 tasks=${*:-1 2 3 4 5 6 7}

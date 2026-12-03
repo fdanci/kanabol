@@ -27,7 +27,7 @@
 #      archived tasks and the archived project; run again it makes nothing; a task and the project restored
 #      since are archived again, and nothing else is made; a project of its keys under another name stops
 #      it, adding nothing; nothing it prints holds a password. PostgreSQL.
-#   4  the group's documents and CI: docs/SPEC.md §19, backend/CLAUDE.md, the CI's PostgreSQL with
+#   4  the group's documents and CI: docs/SPEC.md §19, the backend notes, the CI's PostgreSQL with
 #      postgresql-17-pgvector, this script in a shard of scripts/ci-plan.sh, compose.yaml and .env.example
 #      with the vectorization off unless set, the architecture tests (Domain without Pgvector, Application
 #      without Azure and OpenAI), and the probe of the real Azure skipped without KANABOL_AZURE_PROBE, so no
@@ -45,6 +45,9 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
 check_db="kanabol_search_check_$$"
 api_dir=backend/src/Kanabol.Api
 api_port=5292
@@ -844,11 +847,11 @@ spec_has_the_step() {
 }
 
 backend_guide_is_current() {
-  grep -qx '## Search' backend/CLAUDE.md || {
-    echo "backend/CLAUDE.md has no Search section"
+  grep -qx '## Search' "$backend_notes" || {
+    echo "the backend notes have no Search section"
     return 1
   }
-  file_has backend/CLAUDE.md chat.use scripts/check-search.sh POST /api/search/tasks
+  file_has "$backend_notes" chat.use scripts/check-search.sh POST /api/search/tasks
 }
 
 ci_has_pgvector() {
@@ -885,7 +888,7 @@ azure_probe_is_skipped() {
 task_4() {
   echo "25.4 The group's documents and CI"
   check "docs/SPEC.md has §19.1 to §19.7, chat.use and the group's scripts" spec_has_the_step
-  check "backend/CLAUDE.md has the search, chat.use and this script" backend_guide_is_current
+  check "the backend notes have the search, chat.use and this script" backend_guide_is_current
   check "the CI's PostgreSQL has postgresql-17-pgvector" ci_has_pgvector
   check "scripts/ci-plan.sh puts this script in a shard of the full gate" this_script_has_a_shard
   check "compose.yaml and .env.example leave the vectorization off unless set" off_unless_set

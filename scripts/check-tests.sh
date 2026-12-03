@@ -10,6 +10,9 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
 trap 'rm -rf "$scratch"' EXIT
 test_projects="Kanabol.Domain.Tests Kanabol.Application.Tests Kanabol.Api.Tests"
 
@@ -523,10 +526,10 @@ task_8() {
   check "it runs green, back and front" test_all_passes
   check "it stops on a failing backend test" test_all_stops_on_a_failing_backend_test
   check "it stops on a failing frontend spec" test_all_stops_on_a_failing_frontend_spec
-  check "the backend notes say how to run the tests" in_file 'dotnet test Kanabol.sln' backend/CLAUDE.md
-  check "the backend notes say the tests need Docker" in_file 'Docker Desktop' backend/CLAUDE.md
-  check "the backend notes point to the whole suite" in_file 'scripts/test-all.sh' backend/CLAUDE.md
-  check "the backend notes no longer say there are no tests" not_in_file 'no test projects yet' backend/CLAUDE.md
+  check "the backend notes say how to run the tests" in_file 'dotnet test Kanabol.sln' "$backend_notes"
+  check "the backend notes say the tests need Docker" in_file 'Docker Desktop' "$backend_notes"
+  check "the backend notes point to the whole suite" in_file 'scripts/test-all.sh' "$backend_notes"
+  check "the backend notes no longer say there are no tests" not_in_file 'no test projects yet' "$backend_notes"
 }
 
 if [ "$#" -eq 0 ]; then

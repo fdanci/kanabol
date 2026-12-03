@@ -26,6 +26,12 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
+# The frontend's notes: frontend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+frontend_notes=$scratch/frontend-notes.md
+cat frontend/CLAUDE.md .claude/rules/frontend-*.md >"$frontend_notes"
 check_db="kanabol_comments_check_$$"
 api_dir=backend/src/Kanabol.Api
 api_port=5295
@@ -483,7 +489,7 @@ task_1() {
   check "an outsider reads and writes nothing, 403 Project.MemberRequired" an_outsider_reads_and_writes_nothing
   check "nothing deletes a comment" nothing_deletes_a_comment
   check "an archived task takes no comment, 409 Task.Archived, and only tasks.archive reads its own" an_archived_task_takes_no_comment
-  check "backend/CLAUDE.md says how comments work" in_file '`GET /api/tasks/{id}/comments`' backend/CLAUDE.md
+  check "the backend notes say how comments work" in_file '`GET /api/tasks/{id}/comments`' "$backend_notes"
 }
 
 # ---- 15.2: files on a task, LocalFileStorage, and TaskUpdated with Attachments on the hub.
@@ -702,7 +708,7 @@ task_2() {
   check "another member deletes nothing, 403 Attachment.NotYours" someone_else_deletes_nothing
   check "its uploader deletes it, row and file" its_uploader_deletes_it_file_and_all
   check "an archived task takes no file, 409 Task.Archived" an_archived_task_takes_no_file
-  check "backend/CLAUDE.md says how attachments work" in_file '`POST /api/tasks/{id}/attachments`' backend/CLAUDE.md
+  check "the backend notes say how attachments work" in_file '`POST /api/tasks/{id}/attachments`' "$backend_notes"
 }
 
 # ---- 15.3: the comments and the files in the task's panel.
@@ -841,7 +847,7 @@ task_3() {
   check "the formatting is clean" frontend_formatting_is_clean
   check "the production build passes" built
   check "the tabs follow the UI spec" the_tabs_follow_the_ui_spec
-  check "frontend/CLAUDE.md says how it works" in_file '`kb-task-attachments` lists the task' frontend/CLAUDE.md
+  check "the frontend notes say how it works" in_file '`kb-task-attachments` lists the task' "$frontend_notes"
 }
 
 # ---- A SignalR client as a browser is one: the JSON protocol over a WebSocket, the token only in the

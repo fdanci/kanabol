@@ -35,6 +35,12 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
+# The frontend's notes: frontend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+frontend_notes=$scratch/frontend-notes.md
+cat frontend/CLAUDE.md .claude/rules/frontend-*.md >"$frontend_notes"
 check_db="kanabol_dashboard_check_$$"
 api_dir=backend/src/Kanabol.Api
 api_port=5293
@@ -540,7 +546,7 @@ task_1() {
   check "includeArchived without tasks.archive answers 403 Auth.PermissionRequired" archived_ones_need_tasks_archive
   check "open, sort and pageSize out of their values answer 400 on them" wrong_queries_are_refused
   check "the viewer and an outsider have no tasks of their own" nobody_else_has_tasks_for_the_viewer_or_an_outsider
-  check "backend/CLAUDE.md lists both endpoints" in_file '`GET /api/me/summary?weekStart=' backend/CLAUDE.md
+  check "the backend notes list both endpoints" in_file '`GET /api/me/summary?weekStart=' "$backend_notes"
 }
 
 # ---- 17a.2: GET /api/projects with mine=true and completedTaskCount.
@@ -596,7 +602,7 @@ task_2() {
   check "mine=true gives archived projects only with includeArchived" mine_takes_archived_ones_only_when_asked
   check "an outsider has no projects with mine=true" an_outsider_has_no_projects_of_their_own
   check "mine that isn't a boolean answers 400 on it" mine_has_to_be_a_boolean
-  check "backend/CLAUDE.md says what mine and completedTaskCount do" in_file '`mine=true`' backend/CLAUDE.md
+  check "the backend notes say what mine and completedTaskCount do" in_file '`mine=true`' "$backend_notes"
 }
 
 # ---- 17a.3: the main panel and "Task-urile mele".
@@ -857,8 +863,8 @@ task_3() {
   check "none of the panel or of Task-urile mele is in the initial bundle, the panel has a chunk of its own" the_panel_stays_out_of_the_initial_bundle
   [ -f "$scratch/build.log" ] && printf '        %s
 ' "$(plain "$scratch/build.log" | grep -F 'Initial total' | tr -s ' ')"
-  check "frontend/CLAUDE.md says how the panel works" in_file '`DashboardStore`' frontend/CLAUDE.md
-  check "frontend/CLAUDE.md says how Task-urile mele work" in_file '`MyTasksPage`' frontend/CLAUDE.md
+  check "the frontend notes say how the panel works" in_file '`DashboardStore`' "$frontend_notes"
+  check "the frontend notes say how Task-urile mele work" in_file '`MyTasksPage`' "$frontend_notes"
 }
 
 # ---- 17a.4: the group's flows end to end, in the tests and on the real API.

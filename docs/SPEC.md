@@ -107,6 +107,8 @@ kanabol/
 │   ├── images/                   # imaginile din UI_UX_SPEC.md
 │   └── adr/                      # copii ale deciziilor din Obsidian, numerotate
 ├── CLAUDE.md                     # indică spre vault + SPEC; reguli de git
+├── .claude/
+│   └── rules/                    # notele pe funcționalități: backend-*.md și frontend-*.md, fiecare cu `paths:`
 ├── backend/
 │   ├── CLAUDE.md                 # comenzi de build/run/test/migrare pentru backend
 │   ├── Kanabol.sln
@@ -139,7 +141,9 @@ kanabol/
 
 Numele proiectului e **Kanabol**: namespace C# `Kanabol.*`, proiect Angular `kanabol` (prefix selector `kb`), imagini Docker `kanabol-api` / `kanabol-web`.
 
-Fiecare nivel are un `CLAUDE.md` scurt, cu comenzi și reguli locale (deja existent). Cel din root trimite spre vault și spre `docs/SPEC.md`; `backend/CLAUDE.md` și `frontend/CLAUDE.md` se actualizează pe măsură ce apar comenzi noi (teste, migrări, lint) — ele sunt „cheat sheet”-ul, SPEC-ul e motivația.
+Fiecare nivel are un `CLAUDE.md` scurt, cu comenzi și reguli locale (deja existent). Cel din root trimite spre vault și spre `docs/SPEC.md`; `backend/CLAUDE.md` și `frontend/CLAUDE.md` se actualizează pe măsură ce apar comenzi noi (teste, migrări, lint) — ele sunt „cheat sheet”-ul, SPEC-ul e motivația. Țin doar ce îi trebuie oricărei sesiuni pe partea lor și rămân sub 200 de rânduri.
+
+Notele unei funcționalități (endpoint-urile ei, regulile, capcanele) stau în `.claude/rules/`, într-un fișier al ei, `backend-<nume>.md` sau `frontend-<nume>.md`, care începe cu `paths:`: Claude Code îl încarcă doar când citește sau schimbă un fișier de sub acele căi. Un fișier fără `paths:` s-ar încărca în fiecare sesiune, deci fiecare îl are. O funcționalitate nouă primește un fișier acolo, nu o secțiune în `CLAUDE.md`. „Notele backend-ului” din `scripts/check-*.sh` înseamnă `backend/CLAUDE.md` împreună cu fișierele `backend-*.md`, citite ca unul singur; la fel pentru frontend.
 
 ---
 
@@ -251,7 +255,7 @@ columns.manage      chat.use            chat.costs
 
 **Schimbarea unui task.** Orice schimbare a unui task (titlu, descriere, asignați, prioritate, deadline, mutare, arhivare) cere aceeași apartenență reală ca la creare: rând în `project_members` și cont activ (`IProjectAccess.EnsureRealMemberAsync`). `projects.view_all` și `projects.manage` citesc, dar schimbă abia după ce se adaugă ca membri. Restaurarea cere `tasks.archive` (pe endpoint, din token) și să vadă proiectul, ca un admin să restaureze fără să intre în proiect. Într-un proiect arhivat orice schimbare primește 409 `Project.Archived`.
 
-**Regulile fiecărui endpoint** (task-uri, coloane și board, coloanele fixe, estimarea și pauza, timpul lucrat, „Arhivate”, setările generale, comentarii și atașamente, istoric, notificări, panoul principal) sunt în cod și în testele lui. Tabelul endpoint-urilor e în `backend/CLAUDE.md`, iar regulile de produs în `_Overview.md` și `Decisions/` din vault („Coloane fixe pe board”, „Timp lucrat în programul de lucru”). Două reguli de autorizare de ținut minte: coloanele le schimbă ownerul, `projects.manage` sau un membru real cu `columns.manage`, iar pe un task arhivat comentariile, fișierele și istoricul se văd doar cu `tasks.archive`.
+**Regulile fiecărui endpoint** (task-uri, coloane și board, coloanele fixe, estimarea și pauza, timpul lucrat, „Arhivate”, setările generale, comentarii și atașamente, istoric, notificări, panoul principal) sunt în cod și în testele lui. Tabelele endpoint-urilor sunt în `.claude/rules/backend-*.md`, câte un fișier pe funcționalitate (§3), iar regulile de produs în `_Overview.md` și `Decisions/` din vault („Coloane fixe pe board”, „Timp lucrat în programul de lucru”). Două reguli de autorizare de ținut minte: coloanele le schimbă ownerul, `projects.manage` sau un membru real cu `columns.manage`, iar pe un task arhivat comentariile, fișierele și istoricul se văd doar cu `tasks.archive`.
 
 **Un utilizator are exact un rol** (`users.role_id`, NOT NULL). Rolul grupează permisiuni (`role_permissions`). Dacă cineva are nevoie de drepturi combinate, adminul creează un rol nou — nu atribuim mai multe roluri aceleiași persoane. Schimbarea rolului invalidează refresh token-urile utilizatorului (permisiunile din JWT se reîmprospătează la următorul login/refresh).
 

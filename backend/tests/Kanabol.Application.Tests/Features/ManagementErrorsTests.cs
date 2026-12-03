@@ -7,7 +7,7 @@ namespace Kanabol.Application.Tests.Features;
 
 /// <summary>
 /// The tests compare results with these same objects, so a wrong type here would pass them all and
-/// turn a 409 into a 500. Written out, as the frontend and backend/CLAUDE.md know them.
+/// turn a 409 into a 500. Written out, as the frontend and the backend notes know them.
 /// </summary>
 public sealed class ManagementErrorsTests
 {
