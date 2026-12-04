@@ -5,15 +5,38 @@ import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Observable, Subject, of, throwError } from 'rxjs';
+import { Page } from '../../shared/models/page';
+import { Confirmation } from '../../shared/ui/confirm-dialog';
 import { Snackbar } from '../../shared/ui/snackbar';
 import { ChatApi } from './chat-api';
 import { ChatPage } from './chat-page';
 import { CHAT_ROUTES } from './chat.routes';
-import { CONVERSATION_ID, aConversation, aQuestion, anAnswer } from './chat-testing';
-import { AskChatRequest, ChatAnswerDto, ChatConversationDto, ChatStatusDto } from './models';
+import {
+  CONVERSATION_ID,
+  OTHER_CONVERSATION_ID,
+  aConversation,
+  aQuestion,
+  aSummary,
+  anAnswer,
+} from './chat-testing';
+import {
+  AskChatRequest,
+  ChatAnswerDto,
+  ChatConversationDto,
+  ChatConversationSummaryDto,
+  ChatStatusDto,
+} from './models';
 
 const OPEN: ChatStatusDto = { enabled: true, monthlyLimitReached: false };
 const LATE = 'N-am primit răspunsul la timp. Întrebarea e tot în câmp: încearcă din nou.';
+
+function aPage(
+  items: ChatConversationSummaryDto[],
+  totalCount = items.length,
+  page = 1,
+): Page<ChatConversationSummaryDto> {
+  return { items, page, pageSize: 20, totalCount };
+}
 
 function failure(status: number, code?: string, correlationId?: string): HttpErrorResponse {
   return new HttpErrorResponse({
@@ -29,7 +52,10 @@ describe('ChatPage', () => {
     status: ReturnType<typeof vi.fn>;
     ask: ReturnType<typeof vi.fn>;
     conversation: ReturnType<typeof vi.fn>;
+    conversations: ReturnType<typeof vi.fn>;
+    deleteConversation: ReturnType<typeof vi.fn>;
   };
+  let confirmation: { ask: ReturnType<typeof vi.fn> };
   let snackbar: { show: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
   let harness: RouterTestingHarness;
 
@@ -38,13 +64,19 @@ describe('ChatPage', () => {
       status: vi.fn((): Observable<ChatStatusDto> => of(OPEN)),
       ask: vi.fn((): Observable<ChatAnswerDto> => of(anAnswer())),
       conversation: vi.fn((): Observable<ChatConversationDto> => of(aConversation())),
+      conversations: vi.fn((): Observable<Page<ChatConversationSummaryDto>> =>
+        of(aPage([aSummary()])),
+      ),
+      deleteConversation: vi.fn((): Observable<void> => of(undefined)),
     };
+    confirmation = { ask: vi.fn(() => Promise.resolve(true)) };
     snackbar = { show: vi.fn(), error: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'chat', children: CHAT_ROUTES }]),
         { provide: ChatApi, useValue: api },
         { provide: Snackbar, useValue: snackbar },
+        { provide: Confirmation, useValue: confirmation },
         { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
       ],
     });
@@ -694,6 +726,252 @@ describe('ChatPage', () => {
       );
       expect(field().value).toBe('');
       expect(api.status).toHaveBeenCalledTimes(1);
+    });
+  });
+  // docs/SPEC.md §24.6, docs/UI_UX_SPEC.md §7.10: the list on the left.
+  describe('the list of conversations', () => {
+    function rows(): HTMLElement[] {
+      return [...page().querySelectorAll<HTMLElement>('.list li.row')];
+    }
+
+    function meta(row: HTMLElement): string {
+      return row.querySelector('.row-meta')!.textContent.replace(/\s+/g, ' ').trim();
+    }
+
+    async function openMenu(row: HTMLElement): Promise<void> {
+      row.querySelector<HTMLButtonElement>('.kb-row-actions')!.click();
+      await settle();
+    }
+
+    function menuItem(): HTMLButtonElement {
+      return document.querySelector<HTMLButtonElement>('.kb-menu .kb-menu-danger')!;
+    }
+
+    it('reads its first page on entry, each row with its title, its time and its questions', async () => {
+      api.conversations.mockReturnValue(
+        of(
+          aPage([
+            aSummary(),
+            aSummary({ id: OTHER_CONVERSATION_ID, title: 'Login SSO', questionCount: 3 }),
+          ]),
+        ),
+      );
+
+      await shown();
+
+      expect(api.conversations).toHaveBeenCalledWith(1);
+      expect(page().querySelector('#kb-chat-list')?.textContent.trim()).toBe('Conversații');
+      expect(rows().map((row) => row.querySelector('.row-title')?.textContent.trim())).toEqual([
+        'Raportul lunar pentru client',
+        'Login SSO',
+      ]);
+      expect(meta(rows()[0])).toMatch(/ · 1 întrebare$/);
+      expect(meta(rows()[1])).toMatch(/ · 3 întrebări$/);
+      expect(rows()[1].querySelector('a')?.getAttribute('href')).toBe(
+        `/chat/${OTHER_CONVERSATION_ID}`,
+      );
+      expect(rows()[0].querySelector('.kb-row-actions')?.getAttribute('aria-label')).toBe(
+        'Acțiuni pentru Raportul lunar pentru client',
+      );
+      expect(page().querySelector('.list [aria-current=page]')).toBeNull();
+    });
+
+    it('counts the questions as Romanian does, with "de" from 20 on', async () => {
+      api.conversations.mockReturnValue(
+        of(
+          aPage(
+            [19, 20, 101, 120].map((questionCount, index) =>
+              aSummary({ id: String(index), questionCount }),
+            ),
+          ),
+        ),
+      );
+
+      await shown();
+
+      expect(rows().map((row) => meta(row).split(' · ')[1])).toEqual([
+        '19 întrebări',
+        '20 de întrebări',
+        '101 întrebări',
+        '120 de întrebări',
+      ]);
+    });
+
+    it('marks the open conversation', async () => {
+      await shown(`/chat/${CONVERSATION_ID}`);
+
+      expect(rows()[0].classList).toContain('open');
+      expect(rows()[0].querySelector('a')?.getAttribute('aria-current')).toBe('page');
+    });
+
+    it('opens a conversation from its row', async () => {
+      api.conversations.mockReturnValue(
+        of(aPage([aSummary({ id: OTHER_CONVERSATION_ID, title: 'Login SSO' })])),
+      );
+      api.conversation.mockReturnValue(
+        of(aConversation({ id: OTHER_CONVERSATION_ID, title: 'Login SSO' })),
+      );
+      await shown();
+
+      rows()[0].querySelector('a')!.click();
+      await settle();
+
+      expect(TestBed.inject(Location).path()).toBe(`/chat/${OTHER_CONVERSATION_ID}`);
+      expect(api.conversation).toHaveBeenCalledWith(OTHER_CONVERSATION_ID);
+      expect(page().querySelector('h2.title')?.textContent.trim()).toBe('Login SSO');
+    });
+
+    it('says when there is none yet', async () => {
+      api.conversations.mockReturnValue(of(aPage([])));
+
+      await shown();
+
+      expect(page().querySelector('.list .empty')?.textContent.trim()).toBe(
+        'Nicio conversație încă.',
+      );
+      expect(page().querySelector('.list .more')).toBeNull();
+    });
+
+    it('shows five skeleton rows while it loads', async () => {
+      api.conversations.mockReturnValue(new Subject());
+
+      await shown();
+
+      expect(page().querySelectorAll('.list [aria-busy=true] .row')).toHaveLength(5);
+    });
+
+    it('says when it could not be read, and reads it again', async () => {
+      api.conversations.mockReturnValueOnce(throwError(() => failure(500)));
+
+      await shown();
+
+      const state = page().querySelector('.list .list-state')!;
+      expect(state.textContent).toContain('Nu am putut încărca conversațiile.');
+      state.querySelector('button')!.click();
+      await settle();
+
+      expect(api.conversations).toHaveBeenCalledTimes(2);
+      expect(rows()).toHaveLength(1);
+    });
+
+    it('loads 20 more while there are, without one it already shows', async () => {
+      const first = Array.from({ length: 20 }, (_, index) => aSummary({ id: `a${String(index)}` }));
+      api.conversations
+        .mockReturnValueOnce(of(aPage(first, 22)))
+        .mockReturnValueOnce(
+          of(
+            aPage([aSummary({ id: 'a19' }), aSummary({ id: 'b1' }), aSummary({ id: 'b2' })], 22, 2),
+          ),
+        );
+      await shown();
+
+      const more = page().querySelector<HTMLButtonElement>('.list .more')!;
+      expect(more.textContent.trim()).toBe('Încarcă mai multe');
+      more.click();
+      await settle();
+
+      expect(api.conversations).toHaveBeenLastCalledWith(2);
+      expect(rows()).toHaveLength(22);
+      expect(page().querySelector('.list .more')).toBeNull();
+    });
+
+    // docs/SPEC.md §24.3: its order is the last question's.
+    it('is read again after an answer, and gives the new conversation its title', async () => {
+      api.conversations
+        .mockReturnValueOnce(of(aPage([])))
+        .mockReturnValue(
+          of(aPage([aSummary({ title: 'Avem vreun task despre raportul lunar?' })])),
+        );
+      await shown();
+      await type('Avem vreun task despre raportul lunar?');
+
+      send().click();
+      await settle();
+
+      expect(api.conversations).toHaveBeenCalledTimes(2);
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0].classList).toContain('open');
+      expect(page().querySelector('h2.title')?.textContent.trim()).toBe(
+        'Avem vreun task despre raportul lunar?',
+      );
+    });
+
+    describe('the deletion', () => {
+      it('asks first, then deletes, says so and reads the list again', async () => {
+        await shown();
+
+        await openMenu(rows()[0]);
+        expect(menuItem().textContent).toContain('Șterge conversația');
+        expect(menuItem().querySelector('mat-icon')?.textContent.trim()).toBe('delete');
+        menuItem().click();
+        await settle();
+
+        expect(confirmation.ask).toHaveBeenCalledWith({
+          title: 'Ștergi conversația «Raportul lunar pentru client»?',
+          message: 'Întrebările și răspunsurile ei se șterg definitiv.',
+          confirmLabel: 'Șterge',
+          icon: 'delete',
+          destructive: true,
+        });
+        expect(api.deleteConversation).toHaveBeenCalledWith(CONVERSATION_ID);
+        expect(snackbar.show).toHaveBeenCalledWith('Conversația a fost ștearsă.');
+        expect(api.conversations).toHaveBeenCalledTimes(2);
+        expect(TestBed.inject(Location).path()).toBe('/chat');
+      });
+
+      it('deletes nothing when not confirmed', async () => {
+        confirmation.ask.mockResolvedValue(false);
+        await shown();
+
+        await openMenu(rows()[0]);
+        menuItem().click();
+        await settle();
+
+        expect(api.deleteConversation).not.toHaveBeenCalled();
+      });
+
+      it('takes the page to /chat when it was the open one', async () => {
+        await shown(`/chat/${CONVERSATION_ID}`);
+
+        await openMenu(rows()[0]);
+        menuItem().click();
+        await settle();
+
+        expect(TestBed.inject(Location).path()).toBe('/chat');
+        expect(page().querySelector('kb-empty-state h3')?.textContent.trim()).toBe(
+          'Întreabă despre task-uri',
+        );
+      });
+
+      it('shows the open one as not found when it was gone already', async () => {
+        api.deleteConversation.mockReturnValue(
+          throwError(() => failure(404, 'Chat.ConversationNotFound')),
+        );
+        await shown(`/chat/${CONVERSATION_ID}`);
+
+        await openMenu(rows()[0]);
+        menuItem().click();
+        await settle();
+
+        expect(page().querySelector('kb-empty-state h3')?.textContent.trim()).toBe(
+          'Conversația nu există',
+        );
+        expect(snackbar.show).not.toHaveBeenCalled();
+        expect(api.conversations).toHaveBeenCalledTimes(2);
+      });
+
+      it('leaves the list as it was when it failed', async () => {
+        api.deleteConversation.mockReturnValue(throwError(() => failure(500)));
+        await shown(`/chat/${CONVERSATION_ID}`);
+
+        await openMenu(rows()[0]);
+        menuItem().click();
+        await settle();
+
+        expect(snackbar.show).not.toHaveBeenCalled();
+        expect(api.conversations).toHaveBeenCalledTimes(1);
+        expect(TestBed.inject(Location).path()).toBe(`/chat/${CONVERSATION_ID}`);
+      });
     });
   });
 });

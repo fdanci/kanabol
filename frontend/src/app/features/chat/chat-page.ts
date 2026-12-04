@@ -11,19 +11,22 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { MatButton } from '@angular/material/button';
+import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
+import { MatMenu, MatMenuContent, MatMenuItem, MatMenuTrigger } from '@angular/material/menu';
 import { MatTooltip } from '@angular/material/tooltip';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { RelativeTimePipe, fullDate } from '../../shared/pipes/relative-time-pipe';
 import { Banner } from '../../shared/ui/banner';
 import { Chip } from '../../shared/ui/chip';
+import { Confirmation } from '../../shared/ui/confirm-dialog';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { Crumb, PageHeader } from '../../shared/ui/page-header';
 import { Skeleton } from '../../shared/ui/skeleton';
 import { Snackbar } from '../../shared/ui/snackbar';
 import { ChatAnswer } from './chat-answer';
 import { ChatStore } from './chat-store';
+import { ChatConversationSummaryDto } from './models';
 
 /** The API's limit on a question (docs/SPEC.md §20.1), and where the counter starts. */
 export const QUESTION_MAX = 1000;
@@ -48,6 +51,11 @@ const FIELD_MAX_HEIGHT = 8 * 20 + 12 + 2;
     EmptyState,
     MatButton,
     MatIcon,
+    MatIconButton,
+    MatMenu,
+    MatMenuContent,
+    MatMenuItem,
+    MatMenuTrigger,
     MatTooltip,
     PageHeader,
     RelativeTimePipe,
@@ -62,6 +70,7 @@ export class ChatPage {
   protected readonly store = inject(ChatStore);
   private readonly router = inject(Router);
   private readonly snackbar = inject(Snackbar);
+  private readonly confirmation = inject(Confirmation);
   private readonly injector = inject(Injector);
 
   private readonly field = viewChild<ElementRef<HTMLTextAreaElement>>('field');
@@ -101,11 +110,48 @@ export class ChatPage {
 
   constructor() {
     void this.store.readStatus();
+    void this.store.readConversations();
     inject(ActivatedRoute)
       .paramMap.pipe(takeUntilDestroyed(inject(DestroyRef)))
       .subscribe((params) => {
         this.opened(params.get('id'));
       });
+  }
+
+  /** "1 întrebare", "3 întrebări", "20 de întrebări": Romanian puts "de" from 20 on, except after 1–19 of a hundred. */
+  protected questionCount(count: number): string {
+    if (count === 1) {
+      return $localize`1 întrebare`;
+    }
+    const rest = count % 100;
+    return count >= 20 && (rest === 0 || rest >= 20)
+      ? $localize`${String(count)}:count: de întrebări`
+      : $localize`${String(count)}:count: întrebări`;
+  }
+
+  protected actionsLabel(summary: ChatConversationSummaryDto): string {
+    return $localize`Acțiuni pentru ${summary.title}:title:`;
+  }
+
+  /** After its confirmation, since it is for good (docs/SPEC.md §24.6); the open one leaves the page on /chat. */
+  protected async remove(summary: ChatConversationSummaryDto): Promise<void> {
+    const sure = await this.confirmation.ask({
+      title: $localize`Ștergi conversația «${summary.title}:title:»?`,
+      message: $localize`Întrebările și răspunsurile ei se șterg definitiv.`,
+      confirmLabel: $localize`Șterge`,
+      icon: 'delete',
+      destructive: true,
+    });
+    if (!sure) {
+      return;
+    }
+    const outcome = await this.store.deleteConversation(summary.id);
+    if (outcome === 'deleted') {
+      this.snackbar.show($localize`Conversația a fost ștearsă.`);
+      if (summary.id === this.routeId) {
+        void this.router.navigate(['/chat']);
+      }
+    }
   }
 
   protected typed(value: string): void {

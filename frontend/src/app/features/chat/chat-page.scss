@@ -17,11 +17,123 @@ kb-page-header {
   margin: 0 var(--kb-space-6) var(--kb-space-4);
 }
 
+// The list on the left at 280px and the conversation on the right, two flat cards (6.0.10).
 .layout {
-  display: flex;
+  display: grid;
   flex: 1;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: var(--kb-space-4);
   min-height: 0;
   padding: 0 var(--kb-space-6);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--kb-space-2);
+  background: var(--kb-surface-0);
+  border: 1px solid var(--kb-border-200);
+  border-radius: var(--kb-radius-md);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// 48px rows, as in the source list (6.0.7): the open one a tint-100 pill with its title in accent-600.
+.row {
+  position: relative;
+  border-radius: var(--kb-radius-sm);
+
+  &:hover {
+    background: color-mix(in srgb, var(--kb-navy-900) 5%, transparent);
+  }
+
+  &.open {
+    background: var(--kb-tint-100);
+  }
+
+  &.open .row-title {
+    color: var(--kb-accent-600);
+  }
+
+  .kb-row-actions {
+    position: absolute;
+    top: 50%;
+    right: var(--kb-space-1);
+    transform: translateY(-50%);
+  }
+
+  &:is(:hover, :focus-within) .kb-row-actions {
+    opacity: 1;
+  }
+}
+
+.link {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 48px;
+  padding: 0 40px 0 var(--kb-space-3);
+  border-radius: inherit;
+  color: inherit;
+  text-decoration: none;
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--kb-focus-ring);
+  }
+}
+
+.row-title,
+.row-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row-title {
+  color: var(--kb-text-900);
+}
+
+.placeholder {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 var(--kb-space-3);
+}
+
+.list-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--kb-space-2);
+  margin: 0;
+  padding: var(--kb-space-3);
+
+  p {
+    margin: 0;
+  }
+}
+
+.empty {
+  color: var(--kb-text-500);
+}
+
+.more {
+  flex: none;
+  align-self: center;
+  margin: var(--kb-space-2) 0;
 }
 
 // A flat card (6.0.10).
@@ -191,5 +303,34 @@ textarea.question-field {
 
   .spinner {
     animation-duration: 2.4s;
+  }
+}
+
+// 768–959px: a narrower list (docs/UI_UX_SPEC.md §7.10).
+@media (max-width: 959px) {
+  .layout {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+}
+
+// Under 768px (§10) the list goes above the conversation, and the page scrolls.
+@media (max-width: 767px) {
+  :host {
+    height: auto;
+    min-height: 0;
+  }
+
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 var(--kb-space-4);
+  }
+
+  .list {
+    max-height: 240px;
+  }
+
+  .conversation {
+    height: calc(100dvh - var(--kb-navbar-h) - 2 * var(--kb-space-4));
+    min-height: 480px;
   }
 }

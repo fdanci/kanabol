@@ -17,6 +17,85 @@
 }
 
 <div class="layout">
+  <section class="list" aria-labelledby="kb-chat-list">
+    <h2 id="kb-chat-list" class="kb-visually-hidden" i18n>Conversații</h2>
+    @switch (store.listState()) {
+      @case ('loading') {
+        <div class="rows" aria-busy="true">
+          @for (row of [1, 2, 3, 4, 5]; track row) {
+            <div class="row placeholder">
+              <kb-skeleton width="75%" />
+              <kb-skeleton width="45%" height="12px" />
+            </div>
+          }
+        </div>
+      }
+      @case ('error') {
+        <div class="list-state">
+          <p class="kb-caption" i18n>Nu am putut încărca conversațiile.</p>
+          <button
+            matButton="outlined"
+            class="kb-bezel kb-sm"
+            type="button"
+            (click)="store.readConversations()"
+            i18n
+          >
+            Reîncearcă
+          </button>
+        </div>
+      }
+      @default {
+        @if (store.conversations().length === 0) {
+          <p class="kb-caption list-state empty" i18n>Nicio conversație încă.</p>
+        } @else {
+          <ul class="rows">
+            @for (summary of store.conversations(); track summary.id) {
+              <li class="row" [class.open]="summary.id === store.conversationId()">
+                <a
+                  class="link"
+                  [routerLink]="['/chat', summary.id]"
+                  [attr.aria-current]="summary.id === store.conversationId() ? 'page' : null"
+                >
+                  <span class="kb-body-strong row-title" [matTooltip]="summary.title">{{
+                    summary.title
+                  }}</span>
+                  <span class="kb-caption row-meta"
+                    ><span [matTooltip]="fullDate(summary.lastAskedAt)">{{
+                      summary.lastAskedAt | relativeTime
+                    }}</span>
+                    · {{ questionCount(summary.questionCount) }}</span
+                  >
+                </a>
+                <button
+                  matIconButton
+                  class="kb-row-actions"
+                  type="button"
+                  [matMenuTriggerFor]="rowActions"
+                  [matMenuTriggerData]="{ summary }"
+                  [attr.aria-label]="actionsLabel(summary)"
+                >
+                  <mat-icon>more_vert</mat-icon>
+                </button>
+              </li>
+            }
+          </ul>
+          @if (store.hasMore()) {
+            <button
+              matButton="outlined"
+              class="kb-bezel kb-sm more"
+              type="button"
+              [disabled]="store.loadingMore()"
+              (click)="store.loadMore()"
+              i18n
+            >
+              Încarcă mai multe
+            </button>
+          }
+        }
+      }
+    }
+  </section>
+
   <section class="conversation" aria-labelledby="kb-chat-conversation">
     <div #scroller class="questions">
       @if (store.title(); as title) {
@@ -174,3 +253,12 @@
     </div>
   </section>
 </div>
+
+<mat-menu #rowActions="matMenu" class="kb-menu" xPosition="before">
+  <ng-template matMenuContent let-summary="summary">
+    <button mat-menu-item class="kb-menu-danger" type="button" (click)="remove(summary)">
+      <mat-icon>delete</mat-icon>
+      <span i18n>Șterge conversația</span>
+    </button>
+  </ng-template>
+</mat-menu>

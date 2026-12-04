@@ -57,14 +57,19 @@ describe('ChatApi', () => {
     expect((await asking).conversationId).toBe(CONVERSATION_ID);
   });
 
-  it('reads the conversations 20 at a time, quietly', () => {
-    void firstValueFrom(api.conversations(2));
+  it('reads the conversations 20 at a time, the first page quietly', () => {
+    void firstValueFrom(api.conversations(1));
+    const first = http.expectOne((sent) => sent.url === '/api/chat/conversations');
+    expect(first.request.method).toBe('GET');
+    expect(first.request.params.toString()).toBe('page=1&pageSize=20');
+    expect(first.request.context.get(QUIET)).toBe(true);
+    first.flush({ items: [], page: 1, pageSize: 20, totalCount: 40 });
 
-    const request = http.expectOne((sent) => sent.url === '/api/chat/conversations');
-    expect(request.request.method).toBe('GET');
-    expect(request.request.params.toString()).toBe('page=2&pageSize=20');
-    expect(request.request.context.get(QUIET)).toBe(true);
-    request.flush({ items: [], page: 2, pageSize: 20, totalCount: 20 });
+    void firstValueFrom(api.conversations(2));
+    const more = http.expectOne((sent) => sent.url === '/api/chat/conversations');
+    expect(more.request.params.toString()).toBe('page=2&pageSize=20');
+    expect(more.request.context.get(QUIET)).toBe(false);
+    more.flush({ items: [], page: 2, pageSize: 20, totalCount: 40 });
   });
 
   it('reads a conversation quietly', async () => {

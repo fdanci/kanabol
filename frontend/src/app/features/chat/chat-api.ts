@@ -24,7 +24,8 @@ function quiet(): HttpContext {
 /**
  * The only caller of the chat's API and of the costs' (docs/SPEC.md §24.1). The page shows the errors of a
  * question, of a conversation and of the reads itself, with their own texts (docs/UI_UX_SPEC.md §7.10), so those
- * requests are quiet; a deletion leaves to the snackbar all but a conversation no longer there.
+ * requests are quiet, as is the list's first page. A page more leaves its errors to the snackbar, and a deletion
+ * all but a conversation no longer there.
  */
 @Injectable({ providedIn: 'root' })
 export class ChatApi {
@@ -39,10 +40,11 @@ export class ChatApi {
     return this.api.post<ChatAnswerDto>('/chat/answers', request, { context: quiet() });
   }
 
+  /** The first page is quiet, since the list says itself it couldn't read; a page more leaves it to the snackbar. */
   conversations(page: number): Observable<Page<ChatConversationSummaryDto>> {
     return this.api.get<Page<ChatConversationSummaryDto>>('/chat/conversations', {
       params: { page, pageSize: CONVERSATIONS_PAGE_SIZE },
-      context: quiet(),
+      context: page === 1 ? quiet() : undefined,
     });
   }
 

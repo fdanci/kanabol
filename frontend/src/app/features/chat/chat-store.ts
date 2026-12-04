@@ -4,7 +4,13 @@ import { firstValueFrom } from 'rxjs';
 import { correlationIdOf, errorMessage } from '../../core/api/error-interceptor';
 import { problemIn } from '../../shared/models/problem-details';
 import { ChatApi } from './chat-api';
-import { AskChatRequest, ChatAnswerDto, ChatQuestionDto, ChatStatusDto } from './models';
+import {
+  AskChatRequest,
+  ChatAnswerDto,
+  ChatConversationSummaryDto,
+  ChatQuestionDto,
+  ChatStatusDto,
+} from './models';
 
 /**
  * Whether a question can be asked now (docs/SPEC.md §24.2): unknown until the status is read, or when it
@@ -14,6 +20,12 @@ export type ChatAvailability = 'unknown' | 'open' | 'off' | 'limitReached';
 
 /** The conversation of the address: a new one on /chat, a saved one on /chat/:id. */
 export type ConversationState = 'new' | 'loading' | 'ready' | 'error' | 'notFound';
+
+/** The list of conversations, on the left. */
+export type ListState = 'loading' | 'ready' | 'error';
+
+/** How a deletion ended: gone, gone already (404), or failed, which the snackbar says. */
+export type DeleteOutcome = 'deleted' | 'notFound' | 'failed';
 
 /** The question sent, shown in its bubble while its answer is awaited. */
 export interface PendingQuestion {
@@ -83,6 +95,8 @@ export class ChatStore {
   private readonly api = inject(ChatApi);
   /** Counts the conversations opened, so an answer or a read lands only on the one still open. */
   private opened = 0;
+  /** Counts the reads of the list's first page, so a page more lands only on the list it continues. */
+  private listRead = 0;
 
   private readonly status = signal<ChatStatusDto | null>(null);
   private readonly openId = signal<string | null>(null);
@@ -90,6 +104,11 @@ export class ChatStore {
   private readonly questionList = signal<ChatQuestionDto[]>([]);
   private readonly loadState = signal<ConversationState>('new');
   private readonly waiting = signal<PendingQuestion | null>(null);
+  private readonly summaries = signal<ChatConversationSummaryDto[]>([]);
+  private readonly summariesTotal = signal(0);
+  private readonly pagesRead = signal(0);
+  private readonly listLoad = signal<ListState>('loading');
+  private readonly readingMore = signal(false);
 
   readonly availability = computed<ChatAvailability>(() => {
     const status = this.status();
@@ -111,6 +130,11 @@ export class ChatStore {
   readonly questions = this.questionList.asReadonly();
   readonly state = this.loadState.asReadonly();
   readonly pending = this.waiting.asReadonly();
+
+  readonly conversations = this.summaries.asReadonly();
+  readonly listState = this.listLoad.asReadonly();
+  readonly loadingMore = this.readingMore.asReadonly();
+  readonly hasMore = computed(() => this.summaries().length < this.summariesTotal());
 
   /**
    * "Și arhivatele" (docs/SPEC.md §24.5): off at first, it stays as the person set it while on the page, from one
@@ -149,6 +173,81 @@ export class ChatStore {
     }
   }
 
+  /**
+   * The list's first page, in the API's order, the latest question first (docs/SPEC.md §24.6): on entry, after
+   * each answer, whose conversation moves to the top, and after a deletion. A list already shown stays while it is
+   * read again, and stays if that read fails.
+   */
+  async readConversations(): Promise<void> {
+    const read = ++this.listRead;
+    if (this.listLoad() !== 'ready') {
+      this.listLoad.set('loading');
+    }
+    this.readingMore.set(false);
+    try {
+      const page = await firstValueFrom(this.api.conversations(1));
+      if (read === this.listRead) {
+        this.summaries.set(page.items);
+        this.summariesTotal.set(page.totalCount);
+        this.pagesRead.set(1);
+        this.listLoad.set('ready');
+        this.titleFrom(page.items);
+      }
+    } catch {
+      if (read === this.listRead && this.listLoad() !== 'ready') {
+        this.listLoad.set('error');
+      }
+    }
+  }
+
+  /** "Încarcă mai multe": the next 20, without those the list already has, if some moved meanwhile. */
+  async loadMore(): Promise<void> {
+    if (this.readingMore() || !this.hasMore()) {
+      return;
+    }
+    const read = this.listRead;
+    this.readingMore.set(true);
+    try {
+      const page = await firstValueFrom(this.api.conversations(this.pagesRead() + 1));
+      if (read === this.listRead) {
+        const shown = new Set(this.summaries().map((summary) => summary.id));
+        this.summaries.update((list) => [
+          ...list,
+          ...page.items.filter((summary) => !shown.has(summary.id)),
+        ]);
+        this.summariesTotal.set(page.totalCount);
+        this.pagesRead.update((pages) => pages + 1);
+      }
+    } catch {
+      // errorInterceptor has said why.
+    } finally {
+      if (read === this.listRead) {
+        this.readingMore.set(false);
+      }
+    }
+  }
+
+  /**
+   * Deletes a conversation for good, with its questions (docs/SPEC.md §23.1), then reads the list again. One
+   * already gone is gone the same, and when it is the open one, the page shows it as not found.
+   */
+  async deleteConversation(id: string): Promise<DeleteOutcome> {
+    let outcome: DeleteOutcome = 'deleted';
+    try {
+      await firstValueFrom(this.api.deleteConversation(id), { defaultValue: undefined });
+    } catch (error) {
+      if (!isNotFound(error)) {
+        return 'failed';
+      }
+      outcome = 'notFound';
+      if (id === this.openId()) {
+        this.notFound();
+      }
+    }
+    void this.readConversations();
+    return outcome;
+  }
+
   /** "Reîncearcă", after a read that failed. */
   reload(): void {
     const id = this.openId();
@@ -177,12 +276,15 @@ export class ChatStore {
     try {
       const answer = await firstValueFrom(this.api.ask(request));
       if (opened !== this.opened) {
+        // Saved in the conversation left: it moves to the top of the list.
+        void this.readConversations();
         return { kind: 'left' };
       }
       this.waiting.set(null);
       this.openId.set(answer.conversationId);
       this.questionList.update((questions) => [...questions, saved(pending, answer)]);
       this.loadState.set('ready');
+      void this.readConversations();
       return { kind: 'answered', conversationId: answer.conversationId };
     } catch (error) {
       if (opened !== this.opened) {
@@ -209,6 +311,24 @@ export class ChatStore {
     }
   }
 
+  private notFound(): void {
+    this.openTitle.set(null);
+    this.questionList.set([]);
+    this.loadState.set('notFound');
+  }
+
+  /** A conversation a first answer just started has its title, which the API gave it, once the list is read. */
+  private titleFrom(summaries: ChatConversationSummaryDto[]): void {
+    const id = this.openId();
+    if (id === null || this.openTitle() !== null || this.loadState() !== 'ready') {
+      return;
+    }
+    const found = summaries.find((summary) => summary.id === id);
+    if (found) {
+      this.openTitle.set(found.title);
+    }
+  }
+
   private failure(error: unknown): AskOutcome {
     if (!(error instanceof HttpErrorResponse) || error.status === 0 || error.status === 504) {
       return { kind: 'failed', message: TIMEOUT(), correlationId: null };
@@ -222,9 +342,7 @@ export class ChatStore {
       return { kind: 'blocked' };
     }
     if (error.status === 404) {
-      this.openTitle.set(null);
-      this.questionList.set([]);
-      this.loadState.set('notFound');
+      this.notFound();
       return { kind: 'notFound' };
     }
     if (error.status === 400) {
