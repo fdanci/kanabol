@@ -80,6 +80,19 @@ const BY_CODE: Record<string, () => string> = {
     $localize`Backlog, În lucru, În pauză și Gata rămân cum sunt: nu se redenumesc, nu se mută și nu se șterg.`,
 };
 
+/**
+ * What the snackbar says of a failed request, for a quiet one whose caller shows some errors with its own
+ * texts and the rest as the interceptor would.
+ */
+export function errorMessage(error: HttpErrorResponse): string {
+  return messageFor(error.status, problemIn(error));
+}
+
+/** The request's code, the end of which the snackbar shows: the API's, or the one the request was sent with. */
+export function correlationIdOf(error: HttpErrorResponse): string | null {
+  return problemIn(error)?.correlationId ?? error.headers.get(CORRELATION_HEADER);
+}
+
 function messageFor(status: number, problem: ProblemDetails | null): string {
   const byCode = problem?.code ? BY_CODE[problem.code] : undefined;
   if (byCode) {
@@ -128,8 +141,7 @@ export const errorInterceptor: HttpInterceptorFn = (request, next) => {
         (error.status === 400 && problem?.errors !== undefined) ||
         (problem?.code !== undefined && request.context.get(HANDLED_CODES).includes(problem.code));
       if (!handledElsewhere) {
-        const correlationId = problem?.correlationId ?? error.headers.get(CORRELATION_HEADER);
-        snackbar.error(messageFor(error.status, problem), correlationId);
+        snackbar.error(messageFor(error.status, problem), correlationIdOf(error));
       }
 
       return throwError(() => error);

@@ -18,15 +18,171 @@
 
 <div class="layout">
   <section class="conversation" aria-labelledby="kb-chat-conversation">
-    <h2 id="kb-chat-conversation" class="kb-visually-hidden" i18n>Conversație nouă</h2>
-    <div class="questions">
-      <!-- No example questions yet: they come once the chat is done (docs/SPEC.md §24.6). -->
-      <kb-empty-state class="start" icon="forum" [title]="startTitle">
+    <div #scroller class="questions">
+      @if (store.title(); as title) {
+        <h2 id="kb-chat-conversation" class="kb-subtitle title">{{ title }}</h2>
+      } @else if (store.state() === 'new') {
+        <h2 id="kb-chat-conversation" class="kb-visually-hidden" i18n>Conversație nouă</h2>
+      } @else {
+        <h2 id="kb-chat-conversation" class="kb-visually-hidden" i18n>Conversația</h2>
+      }
+
+      @switch (store.state()) {
+        @case ('notFound') {
+          <kb-empty-state icon="search_off" [title]="notFoundTitle">
+            <p i18n>Poate a fost ștearsă.</p>
+            <a kbEmptyAction matButton="outlined" class="kb-bezel" routerLink="/chat" i18n
+              >Conversație nouă</a
+            >
+          </kb-empty-state>
+        }
+        @case ('error') {
+          <kb-empty-state icon="error" [title]="loadFailed">
+            <p i18n>Verifică conexiunea și reîncearcă.</p>
+            <button
+              kbEmptyAction
+              matButton="outlined"
+              class="kb-bezel"
+              type="button"
+              (click)="store.reload()"
+              i18n
+            >
+              Reîncearcă
+            </button>
+          </kb-empty-state>
+        }
+        @case ('loading') {
+          <div class="exchanges" aria-busy="true">
+            @for (row of [1, 2]; track row) {
+              <div class="exchange">
+                <div class="question"><kb-skeleton width="45%" height="36px" /></div>
+                <div class="answer">
+                  <kb-skeleton width="90%" />
+                  <kb-skeleton width="75%" />
+                  <kb-skeleton width="40%" />
+                </div>
+              </div>
+            }
+          </div>
+        }
+        @default {
+          @if (store.questions().length === 0 && !store.pending()) {
+            <!-- No example questions yet: they come once the chat is done (docs/SPEC.md §24.6). -->
+            <kb-empty-state class="start" icon="forum" [title]="startTitle">
+              <p i18n>
+                Chat-ul caută în task-urile tuturor proiectelor și îți arată pe ce task-uri se
+                sprijină răspunsul.
+              </p>
+            </kb-empty-state>
+          }
+          <div class="exchanges">
+            @for (asked of store.questions(); track $index) {
+              <article class="exchange">
+                <div class="question">
+                  <p class="bubble">{{ asked.question }}</p>
+                  <p class="kb-caption when">
+                    <span [matTooltip]="fullDate(asked.askedAt)">{{
+                      asked.askedAt | relativeTime
+                    }}</span>
+                  </p>
+                </div>
+                <div class="answer">
+                  @if (asked.outcome === 'Answered' || asked.outcome === 'CutShort') {
+                    <kb-markdown class="text" [text]="asked.text" />
+                  }
+                  @switch (asked.outcome) {
+                    @case ('CutShort') {
+                      <p class="kb-caption note">
+                        <span class="material-symbols-outlined" aria-hidden="true"
+                          >content_cut</span
+                        >
+                        <span i18n>Răspunsul a fost tăiat: a ajuns la lungimea maximă.</span>
+                      </p>
+                    }
+                    @case ('RoundLimit') {
+                      <p class="kb-caption note">
+                        <span class="material-symbols-outlined" aria-hidden="true">info</span>
+                        <span i18n
+                          >N-am ajuns la un răspuns în numărul de căutări permis. Încearcă o
+                          întrebare mai precisă.</span
+                        >
+                      </p>
+                    }
+                    @case ('Refused') {
+                      <p class="kb-caption note">
+                        <span class="material-symbols-outlined" aria-hidden="true">info</span>
+                        <span i18n>Modelul a refuzat să răspundă la această întrebare.</span>
+                      </p>
+                    }
+                  }
+                </div>
+              </article>
+            }
+            @if (store.pending(); as pending) {
+              <article class="exchange">
+                <div class="question">
+                  <p class="bubble">{{ pending.question }}</p>
+                  <p class="kb-caption when">
+                    <span [matTooltip]="fullDate(pending.askedAt)">{{
+                      pending.askedAt | relativeTime
+                    }}</span>
+                  </p>
+                </div>
+                <p class="waiting" aria-hidden="true" i18n>Caută în task-uri…</p>
+              </article>
+            }
+          </div>
+        }
+      }
+      <p class="kb-visually-hidden" aria-live="polite">{{ announcement() }}</p>
+    </div>
+
+    <div class="ask">
+      <label class="kb-visually-hidden" for="kb-chat-question" i18n>Întrebarea</label>
+      <textarea
+        #field
+        id="kb-chat-question"
+        class="kb-field question-field"
+        rows="2"
+        [attr.maxlength]="max"
+        placeholder="Întreabă despre task-uri și proiecte…"
+        i18n-placeholder
+        [value]="draft()"
+        [disabled]="fieldOff()"
+        [attr.aria-invalid]="fieldError() !== null"
+        [attr.aria-describedby]="describedBy()"
+        (input)="typed(field.value)"
+        (keydown.enter)="enter($event)"
+      ></textarea>
+      @if (fieldError(); as error) {
+        <p id="kb-chat-question-error" class="kb-field-error">{{ error }}</p>
+      }
+      <div class="row">
+        <span class="options"></span>
+        @if (counted()) {
+          <span class="kb-caption count">{{ draft().length }}/{{ max }}</span>
+        }
+        <button
+          matButton="filled"
+          class="kb-default send"
+          type="button"
+          [disabled]="!canSend()"
+          (click)="send()"
+        >
+          <!-- While waiting, the spinner takes the label's place, and the button keeps its width (§6.8). -->
+          <mat-icon class="send-icon" [class.hidden]="asking()">send</mat-icon>
+          <span [class.hidden]="asking()" i18n>Trimite</span>
+          @if (asking()) {
+            <span class="spinner" aria-hidden="true"></span>
+          }
+        </button>
+      </div>
+      <div id="kb-chat-hints" class="kb-caption hints">
         <p i18n>
-          Chat-ul caută în task-urile tuturor proiectelor și îți arată pe ce task-uri se sprijină
-          răspunsul.
+          Fiecare întrebare e de sine stătătoare: chat-ul nu ține minte ce ai întrebat înainte.
         </p>
-      </kb-empty-state>
+        <p i18n>Enter trimite. Shift+Enter face rând nou.</p>
+      </div>
     </div>
   </section>
 </div>

@@ -42,6 +42,162 @@ kb-page-header {
   padding: var(--kb-space-6);
 }
 
+.title {
+  margin: 0 0 var(--kb-space-6);
+}
+
 .start p {
   margin: 0;
+}
+
+// 24px between the questions.
+.exchanges {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-space-6);
+}
+
+.exchange {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-space-3);
+}
+
+// The question on the right, in its bubble, as written, with its lines.
+.question {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--kb-space-1);
+}
+
+.bubble {
+  box-sizing: border-box;
+  max-width: 80%;
+  margin: 0;
+  padding: var(--kb-space-2) var(--kb-space-3);
+  border-radius: var(--kb-radius-md);
+  background: var(--kb-tint-100);
+  color: var(--kb-text-900);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.when {
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-2);
+  margin: 0;
+  color: var(--kb-text-500);
+}
+
+// The answer on the left, the whole width, without a bubble.
+.answer {
+  min-width: 0;
+}
+
+.note {
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-1);
+  margin: var(--kb-space-2) 0 0;
+
+  .material-symbols-outlined {
+    font-size: 16px;
+  }
+}
+
+.answer > .note:first-child {
+  margin-top: 0;
+}
+
+.waiting {
+  margin: 0;
+  color: var(--kb-text-600);
+  animation: kb-chat-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes kb-chat-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+// The field at the bottom of the card, under a line.
+.ask {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--kb-space-2);
+  padding: var(--kb-space-4) var(--kb-space-6);
+  border-top: 1px solid var(--kb-border-200);
+}
+
+// From 2 rows to 8, then it scrolls; the page sets its height as it grows.
+textarea.question-field {
+  min-height: 54px;
+  max-height: 174px;
+  line-height: 20px;
+  resize: none;
+  overflow-y: auto;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-3);
+}
+
+.options {
+  flex: 1;
+}
+
+.count {
+  color: var(--kb-text-500);
+}
+
+.send {
+  position: relative;
+}
+
+.hidden {
+  opacity: 0;
+}
+
+.spinner {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  margin: auto;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: var(--kb-radius-pill);
+  animation: kb-chat-spin 0.8s linear infinite;
+}
+
+@keyframes kb-chat-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.hints {
+  color: var(--kb-text-500);
+
+  p {
+    margin: 0;
+  }
+}
+
+// The pulse stops; the spinner only slows, so the wait still shows (docs/UI_UX_SPEC.md §8).
+@media (prefers-reduced-motion: reduce) {
+  .waiting {
+    animation: none;
+  }
+
+  .spinner {
+    animation-duration: 2.4s;
+  }
 }

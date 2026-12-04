@@ -1,26 +1,69 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
-import { RouterLink } from '@angular/router';
+import { MatTooltip } from '@angular/material/tooltip';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { RelativeTimePipe, fullDate } from '../../shared/pipes/relative-time-pipe';
 import { Banner } from '../../shared/ui/banner';
 import { EmptyState } from '../../shared/ui/empty-state';
+import { Markdown } from '../../shared/ui/markdown';
 import { Crumb, PageHeader } from '../../shared/ui/page-header';
+import { Skeleton } from '../../shared/ui/skeleton';
+import { Snackbar } from '../../shared/ui/snackbar';
 import { ChatStore } from './chat-store';
 
+/** The API's limit on a question (docs/SPEC.md §20.1), and where the counter starts. */
+export const QUESTION_MAX = 1000;
+const COUNTER_FROM = 900;
+
+/** The field grows from 2 rows to 8, then scrolls: 20px a row, its padding and its border. */
+const FIELD_MAX_HEIGHT = 8 * 20 + 12 + 2;
+
 /**
- * "Chat" (docs/UI_UX_SPEC.md §7.10, docs/SPEC.md §24), for chat.use: /chat is a new conversation. It reads the
- * chat's status on entry, and a chat that is off or past its monthly limit has its banner.
+ * "Chat" (docs/UI_UX_SPEC.md §7.10, docs/SPEC.md §24), for chat.use: /chat is a new conversation and /chat/:id
+ * a saved one, one route, so the page stays from one to the other. It reads the chat's status on entry; a chat
+ * that is off or past its monthly limit has its banner and takes no question. A question shows in its bubble at
+ * once, with "Caută în task-uri…" until its whole answer comes; if it fails, it goes back into the field.
  */
 @Component({
   selector: 'kb-chat-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Banner, EmptyState, MatButton, MatIcon, PageHeader, RouterLink],
+  imports: [
+    Banner,
+    EmptyState,
+    Markdown,
+    MatButton,
+    MatIcon,
+    MatTooltip,
+    PageHeader,
+    RelativeTimePipe,
+    RouterLink,
+    Skeleton,
+  ],
   providers: [ChatStore],
   templateUrl: './chat-page.html',
   styleUrl: './chat-page.scss',
 })
 export class ChatPage {
   protected readonly store = inject(ChatStore);
+  private readonly router = inject(Router);
+  private readonly snackbar = inject(Snackbar);
+  private readonly injector = inject(Injector);
+
+  private readonly field = viewChild<ElementRef<HTMLTextAreaElement>>('field');
+  private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
 
   protected readonly heading = $localize`Chat`;
   protected readonly crumbs: Crumb[] = [
@@ -28,8 +71,161 @@ export class ChatPage {
     { label: $localize`Chat` },
   ];
   protected readonly startTitle = $localize`Întreabă despre task-uri`;
+  protected readonly notFoundTitle = $localize`Conversația nu există`;
+  protected readonly loadFailed = $localize`Nu am putut încărca conversația.`;
+  protected readonly fullDate = fullDate;
+  protected readonly max = QUESTION_MAX;
+
+  /** The address's conversation id, null on /chat. */
+  private routeId: string | null = null;
+
+  protected readonly draft = signal('');
+  protected readonly fieldError = signal<string | null>(null);
+  /** What the live region says: the wait, then the answer's coming (docs/UI_UX_SPEC.md §7.10). */
+  protected readonly announcement = signal('');
+
+  protected readonly asking = computed(() => this.store.pending() !== null);
+  protected readonly fieldOff = computed(() => this.store.blocked() || this.asking());
+  protected readonly counted = computed(() => this.draft().length >= COUNTER_FROM);
+  protected readonly canSend = computed(
+    () =>
+      this.draft().trim().length > 0 &&
+      !this.fieldOff() &&
+      (this.store.state() === 'new' || this.store.state() === 'ready'),
+  );
+  protected readonly describedBy = computed(() =>
+    this.fieldError() === null ? 'kb-chat-hints' : 'kb-chat-question-error kb-chat-hints',
+  );
 
   constructor() {
     void this.store.readStatus();
+    inject(ActivatedRoute)
+      .paramMap.pipe(takeUntilDestroyed(inject(DestroyRef)))
+      .subscribe((params) => {
+        this.opened(params.get('id'));
+      });
+  }
+
+  protected typed(value: string): void {
+    this.draft.set(value);
+    this.fieldError.set(null);
+    this.resize();
+  }
+
+  /** Enter sends and Shift+Enter makes a new line; an Enter that ends a composed character (IME) does neither. */
+  protected enter(event: Event): void {
+    const key = event as KeyboardEvent;
+    if (key.shiftKey || key.isComposing) {
+      return;
+    }
+    key.preventDefault();
+    void this.send();
+  }
+
+  protected async send(): Promise<void> {
+    if (!this.canSend()) {
+      return;
+    }
+    const written = this.draft();
+    this.fieldError.set(null);
+    this.draft.set('');
+    this.afterRender(() => {
+      this.resize();
+      this.scrollToEnd();
+    });
+    this.announcement.set($localize`Caută în task-uri…`);
+
+    const outcome = await this.store.ask(written.trim());
+    switch (outcome.kind) {
+      case 'left':
+        return;
+      case 'answered':
+        this.announcement.set($localize`Răspuns primit.`);
+        if (this.routeId === null) {
+          this.routeId = outcome.conversationId;
+          void this.router.navigate(['/chat', outcome.conversationId], { replaceUrl: true });
+        }
+        this.afterRender(() => {
+          this.scrollToLastAnswer();
+          this.focusField();
+        });
+        return;
+      default:
+        this.announcement.set('');
+        this.draft.set(written);
+        if (outcome.kind === 'invalid') {
+          this.fieldError.set(
+            $localize`Întrebarea are caractere care nu se văd. Scoate-le și trimite din nou.`,
+          );
+        } else if (outcome.kind === 'failed') {
+          this.snackbar.error(outcome.message, outcome.correlationId);
+        }
+        this.afterRender(() => {
+          this.resize();
+          this.focusField();
+        });
+    }
+  }
+
+  /**
+   * Another conversation from the address. The field empties, as on "Conversație nouă" (docs/SPEC.md §24.6),
+   * except after a conversation not found, whose question was kept for the person to send elsewhere.
+   */
+  private opened(id: string | null): void {
+    const changed = id !== this.routeId;
+    const kept = this.store.state() === 'notFound';
+    this.routeId = id;
+    if (!changed && id !== null) {
+      return;
+    }
+    this.store.open(id);
+    if (!kept) {
+      this.draft.set('');
+    }
+    this.fieldError.set(null);
+    this.announcement.set('');
+    this.afterRender(() => {
+      this.resize();
+    });
+  }
+
+  private resize(): void {
+    const field = this.field()?.nativeElement;
+    if (!field) {
+      return;
+    }
+    field.style.height = 'auto';
+    field.style.height = `${String(Math.min(field.scrollHeight + 2, FIELD_MAX_HEIGHT))}px`;
+  }
+
+  /** The question just sent, with its wait, in sight. */
+  private scrollToEnd(): void {
+    const scroller = this.scroller()?.nativeElement;
+    if (scroller) {
+      scroller.scrollTop = scroller.scrollHeight;
+    }
+  }
+
+  /** The start of the answer, not its end (docs/UI_UX_SPEC.md §7.10). */
+  private scrollToLastAnswer(): void {
+    const scroller = this.scroller()?.nativeElement;
+    const answers = scroller?.querySelectorAll<HTMLElement>('.answer');
+    const answer = answers?.[answers.length - 1];
+    if (scroller && answer) {
+      scroller.scrollTop +=
+        answer.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
+    }
+  }
+
+  /** The field was off while waiting, which took the focus from it: it goes back, unless it went elsewhere. */
+  private focusField(): void {
+    const active = document.activeElement;
+    if (active === null || active === document.body) {
+      this.field()?.nativeElement.focus();
+    }
+  }
+
+  private afterRender(done: () => void): void {
+    afterNextRender(done, { injector: this.injector });
   }
 }
