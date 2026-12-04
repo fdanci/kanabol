@@ -2,7 +2,7 @@
 
 > Specificație vizuală și de interacțiune pentru frontend-ul Angular 22 + Angular Material 22. Complementară cu `SPEC.md` (arhitectură); unde se contrazic, pentru vizual câștigă acest fișier.
 >
-> Stare: v1.26 — 2026-11-13. Istoricul versiunilor e în git (`git log -- docs/UI_UX_SPEC.md`); v1.25 e ultima versiune care îl ținea aici.
+> Stare: v1.27 — 2026-12-05, cu ecranele „Chat” și „Costuri chat” (§7.10, §7.11), din grupul 29. Istoricul versiunilor e în git (`git log -- docs/UI_UX_SPEC.md`); v1.25 e ultima versiune care îl ținea aici.
 
 ![Paleta Kanabol](images/kanabol-palette.png)
 
@@ -364,7 +364,7 @@ Reguli: sentence case peste tot („Actualizare conturi”, nu „Actualizare Co
 ```
 
 - **Navbar (toolbar)**: vezi §6.0.8. Stânga: buton colapsare sidebar (iconiță `dock_to_left`), logo = lockup din §14 (mark 24px înălțime + wordmark „Kanabol” în brand-800, 17px/700, tracking −0.015em, gap 8px), link spre Panou principal. Dreapta: clopoțel cu badge, meniu utilizator. Căutarea globală (`Ctrl+K`) nu e în v1; board-ul are căutare locală după titlu (§7.4).
-- **Sidebar (source list)**: vezi §6.0.7. Grupuri: „Lucru” (Panou principal, Proiectele mele, Task-urile mele, Notificări), „Administrare” (Utilizatori, Roluri, Rapoarte, Setări generale — vizibile doar cu permisiune; „Setări generale” cu `settings.manage`, iconița `settings`, ruta `/settings`, din grupul 22), jos: versiune (`caption`, text-500). Stare memorată în `localStorage` (`kb.sidebar`).
+- **Sidebar (source list)**: vezi §6.0.7. Grupuri: „Lucru” (Panou principal, Proiectele mele, Task-urile mele, Notificări, Chat — „Chat” doar cu `chat.use`, iconița `forum`, ruta `/chat`, din grupul 29), „Administrare” (Utilizatori, Roluri, Rapoarte, Costuri chat, Setări generale — vizibile doar cu permisiune; „Costuri chat” cu `chat.costs`, iconița `payments`, ruta `/chat/costs`, din grupul 29; „Setări generale” cu `settings.manage`, iconița `settings`, ruta `/settings`, din grupul 22), jos: versiune (`caption`, text-500). Stare memorată în `localStorage` (`kb.sidebar`).
 - **Page header**: h1 `kb-display`, sub el breadcrumb (`caption`, „Acasă › Proiecte › Kanabol v1”, separator `›`, ultimul element text-700 fără link). În dreapta, pe aceeași linie cu h1, butonul default al paginii (ex. „Task nou”) și, opțional, un segmented control (Board / Listă). Padding 24px 24px 16px.
 - **Conținut**: fundal surface-50, padding 0 24px 24px, `max-width: var(--kb-content-max)`, centrat. Board-ul kanban ignoră max-width (full-bleed cu scroll orizontal).
 - **Card**: vezi §6.0.10. Padding 20px 24px. Titlu `kb-title`, 16px sub el conținutul. Carduri într-o pagină: spațiu 16px între ele.
@@ -608,6 +608,113 @@ Din grupul 22 (decis 2026-11-10), a patra secțiune, „Estimare și timp lucrat
 ### 7.9 Setări generale
 Pagina `/settings` (`features/settings/`, pentru `settings.manage`; grupul 22, decis 2026-11-10), cu h1 „Setări generale” și un card, „Program de lucru”: zilele ca șapte `kb-filter-chip`-uri („L”, „Ma”, „Mi”, „J”, „V”, „S”, „D”, cu numele întreg în `aria-label` și în tooltip; implicit luni–vineri), două câmpuri de oră, „De la” și „Până la” (`<input type="time">` în câmpul din §6.0.4, pas de un minut; implicit 08:30 și 16:30), rândul de citit „Fus orar: Europe/Bucharest” cu ajutorul „Se schimbă din configurația serverului.” și butonul „Salvează”, activ doar când s-a schimbat ceva. Sub titlul cardului: „Timpul lucrat pe task-uri se numără doar în acest program. O schimbare se aplică de acum înainte; task-urile aflate în lucru se socotesc cu programul nou.”. Erori: „Alege cel puțin o zi.” și „Ora de început trebuie să fie înaintea celei de sfârșit.”; salvarea spune „Programul de lucru a fost salvat.” în snackbar, iar 409 `Settings.ChangedMeanwhile` recitește pagina, cu „Programul a fost schimbat între timp de altcineva.”. Pagina are stările din §6.8. Cum s-a implementat (grupul 22, decis 2026-11-11): cardul are cel mult 640px; un câmp de oră lăsat gol contează ca greșit. Din grupul 23 (decis 2026-11-11), fiecare zi are numele întreg ca text ascuns vizual și prescurtarea cu `aria-hidden`, fără `aria-label`, ca numele citit să cuprindă textul vizibil („Ma” și „Mi” picau `label-content-name-mismatch` în axe-core).
 
+### 7.10 Chat
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ Chat                                            [+ Conversație nouă] │
+│ Acasă › Chat                                                         │
+├──────────────────────┬───────────────────────────────────────────────┤
+│ Conversații    280px │ Raportul lunar pentru client                  │
+│ ┌──────────────────┐ │                    ┌──────────────────────┐   │
+│ │▌Raportul lunar…  │ │                    │ Avem vreun task      │   │
+│ │ acum 5 min · 3   │ │                    │ despre raportul…?    │   │
+│ └──────────────────┘ │                    └──────────────────────┘   │
+│  Login SSO pe…       │ Da: KAN-12 și SUP-4 sunt despre raportul…     │
+│  ieri · 1            │ Surse                                         │
+│  Deadline-uri în…    │  KAN-12  Raport lunar pentru client · Kanabol │
+│  12.11.2026 · 2      │  SUP-4   Export lunar în PDF · Suport         │
+│                      │ ⌄ Cum a căutat                                │
+│ [Încarcă mai multe]  │───────────────────────────────────────────────│
+│                      │ ┌───────────────────────────────────────────┐ │
+│                      │ │ Întreabă despre task-uri și proiecte…     │ │
+│                      │ └───────────────────────────────────────────┘ │
+│                      │ (Și arhivatele)                     [Trimite] │
+│                      │ Fiecare întrebare e de sine stătătoare: …     │
+└──────────────────────┴───────────────────────────────────────────────┘
+```
+
+Paginile `/chat` (o conversație nouă) și `/chat/:id` (una salvată), în `features/chat/`, pentru `chat.use` (SPEC §24; grupul 29, decis 2026-12-04 și 2026-12-05). h1 „Chat”, cu breadcrumb Acasă › Chat; în dreapta header-ului, butonul bezel „Conversație nouă” (iconița `add`), care duce la `/chat`. Default-ul paginii e „Trimite”, la câmp, deci butonul din header e bezel (§6.0.3).
+
+**Așezarea:** lista conversațiilor în stânga, la 280px, și conversația în dreapta, pe aceeași pagină: două carduri plate (§6.0.10) cu gap 16px, care umplu înălțimea ferestrei sub header; fiecare își derulează conținutul în el, iar câmpul de întrebare stă jos în cardul conversației, mereu vizibil. Între 768 și 959px lista are 220px; sub 768px (§10) lista trece deasupra conversației.
+
+**Lista conversațiilor:** titlul ascuns vizual „Conversații” (h2). Fiecare rând, de 48px: titlul conversației (`body-strong`, un rând, `ellipsis` cu tooltip) și sub el, în `caption` text-600, timpul relativ al ultimei întrebări (`relativeTime`, cu data în tooltip, §11) și „1 întrebare” sau „3 întrebări”. Rândurile sunt ca în source list (§6.0.7): hover `color-mix(navy 5%)`, cel deschis un pill tint-100 cu titlul accent-600 și `aria-current="page"`. La hover, butonul `⋮` (`more_vert`) din capătul rândului deschide meniul cu „Șterge conversația” (`kb-menu-danger`). Câte 20, cea cu ultima întrebare mai nouă întâi; sub ele, „Încarcă mai multe” (bezel `kb-sm`) cât mai sunt, în loc de paginatorul din §6.4, care nu încape în 280px. Gol: „Nicio conversație încă.” (`caption` text-500, fără iconița de 48px); încărcare: skeleton de cinci rânduri; eroare: „Nu am putut încărca conversațiile.” cu „Reîncearcă”.
+
+**Conversația:** sus, titlul ei (`kb-subtitle`, h2); pe `/chat`, fără titlu. Apoi întrebările, în ordinea în care au fost puse, 24px între ele:
+- **Întrebarea**, în dreapta, într-un balon tint-100 cu raza 10px, padding 8px 12px, cel mult 80% din lățime, textul ca text simplu cu rândurile lui; sub balon, în `caption` text-500, timpul relativ și, dacă a fost pusă cu arhivate, chip-ul „cu arhivate”, în stilul chip-ului „Arhivat” (§6.5).
+- **Răspunsul**, în stânga, pe toată lățimea, fără balon: textul prin `kb-markdown`, ca descrierile (SPEC §24.3), în `body`.
+- **Sursele, mereu:** sub răspuns, eticheta „Surse” (`caption` 600 text-600), apoi un rând de 28px pentru fiecare: cheia (`kb-mono`, accent-600), titlul (`body`, un rând, `ellipsis` cu tooltip) și proiectul (`caption` text-500), plus chip-ul „Arhivat” la un task arhivat. Rândul e un buton care deschide panoul task-ului (§7.5), ca lista „Task-uri peste estimare” din rapoarte. Fără surse: „Nicio sursă: răspunsul nu numește niciun task găsit.” (`caption` text-500).
+- **„Cum a căutat”:** un buton text cu `expand_more`, închis la început, cu `aria-expanded`, care deschide sub el, în `caption` text-600: „Căutări”, câte un rând pentru fiecare: textul căutării în ghilimele românești, apoi filtrele despărțite prin „·”: proiectul, omul, perioada cu felul datei („create între 01.11.2026 și 30.11.2026” sau „terminate între …”), „cu arhivate” și „5 găsite”; „Cifre”, câte un rând: raportul („Task-uri finalizate”, „Lead time și cycle time”, „Deadline-uri”, „Estimare și timp lucrat” sau „Task-urile de acum”), cu proiectul, omul, perioada și pasul („pe săptămâni”, „pe luni”); „Tokeni: 12 la căutare, 8.240 citiți, 312 scriși.”. Fără bani. Ce n-are căutări sau cifre nu-și arată titlul.
+
+**Câmpul** (jos în card, despărțit de întrebări printr-o linie border-200): un `textarea` `kb-field` care crește de la 2 la 8 rânduri, apoi derulează, cu placeholder-ul „Întreabă despre task-uri și proiecte…” și eticheta ascunsă „Întrebarea”; sub el, pe un rând, chip-ul „Și arhivatele” (`kb-filter-chip` cu `aria-pressed`, oprit la început; regulile lui, mai jos) în stânga și „Trimite” (default, iconița `send`) în dreapta; sub ele, mereu, în `caption` text-500: „Fiecare întrebare e de sine stătătoare: chat-ul nu ține minte ce ai întrebat înainte.” și, pe rândul următor, „Enter trimite. Shift+Enter face rând nou.”. `Enter` trimite, `Shift+Enter` face rând nou, deși comentariile trimit cu `Ctrl+Enter` (§7.5); un `Enter` cât se compune un caracter (IME) nu trimite. Cel mult 1.000 de caractere: de la 900 apare în dreapta, sub câmp, „950/1000”, iar la 1.000 câmpul nu mai primește. „Trimite” e dezactivat cu câmpul gol sau doar cu spații.
+
+**„Și arhivatele”:** chip-ul trimite `includeArchived` și rămâne cum l-a pus omul cât stă pe pagina de chat, și de la o conversație la alta; nu intră în adresă și nu se ține în browser, deci la o nouă intrare pe pagină e iar oprit (SPEC §24.5).
+
+**Așteptarea** (răspunsul nu curge; curgerea e în grupul 30): întrebarea apare imediat în balonul ei, iar sub ea „Caută în task-uri…” (`body` text-600, cu un puls lent al opacității, oprit sub `prefers-reduced-motion`), anunțat printr-o regiune `aria-live="polite"`. Câmpul și chip-ul sunt dezactivate, iar „Trimite” are spinner-ul de 20px (§6.8). La răspuns, textul de așteptare e înlocuit de răspuns, pagina derulează la începutul răspunsului, nu la capătul lui, regiunea anunță „Răspuns primit.”, iar focusul rămâne în câmp. Pe `/chat`, adresa devine `/chat/:id`, iar conversația apare prima în listă, deschisă.
+
+**Rezultatele fără răspuns întreg** (`outcome`, SPEC §24.3), sub text sau în locul lui, în `caption` cu iconiță de 16px:
+- `CutShort`: textul, apoi `content_cut` și „Răspunsul a fost tăiat: a ajuns la lungimea maximă.”
+- `RoundLimit`: în locul textului, `info` și „N-am ajuns la un răspuns în numărul de căutări permis. Încearcă o întrebare mai precisă.”; „Cum a căutat” arată căutările făcute.
+- `Refused`: în locul textului, `info` și „Modelul a refuzat să răspundă la această întrebare.”
+
+**Chat-ul oprit sau limita atinsă:** un `kb-banner` sub page header, pe toată lățimea, cu „Chat-ul e oprit.” (info, iconița `info`) sau „Chat-ul e oprit până luna viitoare: s-a atins limita lunară.” (warning, iconița `block`); câmpul, chip-ul și „Trimite” sunt dezactivate (§6.0.1), iar lista și conversațiile vechi se citesc și se șterg mai departe. Bannerul apare la intrarea pe pagină, din `GET /api/chat/status`, și după un 409 la o întrebare.
+
+**Erorile unei întrebări:** balonul întrebării dispare, textul ei se întoarce în câmp, neschimbat, iar eroarea apare în snackbar-ul de eroare, cu codul (§6.2):
+- modelul de chat n-a răspuns (503 `Chat.ModelFailed`): „Chat-ul n-a răspuns. Întrebarea e tot în câmp: încearcă din nou peste câteva momente.”
+- căutarea n-a răspuns (503 `Search.ModelFailed`): „Căutarea n-a răspuns. Întrebarea e tot în câmp: încearcă din nou peste câteva momente.”
+- 504 de la nginx sau rețeaua: „N-am primit răspunsul la timp. Întrebarea e tot în câmp: încearcă din nou.”
+- 400: mesajul validării sub câmp (`kb-field-error`), fără snackbar.
+- 409: bannerul de mai sus, fără snackbar.
+- 404: starea „Conversația nu există”, de mai jos, cu întrebarea păstrată în câmp.
+
+**Conversația negăsită** (o adresă cu un id care nu e al omului, nu există sau nu e uuid): în cardul conversației, starea goală (§6.8) cu `search_off`, „Conversația nu există”, „Poate a fost ștearsă.” și butonul „Conversație nouă”. Lista rămâne.
+
+**Ștergerea:** confirmarea din §6.6, cu iconița `delete` în cercul danger-bg: „Ștergi conversația «Raportul lunar pentru client»?”, „Întrebările și răspunsurile ei se șterg definitiv.”, „Anulează” și „Șterge” (`kb-danger`). După ea, snackbar-ul „Conversația a fost ștearsă.”; dacă era cea deschisă, pagina trece pe `/chat`.
+
+**Conversație nouă** (`/chat`): în cardul conversației, deasupra câmpului, iconița `forum` de 48px în cercul tint-100, „Întreabă despre task-uri” (`kb-subtitle`) și „Chat-ul caută în task-urile tuturor proiectelor și îți arată pe ce task-uri se sprijină răspunsul.”. Fără întrebări de exemplu: vin după ce chat-ul e gata (decis 2026-12-04).
+
+**Încărcarea unei conversații:** skeleton de două întrebări cu răspunsurile lor; eroare: „Nu am putut încărca conversația.” cu „Reîncearcă”.
+
+### 7.11 Costuri chat
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ Costuri chat                                    [Pe luni | Pe zile]  │
+│ Acasă › Costuri chat                                                 │
+├──────────────────────────────────────────────────────────────────────┤
+│ ┌ Luna aceasta ─┐ ┌ Limita lunară ─┐ ┌ Rămas ────────┐               │
+│ │ 3,42 USD      │ │ 10,00 USD      │ │ 6,58 USD      │               │
+│ │ decembrie 2026│ │ pe toată aplic.│ │ până la limită│               │
+│ └───────────────┘ └────────────────┘ └───────────────┘               │
+│ Estimare din tokeni, nu factura.                                     │
+│ ┌ Cost pe luni ─────────────────────────────────────────────────────┐│
+│ │ ▁ ▂ ▁ ▃ ▅ █  (chat / vectori, stivuite)                           ││
+│ └───────────────────────────────────────────────────────────────────┘│
+│ ┌ Pe luni ──────────────────────────────────────────────────────────┐│
+│ │ Perioada │ Apeluri │ Intrare │ Ieșire │ Cache scris │ … │ Cost    ││
+│ └───────────────────────────────────────────────────────────────────┘│
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+Pagina `/chat/costs`, în `features/chat/`, pentru `chat.costs` (SPEC §24.7; grupul 29, decis 2026-12-04 și 2026-12-05), din `GET /api/chat/costs`. h1 „Costuri chat”, cu breadcrumb Acasă › Costuri chat. Merge și cu chat-ul oprit.
+
+**Comutatorul luni/zile:** un segmented control în dreapta header-ului (§6.0.3, `kb-segmented-nav`), „Pe luni” și „Pe zile”, în adresă ca `?by=day`; pe luni, implicit, adresa rămâne fără el. Perioada e cea implicită a API-ului: ultimele 12 luni, sau luna curentă pe zile. Fără alegerea intervalului, fără export CSV și fără costul pe om.
+
+**Cele trei cifre**, trei `kb-stat-tile` din `currentMonth`:
+- „Luna aceasta”: costul lunii, cu luna sub el („decembrie 2026”).
+- „Limita lunară”: limita, cu „pe toată aplicația”; fără limită, „—” și „nepusă”.
+- „Rămas”: limita minus costul, niciodată sub zero, cu „până la limită”; fără limită, „—”. Cu limita atinsă, „0,00 USD” și, în danger-600 cu iconița `block`, „chat-ul e oprit până luna viitoare”.
+
+Sub ele, mereu, în `caption` text-600: „Estimare din tokeni, nu factura.”, urmată de „Zilele și lunile sunt în fusul Europe/Bucharest.” (fusul din răspuns, `timeZone`).
+
+**Graficul:** un card „Cost pe luni” sau „Cost pe zile” cu `kb-chart` în `@defer (on idle)`, ca la rapoarte (§7.8): bare stivuite pe perioade, „Chat” în `--kb-chart-1` și „Vectori” (căutarea și task-urile) în `--kb-chart-2`, pentru că paleta graficelor are două culori, axa în dolari, tooltip-ul cu suma fiecărei serii. Perioadele „dec. 2026” pe lună și „5 dec.” pe zi, ca în rapoarte.
+
+**Tabelul:** un card „Pe luni” sau „Pe zile”, cu `kb-table` (§6.4), câte un rând pentru fiecare perioadă, și cele fără apeluri, cea mai nouă sus, și un rând „Total” la capăt, din `total`. Coloanele, numerice aliniate dreapta: Perioada („decembrie 2026”, „5 dec. 2026”), Apeluri chat, Intrare, Ieșire, Scriși în cache, Citiți din cache (tokenii chat-ului, despărțiți ca în consola furnizorului, ca o zi să se poată pune lângă ea), Căutare (tokeni), Vectorizare (tokeni), Cost. Fără paginator: cel mult 31 de rânduri. Sub tabel, doar când `callsWithoutCost` e peste 0, în `caption` text-600: „3 apeluri de dinainte de prețuri au tokeni, dar n-au cost.”
+
+**Banii:** „1,23 USD”, în `ro-RO`, cu două zecimale; o sumă peste 0 și sub un cent se scrie „< 0,01 USD”, ca vectorizarea să nu pară gratuită. Tokenii, cu separatorul de mii („8.240”).
+
+**Stările** (§6.8): skeleton pentru cifre, grafic și tabel; eroare: „Nu am putut încărca costurile.” cu „Reîncearcă”; fără niciun apel în perioadă, în locul graficului: „Niciun apel la modele în această perioadă.”, iar tabelul rămâne, cu zerouri.
+
 ---
 
 ## 8. Motion
@@ -659,14 +766,14 @@ Pagina `/settings` (`features/settings/`, pentru `settings.manage`; grupul 22, d
 - Mesaje de eroare: ce s-a întâmplat + ce poate face („Nu am putut salva task-ul. Reîncearcă sau trimite codul `a1b2c3` administratorului.”).
 - Date: `dd.MM.yyyy` (`04.11.2026`), cu oră `dd.MM.yyyy HH:mm`; timp relativ („acum 5 min”, „ieri”, „acum 3 zile”) pentru < 7 zile, altfel data; tooltip cu data completă pe orice timp relativ.
 - Numere: separator de mii `.`, zecimal `,` (locale `ro-RO`).
-- Termeni fixați: *task* (nu „sarcină”), *board*, *proiect*, *deadline*, *asignat* (la plural *asignați*, numele proprietății task-ului), *owner*, *membru*, *arhivat*, *prioritate*; coloanele fixe: „Backlog”, „În lucru”, „În pauză”, „Gata” și „Arhivate” (până la grupul 22 cele implicite erau „De făcut”, „În lucru”, „Gata”); *estimare*, *timp lucrat*, *program de lucru*. Din grupul 23, „Arhivate” e și el nume rezervat: o coloană proprie nu-l poate purta. Din grupul 24 (decis 2026-11-12), un nume rezervat e refuzat cu textul de sub câmp din §7.4.
+- Termeni fixați: *task* (nu „sarcină”), *board*, *proiect*, *deadline*, *asignat* (la plural *asignați*, numele proprietății task-ului), *owner*, *membru*, *arhivat*, *prioritate*; coloanele fixe: „Backlog”, „În lucru”, „În pauză”, „Gata” și „Arhivate” (până la grupul 22 cele implicite erau „De făcut”, „În lucru”, „Gata”); *estimare*, *timp lucrat*, *program de lucru*. Din grupul 23, „Arhivate” e și el nume rezervat: o coloană proprie nu-l poate purta. Din grupul 24 (decis 2026-11-12), un nume rezervat e refuzat cu textul de sub câmp din §7.4. Din grupul 29 (decis 2026-12-05): *chat* (nu „asistent”), *conversație*, *sursă* (un task pe care se sprijină răspunsul), *tokeni*.
 - Toate textele prin `i18n` (Angular localize), chiar dacă v1 e doar română.
 
 ---
 
 ## 12. Iconițe
 
-Material Symbols Outlined, self-hosted, `font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20`. Mărimi: 16px în controale, butoane și sidebar-ul deschis (18px în butoanele `large`), 20px în liste, bannere și sidebar-ul colapsat, 48px în empty states (§6.0.3, §6.0.7, §6.0.12, §6.8). Activ/selectat: `FILL 1`. Set fix pentru navigație: `dashboard`, `folder`, `task_alt`, `notifications`, `group`, `admin_panel_settings`, `bar_chart`, `settings`, `logout`.
+Material Symbols Outlined, self-hosted, `font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20`. Mărimi: 16px în controale, butoane și sidebar-ul deschis (18px în butoanele `large`), 20px în liste, bannere și sidebar-ul colapsat, 48px în empty states (§6.0.3, §6.0.7, §6.0.12, §6.8). Activ/selectat: `FILL 1`. Set fix pentru navigație: `dashboard`, `folder`, `task_alt`, `notifications`, `forum`, `group`, `admin_panel_settings`, `bar_chart`, `payments`, `settings`, `logout` (`forum` pentru Chat și `payments` pentru Costuri chat, din grupul 29, decis 2026-12-04). Pagina de chat mai folosește `add`, `send`, `expand_more`, `more_vert`, `delete`, `info`, `block`, `content_cut` și `search_off` (§7.10).
 
 ---
 
