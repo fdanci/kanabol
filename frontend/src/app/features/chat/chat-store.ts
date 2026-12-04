@@ -112,6 +112,12 @@ export class ChatStore {
   readonly state = this.loadState.asReadonly();
   readonly pending = this.waiting.asReadonly();
 
+  /**
+   * "Și arhivatele" (docs/SPEC.md §24.5): off at first, it stays as the person set it while on the page, from one
+   * conversation to another, and goes in neither the address nor the browser's storage.
+   */
+  readonly includeArchived = signal(false);
+
   /** Read on entry. Not listened to: it changes only when the API restarts or the month reaches the limit. */
   async readStatus(): Promise<void> {
     try {
@@ -159,7 +165,7 @@ export class ChatStore {
     const opened = this.opened;
     const pending: PendingQuestion = {
       question,
-      includeArchived: false,
+      includeArchived: this.includeArchived(),
       askedAt: new Date().toISOString(),
     };
     const id = this.openId();

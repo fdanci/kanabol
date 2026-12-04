@@ -530,6 +530,87 @@ describe('ChatPage', () => {
     });
   });
 
+  // docs/SPEC.md §24.5 (decided 2026-12-04): a chip by the field, off at first.
+  describe('Și arhivatele', () => {
+    function chip(): HTMLButtonElement {
+      return page().querySelector<HTMLButtonElement>('.options .kb-filter-chip')!;
+    }
+
+    function archivedMarks(): string[] {
+      return Array.from(page().querySelectorAll('.when kb-chip'), (mark) =>
+        mark.textContent.trim(),
+      );
+    }
+
+    it('is off at first, and the question goes without the archived ones', async () => {
+      await shown();
+
+      expect(chip().textContent.trim()).toBe('Și arhivatele');
+      expect(chip().getAttribute('aria-pressed')).toBe('false');
+      await type('Ce e cu raportul?');
+      send().click();
+      await settle();
+
+      expect(sent().includeArchived).toBe(false);
+      expect(archivedMarks()).toEqual([]);
+    });
+
+    it('sends the question with the archived ones once on, and says so under it', async () => {
+      api.ask.mockReturnValue(new Subject());
+      await shown();
+
+      chip().click();
+      await settle();
+      expect(chip().getAttribute('aria-pressed')).toBe('true');
+      await type('Ce e cu raportul?');
+      send().click();
+      await settle();
+
+      expect(sent().includeArchived).toBe(true);
+      expect(archivedMarks()).toEqual(['cu arhivate']);
+      expect(chip().disabled).toBe(true);
+    });
+
+    it('stays as set from one conversation to another, outside the address and the storage', async () => {
+      await shown(`/chat/${CONVERSATION_ID}`);
+      chip().click();
+      await settle();
+
+      await harness.navigateByUrl('/chat');
+      await settle();
+
+      expect(chip().getAttribute('aria-pressed')).toBe('true');
+      expect(TestBed.inject(Location).path()).toBe('/chat');
+      expect(localStorage.length).toBe(0);
+      expect(sessionStorage.length).toBe(0);
+    });
+
+    it('takes nothing while the chat takes no question', async () => {
+      api.status.mockReturnValue(of({ enabled: false, monthlyLimitReached: false }));
+
+      await shown();
+
+      expect(chip().disabled).toBe(true);
+    });
+
+    it('marks a saved question asked with the archived ones', async () => {
+      api.conversation.mockReturnValue(
+        of(
+          aConversation({
+            questions: [aQuestion({ includeArchived: true }), aQuestion({ question: 'Fără' })],
+          }),
+        ),
+      );
+
+      await shown(`/chat/${CONVERSATION_ID}`);
+
+      const whens = page().querySelectorAll('.when');
+      expect(whens[0].querySelector('kb-chip')?.textContent.trim()).toBe('cu arhivate');
+      expect(whens[0].querySelector('kb-chip')?.classList).toContain('archived');
+      expect(whens[1].querySelector('kb-chip')).toBeNull();
+    });
+  });
+
   describe('a saved conversation', () => {
     it('reads it, with its title and its questions in order', async () => {
       api.conversation.mockReturnValue(

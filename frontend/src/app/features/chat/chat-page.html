@@ -84,6 +84,9 @@
                     <span [matTooltip]="fullDate(asked.askedAt)">{{
                       asked.askedAt | relativeTime
                     }}</span>
+                    @if (asked.includeArchived) {
+                      <kb-chip kind="archived" i18n>cu arhivate</kb-chip>
+                    }
                   </p>
                 </div>
                 <kb-chat-answer class="answer" [question]="asked" />
@@ -97,6 +100,9 @@
                     <span [matTooltip]="fullDate(pending.askedAt)">{{
                       pending.askedAt | relativeTime
                     }}</span>
+                    @if (pending.includeArchived) {
+                      <kb-chip kind="archived" i18n>cu arhivate</kb-chip>
+                    }
                   </p>
                 </div>
                 <p class="waiting" aria-hidden="true" i18n>Caută în task-uri…</p>
@@ -129,7 +135,18 @@
         <p id="kb-chat-question-error" class="kb-field-error">{{ error }}</p>
       }
       <div class="row">
-        <span class="options"></span>
+        <span class="options">
+          <button
+            type="button"
+            class="kb-filter-chip"
+            [attr.aria-pressed]="store.includeArchived()"
+            [disabled]="fieldOff()"
+            (click)="store.includeArchived.set(!store.includeArchived())"
+            i18n
+          >
+            Și arhivatele
+          </button>
+        </span>
         @if (counted()) {
           <span class="kb-caption count">{{ draft().length }}/{{ max }}</span>
         }

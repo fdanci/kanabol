@@ -17,6 +17,7 @@ import { MatTooltip } from '@angular/material/tooltip';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { RelativeTimePipe, fullDate } from '../../shared/pipes/relative-time-pipe';
 import { Banner } from '../../shared/ui/banner';
+import { Chip } from '../../shared/ui/chip';
 import { EmptyState } from '../../shared/ui/empty-state';
 import { Crumb, PageHeader } from '../../shared/ui/page-header';
 import { Skeleton } from '../../shared/ui/skeleton';
@@ -43,6 +44,7 @@ const FIELD_MAX_HEIGHT = 8 * 20 + 12 + 2;
   imports: [
     Banner,
     ChatAnswer,
+    Chip,
     EmptyState,
     MatButton,
     MatIcon,
