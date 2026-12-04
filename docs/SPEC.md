@@ -2,7 +2,7 @@
 
 > Specificație tehnică pentru prima versiune. Produsul și regulile de business sunt în vault-ul Obsidian (`_Overview.md`, `_Architecture.md`, `Decisions/`). Acest fișier stabilește **cum** construim: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline-ul local de commit.
 >
-> Stare: v2.5 — 2026-12-01, cu regulile pasului 4 al chat-ului cu RAG, conversațiile și costurile, în §23, scrise înaintea codului; v2.4, tot din 2026-12-01, a adus aliasurile pentru numele oamenilor, în §22, v2.3 pasul 3 al chat-ului cu RAG, în §21, v2.2 (2026-11-26) pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
+> Stare: v2.6 — 2026-12-04, cu regulile pasului 5 al chat-ului cu RAG, pagina de chat și pagina de costuri, în §24, scrise înaintea codului; v2.5 (2026-12-01) a adus pasul 4, conversațiile și costurile, în §23, v2.4, tot din 2026-12-01, a adus aliasurile pentru numele oamenilor, în §22, v2.3 pasul 3 al chat-ului cu RAG, în §21, v2.2 (2026-11-26) pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
 >
 > Cum se ține la zi: un gol mic îl hotărăște cine implementează și îl scrie în mesajul commit-ului, fără să-l adauge aici. O regulă de aici se schimbă în același commit cu codul care o schimbă. La Florin ajung doar deciziile de produs, adică ce vede sau ce poate face un utilizator.
 
@@ -40,12 +40,13 @@
 | Cifre în chat | Cifrele vin doar din interogările fixe ale aplicației, cerute de model ca unelte: cele patru rapoarte și o numărătoare a task-urilor de acum; modelul nu numără și nu scrie SQL (§21) |
 | Nume în chat | Numele oamenilor pleacă la modelul de chat ca aliasuri, puse și scoase de aplicație într-un singur loc, bucla de unelte; uneltele nu știu de ele, iar omul primește răspunsul cu numele adevărate (§22) |
 | Conversații și costuri în chat | Întrebările se salvează în conversații pe care le vede doar cine le-a purtat, fără istoric trimis la model; fiecare apel la un model își scrie costul în dolari, cu prețul de atunci, iar o limită lunară pe toată aplicația oprește doar chat-ul; instrucțiunile și uneltele se citesc din cache-ul de prompt al furnizorului (§23) |
+| Pagina de chat | O pagină cu lista conversațiilor și conversația deschisă, pentru `chat.use`, și una de costuri, pentru `chat.costs`; răspunsul vine întreg, fără să curgă, iar starea chat-ului (oprit, limita atinsă) vine din API, fără sume (§24) |
 
 ---
 
 ## 1. Scop și limite
 
-Task manager intern, tip Jira-light: utilizatori + RBAC, proiecte, task-uri cu prioritate, kanban configurabil cu drag & drop, comentarii + atașamente, istoric modificări, alerte deadline, productivitate per dezvoltator/proiect. Fără integrări externe, fără mobil, fără LLM în v1. După v1.2, un chat care răspunde din datele aplicației se construiește pe pași, cu modelele AI ca singura integrare externă; regulile lui sunt în §19, §20, §21, §22 și §23.
+Task manager intern, tip Jira-light: utilizatori + RBAC, proiecte, task-uri cu prioritate, kanban configurabil cu drag & drop, comentarii + atașamente, istoric modificări, alerte deadline, productivitate per dezvoltator/proiect. Fără integrări externe, fără mobil, fără LLM în v1. După v1.2, un chat care răspunde din datele aplicației se construiește pe pași, cu modelele AI ca singura integrare externă; regulile lui sunt în §19, §20, §21, §22, §23 și §24.
 
 Constrângeri care au ghidat deciziile:
 - **Un singur dezvoltator**, timp limitat → preferăm convenții clare și puțin ceremonial față de flexibilitate maximă.
@@ -1413,3 +1414,77 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **Niciun test nu cheamă un model real** (§19.3).
 - `scripts/check-chat.sh` primește task-uri pentru pasul 4, pe API-ul real, cu aceiași înlocuitori: o întrebare se salvează cu tot ce a întors, într-o conversație nouă sau numită; altcineva primește 404; o conversație ștearsă dispare, iar rândurile ei de cost rămân; costul fiecărui apel e cel din prețurile din configurație; calculatorul se potrivește cu rândurile din bază; cu limita pusă jos, chat-ul răspunde 409 fără să cheme înlocuitorul, iar vectorizarea merge mai departe; logul nu ține niciun text. Înlocuitorul modelului ține și un cache de prompt, ca furnizorul: fiecare cerere are un singur marcaj, la capătul instrucțiunilor, al doilea apel citește din cache ce a scris primul, iar rândurile din `chat_calls` au tokenii despărțiți după preț (§23.7).
 - **Pasul e gata când**, din Swagger: câteva întrebări într-o conversație se salvează și se văd doar de cine le-a pus; o conversație ștearsă nu mai există, iar costurile ei rămân; calculatorul dă, pentru o zi de probă, tokenii pe care îi arată consola furnizorului; cu limita pusă jos, chat-ul se oprește, iar vectorizarea merge. Testele trec fără nicio cheie.
+
+## 24. Chat cu RAG — pasul 5: pagina
+
+Pasul 5 pune chat-ul în aplicație: o pagină pe care cine are `chat.use` pune întrebări și își citește conversațiile, și o pagină de costuri pentru `chat.costs`. API-ul e cel din §20–§23, plus starea chat-ului (§24.2). Răspunsurile de produs le-a dat Florin pe 2026-12-04. Cum arată ecranele, textele lor și iconițele sunt în `docs/UI_UX_SPEC.md` (UI §5, §7 și §12), care are prioritate la tot ce se vede; aici stau regulile de comportament, de date și de verificare.
+
+Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care le ating (§6.1 structura frontend-ului, §13.2 nginx, §14.7 verificările) se schimbă în același commit cu codul lor, ca la §19–§23. Ce rămâne de ales la implementare e numit în subsecțiunea lui și intră aici odată cu codul care îl alege.
+
+### 24.1 Rutele și meniul
+
+- **`/chat`** e o conversație nouă, iar **`/chat/:id`** una salvată. Amândouă cer `chat.use`, ca restul paginilor cu permisiune: fără ea, pagina 403 la adresa cerută. Lista conversațiilor și conversația deschisă stau pe aceeași pagină (decis 2026-12-04).
+- **`/chat/costs`** e pagina de costuri și cere `chat.costs`, nu `chat.use` (§23.4): cine vede costurile nu are nevoie să pună întrebări. Ruta ei stă înaintea celei a chat-ului, ca `costs` să nu fie citit ca id de conversație.
+- **Feature-ul** e `features/chat/` (§6.1), cu `chat.routes.ts`, `ChatApi`, singurul loc cu `HttpClient` pentru chat și costuri, `ChatStore` și modelele, după forma răspunsurilor din §20.4, §23.1 și §23.4.
+- **Meniul** (decis 2026-12-04): „Chat” în „Lucru”, după Notificări, doar cu `chat.use`; „Costuri chat” în „Administrare”, după Rapoarte, doar cu `chat.costs`. Intrarea „Chat” rămâne și cu chat-ul oprit sau cu limita atinsă (§24.2). Ca peste tot, ascunderea nu e securitate: API-ul verifică oricum (§4.4).
+
+### 24.2 Starea chat-ului
+
+- **`GET /api/chat/status`**, cu `chat.use`: `enabled` (`Chat:Enabled`) și `monthlyLimitReached`, fără nicio sumă și fără limită, pentru că banii îi vede doar cine are `chat.costs` (§23.2). Ordinea e cea a întrebării (§23.5): oprit întâi. Cu chat-ul oprit limita nu se citește, iar `monthlyLimitReached` e `false`. Pornit, e aceeași citire a lunii pe care o face chat-ul înaintea unei întrebări, deci o singură interogare și niciun apel la model.
+- **Pagina o citește la intrare** și din nou după un 409 `Chat.TurnedOff` sau `Chat.MonthlyLimitReached` la o întrebare. Nu o ascultă în timp real: starea se schimbă doar la repornirea API-ului sau când luna trece de limită, iar întrebarea primește oricum 409.
+- **Chat-ul oprit sau limita atinsă** (decis 2026-12-04): un banner, cu „Chat-ul e oprit.” sau „Chat-ul e oprit până luna viitoare: s-a atins limita lunară.”, și câmpul dezactivat. Conversațiile vechi se citesc și se șterg mai departe, pentru că nu cheamă niciun model (§23.1).
+
+### 24.3 Întrebarea și răspunsul
+
+- **Câmpul** ia 1–1000 de caractere (§20.1). `Enter` trimite, iar `Shift+Enter` face rând nou (decis 2026-12-04), deși comentariile trimit cu `Ctrl+Enter`. Un text doar cu spații nu se trimite. Sub câmp stă mereu „Fiecare întrebare e de sine stătătoare: chat-ul nu ține minte ce ai întrebat înainte.” (decis 2026-12-04), pentru că la model nu pleacă istoricul (§23.1).
+- **Răspunsul nu curge pe ecran** (decis 2026-12-04): cât se așteaptă, „Caută în task-uri…”, apoi răspunsul întreg. Curgerea e în grupul 30. Cât se așteaptă, nu se poate trimite altă întrebare.
+- **Conversația:** pe `/chat` întrebarea pleacă fără `conversationId`, iar după răspuns adresa devine `/chat/:id`, cu id-ul din răspuns, fără o intrare nouă în istoricul browserului. Pe `/chat/:id` pleacă cu id-ul ei. Lista conversațiilor se recitește după fiecare răspuns, pentru că ordinea ei e a ultimei întrebări (§23.1).
+- **Cele patru rezultate** (`outcome`, §20.4): `Answered`, cu textul; `CutShort`, cu începutul lui și o notă că a fost tăiat; `RoundLimit` și `Refused`, fără text, fiecare cu nota lui. O întrebare salvată se arată la fel, din conversația citită.
+- **Textul răspunsului e Markdown de bază**, randat prin `kb-markdown`, ca descrierile (§16): modelul scrie din texte puse de oameni, deci nimic din răspuns nu ajunge în pagină ca HTML.
+- **Erorile:** 409 `Chat.TurnedOff` și `Chat.MonthlyLimitReached` aduc banner-ul (§24.2); 404 `Chat.ConversationNotFound` arată conversația negăsită (§24.6); 400 arată mesajul validării la câmp; 503 (`Chat.ModelFailed`, `Search.ModelFailed`), 504 de la nginx (§24.8) și o rețea căzută dau un mesaj cu „Încearcă din nou”. **La orice eroare întrebarea rămâne în câmp**, ca omul să n-o scrie din nou, iar conversația nu primește nimic, pentru că API-ul n-a salvat nimic (§23.1).
+
+### 24.4 Sub răspuns
+
+- **Sursele, mereu** (decis 2026-12-04): fiecare cu cheia și titlul, cum au fost date (§23.1). Click pe una deschide panoul task-ului (`openTaskPanel`), ca în rapoarte. Panoul citește task-ul prin API-ul task-urilor, cu accesul lui (§4.4): `chat.use` citește prin chat peste toate proiectele (§21.3), dar nu deschide un task pe care omul nu-l vede altfel; panoul spune atunci ce spune oriunde.
+- **„Cum a căutat”**, închis la început (decis 2026-12-04): căutările (`searches`), cu textul și filtrele fiecăreia, cifrele cerute (`figures`), cu filtrele lor, și tokenii (`tokens`). **Fără bani**: costul nu e în răspuns și nici în conversația citită (§23.2).
+
+### 24.5 „Și arhivatele”
+
+- Un chip lângă câmp, oprit la început (decis 2026-12-04), care trimite `includeArchived` (§20.3).
+- Rămâne cum l-a pus omul cât stă pe pagina de chat, și de la o conversație la alta. Nu intră în adresă și nu se ține în browser: la o nouă intrare pe pagină e iar oprit.
+- O întrebare salvată cu `includeArchived` arată „cu arhivate”.
+
+### 24.6 Lista conversațiilor
+
+- **Citirea:** `GET /api/chat/conversations`, câte 20, în ordinea API-ului, cea cu ultima întrebare mai nouă întâi (§23.1). Click pe una deschide `/chat/:id`, care citește `GET /api/chat/conversations/{id}`, cu întrebările în ordinea în care au fost puse.
+- **„Conversație nouă”** duce la `/chat`, cu câmpul gol și chip-ul „Și arhivatele” cum era.
+- **Ștergerea** cere confirmare (`kb-confirm-dialog`), pentru că e definitivă (§23.1). După ea lista se recitește, iar dacă era cea deschisă, pagina trece pe `/chat`.
+- **Conversația negăsită:** un id care nu e al omului sau nu există primește 404, la citire, la o întrebare sau la ștergere, iar pagina arată că nu există, cu drumul spre o conversație nouă. Un id care nu e uuid arată la fel, fără să întrebe API-ul. Nu se deosebește una ștearsă de una a altcuiva (§23.1).
+- **Nimic în timp real:** chat-ul nu ascultă hub-ul. O conversație ștearsă în alt tab se vede ca negăsită la următoarea citire sau întrebare.
+- **Starea goală** (decis 2026-12-04): fără întrebări de exemplu deocamdată. Vin după ce chat-ul e gata și sunt notate în `_Overview.md`.
+
+### 24.7 Pagina de costuri
+
+- **Citește `GET /api/chat/costs`** (§23.4), cu `chat.costs`. Merge și cu chat-ul oprit.
+- **Ce arată** (decis 2026-12-04): sus, trei cifre ale lunii curente, din `currentMonth`: cât a costat, limita și cât a rămas până la ea, niciodată sub zero; fără limită pusă, limita și restul nu au valoare. Apoi un grafic cu bare pe perioade (`kb-chart`, în `@defer`, ca la rapoarte), tabelul perioadelor, cu chat-ul, căutarea și vectorizarea, apelurile, tokenii și dolarii lor, și nota „estimare din tokeni, nu factura” (§23.3). Apelurile fără cost (`callsWithoutCost`) se spun, ca dolarii să nu pară întregi.
+- **Comutatorul luni/zile** trimite `by` și stă în adresă (`?by=day`); pe luni, implicit, adresa rămâne fără el. Perioada e cea implicită a API-ului: ultimele 12 luni, sau luna curentă pe zile.
+- **Fără export CSV** (decis 2026-12-04) și fără costul pe om (§23.4).
+
+### 24.8 Așteptarea în nginx
+
+- **Răspunsul vine întreg**, după toate rundele modelului, deci poate trece de 60 de secunde, cât așteaptă nginx implicit răspunsul API-ului. `location = /api/chat/answers` (§13.2) așteaptă 5 minute (`proxy_read_timeout 300s`); restul lui `/api/` rămâne la 60 de secunde.
+- **5 minute** acoperă câteva runde la `Chat:Timeout` implicit, de un minut pe apel (§20.6), și e cât poate aștepta un om în fața paginii. Peste, nginx răspunde 504, iar API-ul primește anularea cererii: nu se salvează nimic, iar apelurile plătite rămân în `chat_calls` și `embedding_calls` (§23.2). Pagina arată 504 ca orice eroare, cu întrebarea păstrată (§24.3).
+- Când răspunsul va curge (grupul 30), așteptarea se măsoară între două bucăți, nu pe tot răspunsul, iar regula se revede atunci.
+
+### 24.9 Ce nu face
+
+- **Nu trimite istoricul** și nu spune cine întreabă (§23.1): pagina trimite doar întrebarea, „și arhivatele” și conversația.
+- **Nu arată bani pe pagina de chat** (§23.2) și nu arată costul pe om (§23.4).
+- **Nu curge răspunsul** și nu are întrebări de exemplu (§24.3, §24.6).
+- **Nu ascultă hub-ul** (§24.6).
+
+### 24.10 Verificările
+
+- **Niciun test nu cheamă un model real** (§19.3). Paginile se testează în specs, cu `ChatApi` fals, iar API-ul stării în testele API-ului, cu chat-ul oprit și pornit, cu limita atinsă și fără `chat.use`.
+- `scripts/check-chat-page.sh` (§14.7), pus într-un shard din `scripts/ci-plan.sh`: starea pe API-ul real, cu înlocuitorii din `check-chat.sh`; așteptarea din nginx pe `/api/chat/answers` și doar acolo; rutele și permisiunile lor, meniul, câmpul cu `Enter` și `Shift+Enter`, cele patru rezultate, erorile cu întrebarea păstrată, sursele care deschid panoul, „Cum a căutat” fără bani, chip-ul, lista cu ștergerea și conversația negăsită, pagina de costuri fără export; capturile de ecran pe ambele teme și `docs/ui-review.md` (§14.7).
+- **Pasul e gata când**, din pagină, cu înlocuitorii: o întrebare primește răspunsul cu surse care deschid panoul și se salvează într-o conversație care apare în listă; o eroare păstrează întrebarea; cu chat-ul oprit sau limita atinsă, banner-ul apare, câmpul e dezactivat, iar conversațiile vechi se citesc; pagina de costuri dă cifrele calculatorului. Apoi proba lui Florin pe modelul real. Testele trec fără nicio cheie.
