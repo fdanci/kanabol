@@ -441,7 +441,8 @@ frontend/src/app/
     ├── notifications/      # doar pagina, store-ul ei și rutele (grupul 17)
     ├── dashboard/           # panoul principal (grupul 17a)
     ├── settings/            # „Setări generale”: pagina programului de lucru, pentru settings.manage (grupul 22)
-    └── reports/             # pagina de rapoarte (report-filters, durations, report-csv), încărcată și de ruta „Rapoarte” a proiectului (grupul 18)
+    ├── reports/             # pagina de rapoarte (report-filters, durations, report-csv), încărcată și de ruta „Rapoarte” a proiectului (grupul 18)
+    └── chat/                # pagina de chat, pentru chat.use, și pagina de costuri, pentru chat.costs (grupul 29, §24)
 ```
 
 Fiecare feature: `<feature>.routes.ts`, `<feature>-api.ts` (HTTP), `<feature>-store.ts` (state cu signals), `models.ts`, componente. Feature-urile nu se importă între ele direct; ce e comun urcă în `shared/`. Singura excepție e la nivel de rută: `projects.routes.ts` încarcă leneș (`loadComponent`) pagina de rapoarte din `features/reports/` pentru tab-ul „Rapoarte” al proiectului, cu proiectul fixat; componenta rămâne în chunk-ul ei, nu în bundle-ul inițial. Paginile placeholder (`PlaceholderPage` din `core/layout/pages.ts`, `features/projects/project-placeholder.ts`) au dispărut odată cu ultimele rute reale (grupul 18).

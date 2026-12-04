@@ -23,6 +23,12 @@ export function navigation(): NavGroup[] {
         { label: $localize`Proiectele mele`, icon: 'folder', link: '/projects' },
         { label: $localize`Task-urile mele`, icon: 'task_alt', link: '/my-tasks' },
         { label: $localize`Notificări`, icon: 'notifications', link: '/notifications' },
+        {
+          label: $localize`Chat`,
+          icon: 'forum',
+          link: '/chat',
+          permission: PERMISSIONS.chatUse,
+        },
       ],
     },
     {

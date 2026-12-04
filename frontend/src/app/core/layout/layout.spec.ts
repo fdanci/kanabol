@@ -124,6 +124,27 @@ describe('layout', () => {
       expect(element.querySelectorAll('h2')[1].textContent).toBe('Administrare');
     });
 
+    // docs/UI_UX_SPEC.md §5 (group 29): "Chat" in Lucru after Notificări, for chat.use, /chat.
+    it('adds Chat after Notificări for chat.use', async () => {
+      auth.held.set(['chat.use']);
+
+      const element = await sidenav();
+
+      expect(labels(element)).toEqual([
+        'Panou principal',
+        'Proiectele mele',
+        'Task-urile mele',
+        'Notificări',
+        'Chat',
+      ]);
+      expect(element.querySelectorAll('h2')).toHaveLength(1);
+      const link = [...element.querySelectorAll('a')].find((found) =>
+        found.textContent.includes('Chat'),
+      )!;
+      expect(link.getAttribute('href')).toBe('/chat');
+      expect(link.querySelector('.material-symbols-outlined')?.textContent.trim()).toBe('forum');
+    });
+
     // docs/UI_UX_SPEC.md §5 (group 22): "Setări generale" last in Administrare, for settings.manage, /settings.
     it('adds Setări generale last in Administrare for settings.manage', async () => {
       auth.held.set(['reports.view', 'settings.manage']);
@@ -346,6 +367,14 @@ describe('layout', () => {
       const harness = await RouterTestingHarness.create('/users');
 
       expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Utilizatori');
+    });
+
+    // docs/SPEC.md §24.1 (group 29): /chat for chat.use.
+    it('shows the 403 page on /chat without chat.use', async () => {
+      const harness = await RouterTestingHarness.create('/chat');
+
+      expect(harness.routeNativeElement?.textContent).toContain('Nu ai acces la această pagină');
+      expect(TestBed.inject(Location).path()).toBe('/chat');
     });
   });
 });

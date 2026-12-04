@@ -1,0 +1,32 @@
+<kb-page-header [title]="heading" [crumbs]="crumbs">
+  <a matButton="outlined" class="kb-bezel kb-regular" routerLink="/chat">
+    <mat-icon>add</mat-icon>
+    <ng-container i18n>Conversație nouă</ng-container>
+  </a>
+</kb-page-header>
+
+@switch (store.availability()) {
+  @case ('off') {
+    <kb-banner class="status" variant="info"><span i18n>Chat-ul e oprit.</span></kb-banner>
+  }
+  @case ('limitReached') {
+    <kb-banner class="status" variant="warning" icon="block"
+      ><span i18n>Chat-ul e oprit până luna viitoare: s-a atins limita lunară.</span></kb-banner
+    >
+  }
+}
+
+<div class="layout">
+  <section class="conversation" aria-labelledby="kb-chat-conversation">
+    <h2 id="kb-chat-conversation" class="kb-visually-hidden" i18n>Conversație nouă</h2>
+    <div class="questions">
+      <!-- No example questions yet: they come once the chat is done (docs/SPEC.md §24.6). -->
+      <kb-empty-state class="start" icon="forum" [title]="startTitle">
+        <p i18n>
+          Chat-ul caută în task-urile tuturor proiectelor și îți arată pe ce task-uri se sprijină
+          răspunsul.
+        </p>
+      </kb-empty-state>
+    </div>
+  </section>
+</div>

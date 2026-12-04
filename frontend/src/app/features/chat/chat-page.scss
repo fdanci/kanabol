@@ -1,0 +1,47 @@
+// The page fills the window under the navbar, and each card scrolls inside it (docs/UI_UX_SPEC.md §7.10):
+// the field stays at the bottom of the conversation, always in sight.
+:host {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: calc(100dvh - var(--kb-navbar-h) - var(--kb-space-6));
+  min-height: 480px;
+}
+
+kb-page-header {
+  flex: none;
+}
+
+.status {
+  flex: none;
+  margin: 0 var(--kb-space-6) var(--kb-space-4);
+}
+
+.layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--kb-space-6);
+}
+
+// A flat card (6.0.10).
+.conversation {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--kb-surface-0);
+  border: 1px solid var(--kb-border-200);
+  border-radius: var(--kb-radius-md);
+}
+
+.questions {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--kb-space-6);
+}
+
+.start p {
+  margin: 0;
+}

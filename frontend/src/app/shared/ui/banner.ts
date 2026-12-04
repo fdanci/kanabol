@@ -23,7 +23,7 @@ const ICONS: Record<BannerVariant, string> = {
     '[attr.role]': "variant() === 'danger' || variant() === 'warning' ? 'alert' : 'status'",
   },
   template: `
-    <span class="icon material-symbols-outlined" aria-hidden="true">{{ icon() }}</span>
+    <span class="icon material-symbols-outlined" aria-hidden="true">{{ shownIcon() }}</span>
     <div class="text"><ng-content /></div>
     @if (dismissible()) {
       <button
@@ -90,8 +90,10 @@ const ICONS: Record<BannerVariant, string> = {
 })
 export class Banner {
   readonly variant = input<BannerVariant>('info');
+  /** Another icon than its kind's, such as block on the chat's limit (docs/UI_UX_SPEC.md §7.10). */
+  readonly icon = input<string | null>(null);
   readonly dismissible = input(false);
   readonly dismissed = output();
 
-  protected readonly icon = computed(() => ICONS[this.variant()]);
+  protected readonly shownIcon = computed(() => this.icon() ?? ICONS[this.variant()]);
 }

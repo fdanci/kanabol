@@ -20,6 +20,13 @@ class Host {
   closed = false;
 }
 
+@Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Banner],
+  template: `<kb-banner variant="warning" icon="block"><span>Oprit.</span></kb-banner>`,
+})
+class BlockedHost {}
+
 describe('Banner', () => {
   async function rendered(variant: BannerVariant, dismissible = false) {
     const fixture = TestBed.createComponent(Host);
@@ -51,6 +58,16 @@ describe('Banner', () => {
       expect(banner.querySelector('.icon')!.textContent.trim()).toBe(icon);
       expect(banner.getAttribute('role')).toBe(role);
     }
+  });
+
+  it('takes another icon when asked, keeping its kind', async () => {
+    const fixture = TestBed.createComponent(BlockedHost);
+    await fixture.whenStable();
+    const banner = (fixture.nativeElement as HTMLElement).querySelector('kb-banner')!;
+
+    expect(banner.classList).toContain('warning');
+    expect(banner.querySelector('.icon')!.textContent.trim()).toBe('block');
+    expect(banner.getAttribute('role')).toBe('alert');
   });
 
   it('has no close button unless asked', async () => {
