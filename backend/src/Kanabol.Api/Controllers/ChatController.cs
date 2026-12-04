@@ -5,6 +5,7 @@ using Kanabol.Application.Common;
 using Kanabol.Application.Features.Chat;
 using Kanabol.Application.Features.Chat.Commands.AskChat;
 using Kanabol.Application.Features.Chat.Commands.DeleteConversation;
+using Kanabol.Application.Features.Chat.Queries.GetChatStatus;
 using Kanabol.Application.Features.Chat.Queries.GetConversation;
 using Kanabol.Application.Features.Chat.Queries.GetConversations;
 using Kanabol.Domain.Authorization;
@@ -13,9 +14,9 @@ using Microsoft.AspNetCore.Mvc;
 namespace Kanabol.Api.Controllers;
 
 /// <summary>
-/// The chat (SPEC sections 20 and 23): one question, one answer, with no history sent to the model, for chat.use,
+/// The chat (SPEC sections 20, 23 and 24): one question, one answer, with no history sent to the model, for chat.use,
 /// which reads over every project on its own. The answered question is saved in one of the asker's conversations,
-/// which only the asker lists, reads and deletes. The question goes in the body, not in the address: nginx's access
+/// which only the asker lists, reads and deletes. The status tells the chat page whether a question can be asked. The question goes in the body, not in the address: nginx's access
 /// log keeps the addresses, and the logs never hold a text sent to a model (section 20.7). A POST, too, since each
 /// question records the calls it made to the models and saves itself.
 /// </summary>
@@ -34,6 +35,16 @@ public sealed class ChatController : ControllerBase
         [FromServices] ICommandHandler<AskChatCommand, ChatAnswerDto> handler,
         CancellationToken ct) =>
         (await handler.Handle(new AskChatCommand(request.Question, request.IncludeArchived, request.ConversationId), ct)).ToActionResult();
+
+    /// <summary>
+    /// Whether the chat takes questions now: on or off, and whether this month's calls reached the monthly limit, with
+    /// no amount (SPEC section 24.2). It asks no model, so it answers with the chat off.
+    /// </summary>
+    [HttpGet("status")]
+    public async Task<IActionResult> GetStatus(
+        [FromServices] IQueryHandler<GetChatStatusQuery, ChatStatusDto> handler,
+        CancellationToken ct) =>
+        (await handler.Handle(new GetChatStatusQuery(), ct)).ToActionResult();
 
     /// <summary>A page of the caller's own conversations, the one with the latest question first, 20 by default.</summary>
     [HttpGet("conversations")]

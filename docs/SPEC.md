@@ -699,6 +699,8 @@ nginx are trei fișiere. Ce au comun dev și prod stă în `nginx-app.conf`, inc
 
 Fișierele sunt în `frontend/`: `nginx-app.conf`, `nginx.conf` și `nginx.prod.conf`.
 
+nginx așteaptă răspunsul API-ului 60 de secunde, cât e implicit, cu o excepție: `/api/chat/answers`, unde răspunsul de chat vine întreg, după toate rundele modelului, așteaptă 5 minute (`proxy_read_timeout 300s`, §24.8). E un `location` exact pus în cel al lui `/api/`, ca să-i moștenească headerele și mărimea body-ului; `proxy_pass` nu se moștenește, deci se scrie din nou.
+
 Același origin pentru SPA și API (prin nginx) → fără CORS în prod, cookie-ul de refresh funcționează cu `SameSite=Strict`.
 
 Un login trimis prin calea hub-ului (`/hubs/#/../../api/auth/login`, cu ținta lăsată cum e scrisă) nu ocolește limita de încercări din §4.5: răspunsul e 429, de la limită, sau 400, când nginx sau API-ul refuză ținta cu `#` înainte de orice login (pe mașinile GitHub; pe mașina de lucru răspunsul e 429). `check-docker.sh` 2 ia oricare dintre cele două și pică pe 401 sau pe orice altceva, adică pe un login trecut pe acolo.
@@ -1425,7 +1427,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 - **`/chat`** e o conversație nouă, iar **`/chat/:id`** una salvată. Amândouă cer `chat.use`, ca restul paginilor cu permisiune: fără ea, pagina 403 la adresa cerută. Lista conversațiilor și conversația deschisă stau pe aceeași pagină (decis 2026-12-04).
 - **`/chat/costs`** e pagina de costuri și cere `chat.costs`, nu `chat.use` (§23.4): cine vede costurile nu are nevoie să pună întrebări. Ruta ei stă înaintea celei a chat-ului, ca `costs` să nu fie citit ca id de conversație.
-- **Feature-ul** e `features/chat/` (§6.1), cu `chat.routes.ts`, `ChatApi`, singurul loc cu `HttpClient` pentru chat și costuri, `ChatStore` și modelele, după forma răspunsurilor din §20.4, §23.1 și §23.4.
+- **Feature-ul** e `features/chat/` (§6.1), cu `chat.routes.ts`, `ChatApi`, singurul loc care cheamă API-ul chat-ului și al costurilor (§6.2), `ChatStore` și modelele, după forma răspunsurilor din §20.4, §23.1 și §23.4.
 - **Meniul** (decis 2026-12-04): „Chat” în „Lucru”, după Notificări, doar cu `chat.use`; „Costuri chat” în „Administrare”, după Rapoarte, doar cu `chat.costs`. Intrarea „Chat” rămâne și cu chat-ul oprit sau cu limita atinsă (§24.2). Ca peste tot, ascunderea nu e securitate: API-ul verifică oricum (§4.4).
 
 ### 24.2 Starea chat-ului
