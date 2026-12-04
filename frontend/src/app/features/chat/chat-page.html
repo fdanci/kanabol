@@ -86,36 +86,7 @@
                     }}</span>
                   </p>
                 </div>
-                <div class="answer">
-                  @if (asked.outcome === 'Answered' || asked.outcome === 'CutShort') {
-                    <kb-markdown class="text" [text]="asked.text" />
-                  }
-                  @switch (asked.outcome) {
-                    @case ('CutShort') {
-                      <p class="kb-caption note">
-                        <span class="material-symbols-outlined" aria-hidden="true"
-                          >content_cut</span
-                        >
-                        <span i18n>Răspunsul a fost tăiat: a ajuns la lungimea maximă.</span>
-                      </p>
-                    }
-                    @case ('RoundLimit') {
-                      <p class="kb-caption note">
-                        <span class="material-symbols-outlined" aria-hidden="true">info</span>
-                        <span i18n
-                          >N-am ajuns la un răspuns în numărul de căutări permis. Încearcă o
-                          întrebare mai precisă.</span
-                        >
-                      </p>
-                    }
-                    @case ('Refused') {
-                      <p class="kb-caption note">
-                        <span class="material-symbols-outlined" aria-hidden="true">info</span>
-                        <span i18n>Modelul a refuzat să răspundă la această întrebare.</span>
-                      </p>
-                    }
-                  }
-                </div>
+                <kb-chat-answer class="answer" [question]="asked" />
               </article>
             }
             @if (store.pending(); as pending) {

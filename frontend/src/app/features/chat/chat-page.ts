@@ -18,10 +18,10 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { RelativeTimePipe, fullDate } from '../../shared/pipes/relative-time-pipe';
 import { Banner } from '../../shared/ui/banner';
 import { EmptyState } from '../../shared/ui/empty-state';
-import { Markdown } from '../../shared/ui/markdown';
 import { Crumb, PageHeader } from '../../shared/ui/page-header';
 import { Skeleton } from '../../shared/ui/skeleton';
 import { Snackbar } from '../../shared/ui/snackbar';
+import { ChatAnswer } from './chat-answer';
 import { ChatStore } from './chat-store';
 
 /** The API's limit on a question (docs/SPEC.md §20.1), and where the counter starts. */
@@ -42,8 +42,8 @@ const FIELD_MAX_HEIGHT = 8 * 20 + 12 + 2;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     Banner,
+    ChatAnswer,
     EmptyState,
-    Markdown,
     MatButton,
     MatIcon,
     MatTooltip,

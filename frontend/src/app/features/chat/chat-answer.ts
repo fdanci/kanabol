@@ -1,0 +1,126 @@
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { MatTooltip } from '@angular/material/tooltip';
+import { Router } from '@angular/router';
+import { openTaskPanel } from '../../shared/task-panel';
+import { Chip } from '../../shared/ui/chip';
+import { Markdown } from '../../shared/ui/markdown';
+import { figuresLine, searchLine, tokensLine } from './chat-details';
+import { ChatQuestionDto } from './models';
+
+let nextId = 0;
+
+/**
+ * An answer (docs/UI_UX_SPEC.md §7.10, docs/SPEC.md §24.3 and §24.4): its text through kb-markdown, the note of an
+ * answer that isn't whole, its sources, always, each opening the task's panel, and "Cum a căutat", closed at
+ * first, with the searches, the figures and the tokens. No money.
+ */
+@Component({
+  selector: 'kb-chat-answer',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Chip, Markdown, MatTooltip],
+  template: `
+    @if (hasText()) {
+      <kb-markdown class="text" [text]="question().text" />
+    }
+    @switch (question().outcome) {
+      @case ('CutShort') {
+        <p class="kb-caption note">
+          <span class="material-symbols-outlined" aria-hidden="true">content_cut</span>
+          <span i18n>Răspunsul a fost tăiat: a ajuns la lungimea maximă.</span>
+        </p>
+      }
+      @case ('RoundLimit') {
+        <p class="kb-caption note">
+          <span class="material-symbols-outlined" aria-hidden="true">info</span>
+          <span i18n
+            >N-am ajuns la un răspuns în numărul de căutări permis. Încearcă o întrebare mai
+            precisă.</span
+          >
+        </p>
+      }
+      @case ('Refused') {
+        <p class="kb-caption note">
+          <span class="material-symbols-outlined" aria-hidden="true">info</span>
+          <span i18n>Modelul a refuzat să răspundă la această întrebare.</span>
+        </p>
+      }
+    }
+
+    @if (hasText()) {
+      <div class="sources">
+        <p [id]="id + '-sources'" class="kb-caption label" i18n>Surse</p>
+        @if (question().sources.length > 0) {
+          <ul [attr.aria-labelledby]="id + '-sources'">
+            @for (source of question().sources; track source.id) {
+              <li>
+                <button type="button" class="source" (click)="open(source.key)">
+                  <span class="key">{{ source.key }}</span>
+                  <span class="title" [matTooltip]="source.title">{{ source.title }}</span>
+                  <span class="kb-caption project">{{ source.projectName }}</span>
+                  @if (source.archived) {
+                    <kb-chip kind="archived" i18n>Arhivat</kb-chip>
+                  }
+                </button>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="kb-caption none" i18n>Nicio sursă: răspunsul nu numește niciun task găsit.</p>
+        }
+      </div>
+    }
+
+    <button
+      type="button"
+      class="toggle"
+      [class.open]="detailsOpen()"
+      [attr.aria-expanded]="detailsOpen()"
+      [attr.aria-controls]="id + '-details'"
+      (click)="detailsOpen.set(!detailsOpen())"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
+      <span i18n>Cum a căutat</span>
+    </button>
+    <div [id]="id + '-details'" class="kb-caption details" [hidden]="!detailsOpen()">
+      @if (searches().length > 0) {
+        <p class="label" i18n>Căutări</p>
+        <ul>
+          @for (search of searches(); track $index) {
+            <li>{{ search }}</li>
+          }
+        </ul>
+      }
+      @if (figures().length > 0) {
+        <p class="label" i18n>Cifre</p>
+        <ul>
+          @for (figure of figures(); track $index) {
+            <li>{{ figure }}</li>
+          }
+        </ul>
+      }
+      <p class="tokens">{{ tokens() }}</p>
+    </div>
+  `,
+  styleUrl: './chat-answer.scss',
+})
+export class ChatAnswer {
+  readonly question = input.required<ChatQuestionDto>();
+
+  private readonly router = inject(Router);
+
+  protected readonly id = `kb-chat-answer-${String(++nextId)}`;
+  protected readonly detailsOpen = signal(false);
+
+  /** Only a whole answer and one cut short have a text, and so sources. */
+  protected readonly hasText = computed(
+    () => this.question().outcome === 'Answered' || this.question().outcome === 'CutShort',
+  );
+  protected readonly searches = computed(() => this.question().searches.map(searchLine));
+  protected readonly figures = computed(() => this.question().figures.map(figuresLine));
+  protected readonly tokens = computed(() => tokensLine(this.question().tokens));
+
+  /** The task's panel, which reads it with the person's own access (docs/SPEC.md §24.4). */
+  protected open(key: string): void {
+    void openTaskPanel(this.router, key);
+  }
+}

@@ -96,19 +96,11 @@ kb-page-header {
   min-width: 0;
 }
 
-.note {
+// The skeleton's lines, while a conversation loads.
+div.answer {
   display: flex;
-  align-items: center;
-  gap: var(--kb-space-1);
-  margin: var(--kb-space-2) 0 0;
-
-  .material-symbols-outlined {
-    font-size: 16px;
-  }
-}
-
-.answer > .note:first-child {
-  margin-top: 0;
+  flex-direction: column;
+  gap: var(--kb-space-2);
 }
 
 .waiting {
