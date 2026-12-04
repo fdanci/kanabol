@@ -26,6 +26,8 @@ Fiecare ecran din `docs/UI_UX_SPEC.md` §7, în light și în dark, verificat cu
 | 7.8   | Rapoarte                                 | `7.8-rapoarte-*.png`                                                            |
 | 7.8   | Rapoarte: „Estimare și timp lucrat” (22) | `7.8-rapoarte-estimare-*.png`                                                   |
 | 7.9   | Setări generale (grupul 22)              | `7.9-setari-generale-*.png`                                                     |
+| 7.10  | Chat, o conversație deschisă (grupul 29) | `7.10-chat-*.png`                                                               |
+| 7.11  | Costuri chat, pe luni (grupul 29)        | `7.11-costuri-chat-*.png`                                                       |
 
 ## Ce a găsit axe-core, înainte de reparații
 
@@ -147,3 +149,23 @@ Făcută pe 2026-11-11, pe `feature/columns-manage`, pe datele lui `scripts/demo
 | 7.4 Board, „Arhivate” deschisă    | `label-content-name-mismatch` pe carduri, acceptat în §7.4 | la fel      |
 
 Captura `7.8-rapoarte-estimare` (light și dark) e refăcută după ce secțiunea „Estimare și timp lucrat” își scrie duratele doar în ore și minute (UI §7.8), pe datele capturilor grupului 22 (aceeași bază, `kanabol_probe_g22_shots`), din același Edge headless, cu axe-core: 0 încălcări în ambele teme. Datele n-au nicio durată de o zi sau mai mult, deci captura arată ca înainte, cu versiunea de acum în sidebar; specurile paginii au o secțiune cu 40 h 30 min, 50 h și o depășire de 25 h 15 min.
+
+## Grupul 29: pagina de chat și costurile
+
+Făcută pe 2026-12-05, pe `feature/chat-page`, după task-urile de frontend ale grupului.
+
+- **Datele**: `scripts/demo-data.sh` pe un API local în Production, pe o bază proprie (`kanabol_probe_g29_shots`), cu vectorizarea și chat-ul pornite și trimise la doi înlocuitori în Node, ca în `scripts/check-chat.sh`: al lui Azure dă vectori după cuvintele a cinci teme, iar al modelului de chat caută cu întrebarea și răspunde cu task-urile găsite care țin de tema ei. Patru întrebări puse prin API fac patru conversații; limita lunară e 10 USD. Ca graficul costurilor să aibă mai multe luni, apelurile din iulie până în noiembrie și câteva din decembrie sunt puse direct în `chat_calls` și `embedding_calls`, cu tokeni și costuri din aceleași prețuri. Nicio cerere n-a ajuns la un model real.
+- **Capturile**: din Edge headless condus prin protocolul DevTools, la 1440×900, cu `prefers-reduced-motion: reduce` și `prefers-color-scheme` emulate și cu `--lang=ro-RO`, ca în grupul 22. `7.10-chat` e conversația „Ce task-uri avem despre facturi și PDF-uri?”, deschisă, cu lista celor patru; `7.11-costuri-chat` e pagina de costuri pe luni.
+- **axe-core** 4.14, cu regulile din 19b și cu `label-content-name-mismatch` pornită explicit, pe fiecare captură, în ambele teme, și pe stările care nu sunt în capturi: „Cum a căutat” deschis, conversația nouă (`/chat`), o conversație negăsită, costurile pe zile și, cu API-ul pornit din nou cu limita sub costul lunii, banner-ul „Chat-ul e oprit până luna viitoare…” cu câmpul dezactivat și „Rămas” în danger-600, cu iconița `block`.
+
+| Ecranul                                                        | Light       | Dark        |
+| -------------------------------------------------------------- | ----------- | ----------- |
+| 7.10 Chat (`/chat/:id`)                                        | 0 încălcări | 0 încălcări |
+| 7.11 Costuri chat (`/chat/costs`)                              | 0 încălcări | 0 încălcări |
+| „Cum a căutat” deschis, conversația nouă, conversația negăsită | 0 încălcări | 0 încălcări |
+| Costuri chat pe zile (`/chat/costs?by=day`)                    | 0 încălcări | 0 încălcări |
+| Limita atinsă: banner-ul pe chat, „Rămas” pe costuri           | 0 încălcări | 0 încălcări |
+
+Găsită și reparată tot atunci, din capturi: în lista conversațiilor, un titlu lung trecea de marginea cardului, fără „…”. O a doua regulă `.row`, a rândului de sub câmp, făcea flex și rândurile listei, iar link-ul creștea cât textul; rândul de sub câmp e acum `.controls`, iar titlul se taie cu „…”, cu tot titlul în tooltip.
+
+Mișcarea: pulsul lui „Caută în task-uri…” se oprește sub `prefers-reduced-motion: reduce`; în rest, regula din `styles.scss` duce orice tranziție la 0 ms.

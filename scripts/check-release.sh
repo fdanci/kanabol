@@ -36,8 +36,8 @@
 #      id stays; again when database/ changed; compose.prod.yaml then builds nothing, and the database
 #      runs that image with pgvector, which the API's migration turned on. Docker.
 #   3  the documents and the screenshots: docs/deploy.md, docs/backup.md and docs/ui-review.md tracked; each
-#      of the 18 screens of docs/UI_UX_SPEC.md §7 (at least one per section, §7.9 and the reports' "Estimare
-#      și timp lucrat" since group 22) a tracked PNG of 1440x900 in
+#      of the 20 screens of docs/UI_UX_SPEC.md §7 (at least one per section, §7.9 and the reports' "Estimare
+#      și timp lucrat" since group 22, the chat and its costs since group 29) a tracked PNG of 1440x900 in
 #      docs/screens/, light and dark, the two unlike each other, and nothing else there; docs/ui-review.md
 #      naming each, axe-core, both themes and the motion; axe-core a dev dependency of the frontend, which
 #      the app doesn't import; and the production build's CSS turning every transition to 0 and the
@@ -1129,7 +1129,7 @@ task_2() {
 # Every screen of docs/UI_UX_SPEC.md §7, as docs/ui-review.md lists them, each light and dark.
 screens='7.1-login 7.1-parola-noua 7.2-panou 7.2-task-urile-mele 7.3-proiecte 7.3-lista 7.3-membri 7.3-rapoarte
 7.3-setari 7.4-board 7.5-task 7.6-notificari-meniu 7.6-notificari 7.7-utilizatori 7.7-roluri 7.8-rapoarte
-7.8-rapoarte-estimare 7.9-setari-generale'
+7.8-rapoarte-estimare 7.9-setari-generale 7.10-chat 7.11-costuri-chat'
 
 documents_are_tracked() {
   for file in docs/deploy.md docs/backup.md docs/ui-review.md; do

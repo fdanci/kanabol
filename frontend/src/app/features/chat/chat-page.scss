@@ -246,7 +246,8 @@ textarea.question-field {
   overflow-y: auto;
 }
 
-.row {
+// The chip on the left and "Trimite" on the right, under the field.
+.controls {
   display: flex;
   align-items: center;
   gap: var(--kb-space-3);
