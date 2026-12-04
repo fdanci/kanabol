@@ -1,8 +1,25 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  Signal,
+  computed,
+  inject,
+  input,
+  output,
+} from '@angular/core';
 import { MatTooltip } from '@angular/material/tooltip';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { IsActiveMatchOptions, Router, RouterLink, isActive } from '@angular/router';
 import { AuthStore } from '../auth/auth-store';
-import { navigation } from './navigation';
+import { NavItem, navigation } from './navigation';
+
+/** An item is the current one on its page and under it, the home page only on itself. */
+const UNDER: IsActiveMatchOptions = {
+  paths: 'subset',
+  queryParams: 'ignored',
+  fragment: 'ignored',
+  matrixParams: 'ignored',
+};
+const ONLY: IsActiveMatchOptions = { ...UNDER, paths: 'exact' };
 
 /**
  * The app's version, shown at the foot of the sidebar. The commit a version tags sets it, and the
@@ -18,7 +35,7 @@ export const APP_VERSION = '1.2.0';
 @Component({
   selector: 'kb-sidenav',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, RouterLinkActive, MatTooltip],
+  imports: [RouterLink, MatTooltip],
   host: { '[class.collapsed]': 'collapsed()' },
   template: `
     <nav i18n-aria-label aria-label="Navigare">
@@ -29,9 +46,8 @@ export const APP_VERSION = '1.2.0';
             <li>
               <a
                 [routerLink]="item.link"
-                routerLinkActive="active"
-                [routerLinkActiveOptions]="{ exact: item.link === '/' }"
-                ariaCurrentWhenActive="page"
+                [class.active]="item.active()"
+                [attr.aria-current]="item.active() ? 'page' : null"
                 [matTooltip]="item.label"
                 matTooltipPosition="right"
                 [matTooltipDisabled]="!collapsed()"
@@ -57,13 +73,26 @@ export class Sidenav {
 
   protected readonly version = APP_VERSION;
   private readonly auth = inject(AuthStore);
+  private readonly router = inject(Router);
 
   protected readonly groups = computed(() =>
     navigation()
       .map((group) => ({
         ...group,
-        items: group.items.filter((item) => !item.permission || this.auth.has(item.permission)),
+        items: group.items
+          .filter((item) => !item.permission || this.auth.has(item.permission))
+          .map((item) => ({ ...item, active: this.activeOf(item) })),
       }))
       .filter((group) => group.items.length > 0),
   );
+
+  private activeOf(item: NavItem): Signal<boolean> {
+    const here = isActive(item.link, this.router, item.link === '/' ? ONLY : UNDER);
+    const except = item.except;
+    if (except === undefined) {
+      return here;
+    }
+    const under = isActive(except, this.router, UNDER);
+    return computed(() => here() && !under());
+  }
 }

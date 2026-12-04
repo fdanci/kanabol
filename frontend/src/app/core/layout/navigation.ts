@@ -6,6 +6,8 @@ export interface NavItem {
   link: string;
   /** Shown only with this permission. */
   permission?: Permission;
+  /** A page under the link with an item of its own, where this one isn't the current one: /chat/costs under /chat. */
+  except?: string;
 }
 
 export interface NavGroup {
@@ -28,6 +30,7 @@ export function navigation(): NavGroup[] {
           icon: 'forum',
           link: '/chat',
           permission: PERMISSIONS.chatUse,
+          except: '/chat/costs',
         },
       ],
     },
@@ -51,6 +54,12 @@ export function navigation(): NavGroup[] {
           icon: 'bar_chart',
           link: '/reports',
           permission: PERMISSIONS.reportsView,
+        },
+        {
+          label: $localize`Costuri chat`,
+          icon: 'payments',
+          link: '/chat/costs',
+          permission: PERMISSIONS.chatCosts,
         },
         {
           label: $localize`Setări generale`,

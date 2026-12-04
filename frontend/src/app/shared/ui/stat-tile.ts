@@ -24,7 +24,12 @@ const NUMBER = new Intl.NumberFormat('ro-RO', { maximumFractionDigits: 0 });
           {{ shown() }}
         }
       </span>
-      <span class="caption">{{ caption() }}</span>
+      <span class="caption" [class.danger]="danger()">
+        @if (captionIcon(); as icon) {
+          <span class="material-symbols-outlined" aria-hidden="true">{{ icon }}</span>
+        }
+        {{ caption() }}
+      </span>
     </ng-template>
     @if (link(); as link) {
       <a class="tile clickable" [routerLink]="link" [queryParams]="queryParams()">
@@ -73,6 +78,20 @@ const NUMBER = new Intl.NumberFormat('ro-RO', { maximumFractionDigits: 0 });
       font-weight: 600;
     }
 
+    .caption {
+      display: flex;
+      align-items: center;
+      gap: var(--kb-space-1);
+    }
+
+    .caption .material-symbols-outlined {
+      font-size: 16px;
+    }
+
+    .caption.danger {
+      color: var(--kb-danger-600);
+    }
+
     .value {
       display: flex;
       align-items: center;
@@ -96,6 +115,10 @@ export class StatTile {
   /** A number, formatted in ro-RO, or a text shown as it is, such as a duration; null until it comes. */
   readonly value = input<number | string | null>(null);
   readonly caption = input.required<string>();
+  /** A caption that warns, in danger-600, such as the chat stopped by its limit (docs/UI_UX_SPEC.md §7.11). */
+  readonly danger = input(false);
+  /** A 16px icon before the caption. */
+  readonly captionIcon = input<string | null>(null);
   readonly link = input<string | null>(null);
   readonly queryParams = input<Params | null>(null);
 

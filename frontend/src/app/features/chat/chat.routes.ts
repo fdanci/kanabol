@@ -1,4 +1,5 @@
 import { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
+import { ChatCostsPage } from './chat-costs-page';
 import { ChatPage } from './chat-page';
 
 /**
@@ -17,3 +18,6 @@ export function conversationMatcher(segments: UrlSegment[]): UrlMatchResult | nu
 
 /** /chat and /chat/:id, for chat.use (docs/SPEC.md §24.1): app.routes.ts holds the permission. */
 export const CHAT_ROUTES: Routes = [{ matcher: conversationMatcher, component: ChatPage }];
+
+/** /chat/costs, for chat.costs (docs/SPEC.md §24.7), before /chat in app.routes.ts, so "costs" isn't an id. */
+export const CHAT_COSTS_ROUTES: Routes = [{ path: '', component: ChatCostsPage }];

@@ -1,11 +1,25 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { IsActiveMatchOptions, Params, RouterLink, RouterLinkActive } from '@angular/router';
 
 export interface Segment {
   label: string;
   /** Relative to the route the control sits in, as in routerLink. */
   link: string;
+  /**
+   * The view's query, for views of one address told apart by it, such as ?by=day: the segment is then active
+   * only with exactly that query, {} for none.
+   */
+  queryParams?: Params;
 }
+
+const BY_PATH: IsActiveMatchOptions = {
+  paths: 'subset',
+  queryParams: 'ignored',
+  fragment: 'ignored',
+  matrixParams: 'ignored',
+};
+
+const BY_QUERY: IsActiveMatchOptions = { ...BY_PATH, paths: 'exact', queryParams: 'exact' };
 
 /**
  * The views of one thing, side by side (docs/UI_UX_SPEC.md §6.0.3, §6.7): a 28px track with the
@@ -17,10 +31,15 @@ export interface Segment {
   imports: [RouterLink, RouterLinkActive],
   template: `
     <nav [attr.aria-label]="label()">
-      @for (segment of segments(); track segment.link) {
-        <a [routerLink]="segment.link" routerLinkActive="active" ariaCurrentWhenActive="page">{{
-          segment.label
-        }}</a>
+      @for (segment of segments(); track segment.label) {
+        <a
+          [routerLink]="segment.link"
+          [queryParams]="segment.queryParams ?? null"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="segment.queryParams ? byQuery : byPath"
+          ariaCurrentWhenActive="page"
+          >{{ segment.label }}</a
+        >
       }
     </nav>
   `,
@@ -84,4 +103,7 @@ export interface Segment {
 export class SegmentedNav {
   readonly segments = input.required<Segment[]>();
   readonly label = input.required<string>();
+
+  protected readonly byPath = BY_PATH;
+  protected readonly byQuery = BY_QUERY;
 }

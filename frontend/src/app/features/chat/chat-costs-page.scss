@@ -1,0 +1,90 @@
+:host {
+  display: block;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-space-4);
+  max-width: var(--kb-content-max);
+  margin: 0 auto;
+  padding: 0 var(--kb-space-6) var(--kb-space-6);
+}
+
+.placeholder,
+.month {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-space-3);
+}
+
+.placeholder {
+  gap: var(--kb-space-4);
+}
+
+// Three tiles of this month, a third of the width each.
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--kb-space-4);
+}
+
+.notes p {
+  margin: 0;
+}
+
+.block {
+  display: block;
+}
+
+// The flat cards of 6.0.10, as the reports'.
+.card {
+  min-width: 0;
+  padding: 20px var(--kb-space-6);
+  background: var(--kb-surface-0);
+  border: 1px solid var(--kb-border-200);
+  border-radius: var(--kb-radius-md);
+
+  h2 {
+    margin: 0 0 var(--kb-space-4);
+  }
+}
+
+.none {
+  margin: 0;
+  color: var(--kb-text-500);
+}
+
+// The table scrolls sideways on its own when the window is narrow.
+.scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+}
+
+.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+// The total under the periods, in bold, above a line.
+.total {
+  font-weight: 600;
+}
+
+.note {
+  margin: var(--kb-space-3) 0 0;
+}
+
+@media (max-width: 767px) {
+  .content {
+    padding: 0 var(--kb-space-4) var(--kb-space-4);
+  }
+
+  .tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
