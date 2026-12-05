@@ -1,27 +1,32 @@
 namespace Kanabol.Application.Abstractions;
 
 /// <summary>
-/// A model that answers in text or asks for tools (SPEC section 20.6). The Claude API in Infrastructure now, a
-/// fake one in the tests: the rest of the code only knows this. It keeps nothing between calls, so each request
-/// carries the whole conversation; it runs no tool itself, it only asks, and the application runs them.
+/// The chat models of one provider (SPEC sections 20.6 and 25.3). The Claude API in Infrastructure now, a fake one
+/// in the tests: the rest of the code only knows this. Each request names the model it goes to, so one
+/// implementation serves every model of Chat:Models. It keeps nothing between calls, so each request carries the
+/// whole conversation; it runs no tool itself, it only asks, and the application runs them.
 /// </summary>
 public interface IChatModel
 {
-    /// <summary>The id of the model that is asked, such as claude-opus-5-5, from Chat:Model.</summary>
-    string Name { get; }
-
     /// <summary>
-    /// One call: the instructions, the conversation so far and the tools the model may ask for. Throws
-    /// ChatFailedException when the model doesn't answer or refuses the call.
+    /// One call: the model and its effort, the instructions, the conversation so far and the tools the model may ask
+    /// for. Throws ChatFailedException when the model doesn't answer or refuses the call.
     /// </summary>
     Task<ChatReply> AskAsync(ChatRequest request, CancellationToken ct);
 }
 
 /// <summary>
-/// What one call sends. The messages start with the person's question; after a reply that asked for tools comes
+/// What one call sends. Model is the provider's id of the model asked, such as claude-sonnet-5-5, and Effort how much
+/// it thinks before it answers, one of ChatModelOptions.Efforts, both from Chat:Models; every round of a question
+/// goes to the same model. The messages start with the person's question; after a reply that asked for tools comes
 /// that reply, as it came, and then one message with the result of every tool it asked for.
 /// </summary>
-public sealed record ChatRequest(string Instructions, IReadOnlyList<ChatMessage> Messages, IReadOnlyList<ChatTool> Tools);
+public sealed record ChatRequest(
+    string Model,
+    string Effort,
+    string Instructions,
+    IReadOnlyList<ChatMessage> Messages,
+    IReadOnlyList<ChatTool> Tools);
 
 /// <summary>
 /// What the model wrote: a text, or the tools it asks for, and the tokens of the call, apart by their price (SPEC
@@ -29,9 +34,9 @@ public sealed record ChatRequest(string Instructions, IReadOnlyList<ChatMessage>
 /// cache, CacheReadTokens read from it, and OutputTokens written. The three read ones never overlap, and together they
 /// are everything the model read; each implementation translates its provider into them, so a provider that counts
 /// the cached tokens among the input ones gives InputTokens without them, and one that charges nothing to write to
-/// its cache gives no CacheWriteTokens. Model is the one that answered, which sets the price. ProviderContent is the
-/// reply as the provider wrote it: the provider wants it back unchanged in the next call, so nothing else reads it
-/// and it never reaches a log.
+/// its cache gives no CacheWriteTokens. Model is the one that answered, as the provider names it, which so far has been
+/// the very id asked for; the price is the one of the model asked. ProviderContent is the reply as the provider wrote
+/// it: the provider wants it back unchanged in the next call, so nothing else reads it and it never reaches a log.
 /// </summary>
 public sealed record ChatReply(
     ChatEnd End,

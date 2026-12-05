@@ -48,11 +48,7 @@ public sealed class AskChatMonthlyLimitTests(PostgresFixture postgres) : TaskHan
         services.Configure<ChatOptions>(options =>
         {
             options.Enabled = true;
-            options.Model = FakeChatModel.DefaultName;
-            options.InputUsdPerMillionTokens = FakeChatModel.InputUsdPerMillionTokens;
-            options.OutputUsdPerMillionTokens = FakeChatModel.OutputUsdPerMillionTokens;
-            options.CacheWriteUsdPerMillionTokens = FakeChatModel.CacheWriteUsdPerMillionTokens;
-            options.CacheReadUsdPerMillionTokens = FakeChatModel.CacheReadUsdPerMillionTokens;
+            options.Models = [FakeChatModel.Model()];
             options.MonthlyLimitUsd = Limit;
             options.MaxToolRounds = 1;
         });

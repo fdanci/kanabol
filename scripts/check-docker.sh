@@ -500,15 +500,26 @@ compose_as() { # compose_as <project> <arguments...>
   docker compose -p "$project" --env-file "$(native "$scratch/check.env")" "$@"
 }
 
-# Each variable compose reads for the chat, as a commented line: .env.example holds no values.
+# Each variable compose reads for the chat, as a commented line: .env.example holds no values. The models come in
+# three slots of seven values each (docs/SPEC.md §25.1).
 env_example_names_the_chat() {
-  for name in CHAT_ENABLED CHAT_MODEL CHAT_INPUT_USD_PER_MILLION_TOKENS CHAT_OUTPUT_USD_PER_MILLION_TOKENS CHAT_CACHE_WRITE_USD_PER_MILLION_TOKENS \
-    CHAT_CACHE_READ_USD_PER_MILLION_TOKENS CHAT_MONTHLY_LIMIT_USD CHAT_ANTHROPIC_API_KEY; do
+  names='CHAT_ENABLED CHAT_MONTHLY_LIMIT_USD CHAT_ANTHROPIC_API_KEY'
+  for slot in 1 2 3; do
+    for value in ID NAME EFFORT INPUT_USD_PER_MILLION_TOKENS OUTPUT_USD_PER_MILLION_TOKENS CACHE_WRITE_USD_PER_MILLION_TOKENS \
+      CACHE_READ_USD_PER_MILLION_TOKENS; do
+      names="$names CHAT_MODEL_${slot}_$value"
+    done
+  done
+  for name in $names; do
     grep -qx "# $name=" .env.example || {
       echo ".env.example has no '# $name='"
       return 1
     }
   done
+  ! grep -qE '^# CHAT_(MODEL|INPUT_USD_PER_MILLION_TOKENS|OUTPUT_USD_PER_MILLION_TOKENS|CACHE_WRITE_USD_PER_MILLION_TOKENS|CACHE_READ_USD_PER_MILLION_TOKENS)=' .env.example || {
+    echo ".env.example still names the one chat model before group 33"
+    return 1
+  }
 }
 
 # Each variable compose reads for the vectorization, as a commented line: .env.example holds no values.
@@ -539,20 +550,27 @@ config_satisfies() { # config_satisfies <-f arguments, or nothing for the defaul
 base='-f compose.yaml'
 prod='-f compose.yaml -f compose.prod.yaml'
 
-# Each price and the monthly limit, given a value of its own, reach the setting of their name and no other: two of
-# them swapped in compose would cost every call at the wrong price, and the checks with all of them empty can't
-# see it (docs/SPEC.md §23.3, §23.5, §23.7). The values come from the shell, in a subshell, so the other checks still
-# find them empty.
+# Each price, each value of a model and the monthly limit, given a value of its own, reach the setting of their name
+# and no other: two of them swapped in compose would cost every call at the wrong price, or ask the wrong model, and
+# the checks with all of them empty can't see it (docs/SPEC.md §23.3, §23.5, §23.7, §25.1). Slot N of .env is item
+# N-1 of Chat:Models. The values come from the shell, in a subshell, so the other checks still find them empty.
 prices_reach_their_settings() (
-  export EMBEDDINGS_USD_PER_MILLION_TOKENS=0.025 CHAT_INPUT_USD_PER_MILLION_TOKENS=4 CHAT_OUTPUT_USD_PER_MILLION_TOKENS=20 \
-    CHAT_CACHE_WRITE_USD_PER_MILLION_TOKENS=5 CHAT_CACHE_READ_USD_PER_MILLION_TOKENS=0.2 CHAT_MONTHLY_LIMIT_USD=10
-  config_satisfies "$base" \
-    "env('api').Embeddings__UsdPerMillionTokens === '0.025'
-     && env('api').Chat__InputUsdPerMillionTokens === '4'
-     && env('api').Chat__OutputUsdPerMillionTokens === '20'
-     && env('api').Chat__CacheWriteUsdPerMillionTokens === '5'
-     && env('api').Chat__CacheReadUsdPerMillionTokens === '0.2'
-     && env('api').Chat__MonthlyLimitUsd === '10'"
+  export EMBEDDINGS_USD_PER_MILLION_TOKENS=0.025 CHAT_MONTHLY_LIMIT_USD=10
+  expected="env('api').Embeddings__UsdPerMillionTokens === '0.025' && env('api').Chat__MonthlyLimitUsd === '10'"
+  for slot in 1 2 3; do
+    item=$((slot - 1))
+    export "CHAT_MODEL_${slot}_ID=model-$slot" "CHAT_MODEL_${slot}_NAME=Model $slot" "CHAT_MODEL_${slot}_EFFORT=effort-$slot" \
+      "CHAT_MODEL_${slot}_INPUT_USD_PER_MILLION_TOKENS=$slot.1" "CHAT_MODEL_${slot}_OUTPUT_USD_PER_MILLION_TOKENS=$slot.2" \
+      "CHAT_MODEL_${slot}_CACHE_WRITE_USD_PER_MILLION_TOKENS=$slot.3" "CHAT_MODEL_${slot}_CACHE_READ_USD_PER_MILLION_TOKENS=$slot.4"
+    expected="$expected
+     && env('api').Chat__Models__${item}__Id === 'model-$slot' && env('api').Chat__Models__${item}__Name === 'Model $slot'
+     && env('api').Chat__Models__${item}__Effort === 'effort-$slot'
+     && env('api').Chat__Models__${item}__InputUsdPerMillionTokens === '$slot.1'
+     && env('api').Chat__Models__${item}__OutputUsdPerMillionTokens === '$slot.2'
+     && env('api').Chat__Models__${item}__CacheWriteUsdPerMillionTokens === '$slot.3'
+     && env('api').Chat__Models__${item}__CacheReadUsdPerMillionTokens === '$slot.4'"
+  done
+  config_satisfies "$base" "$expected"
 )
 
 # The version the sidebar shows, APP_VERSION in sidenav.ts. The commit a version tags sets it, and the
@@ -820,12 +838,16 @@ task_3() {
     "env('api').Embeddings__Enabled === 'false'
      && ['Model', 'UsdPerMillionTokens', 'Azure__Endpoint', 'Azure__Deployment', 'Azure__ApiKey'].every((name) => env('api')['Embeddings__' + name] === '')"
   check ".env.example names the vectorization's settings, commented out" env_example_names_the_embeddings
-  check "the chat is off unless .env turns it on, with no key, price or limit in compose (docs/SPEC.md §20.6, §23.3, §23.5, §23.7)" config_satisfies "$base" \
+  check "the chat is off unless .env turns it on, with no key, model, price or limit in compose (docs/SPEC.md §20.6, §23.3, §23.5, §25.1)" config_satisfies "$base" \
     "env('api').Chat__Enabled === 'false'
-     && ['Model', 'InputUsdPerMillionTokens', 'OutputUsdPerMillionTokens', 'CacheWriteUsdPerMillionTokens', 'CacheReadUsdPerMillionTokens',
-       'MonthlyLimitUsd', 'Anthropic__ApiKey'].every((name) => env('api')['Chat__' + name] === '')"
+     && ['MonthlyLimitUsd', 'Anthropic__ApiKey'].every((name) => env('api')['Chat__' + name] === '')
+     && [0, 1, 2].every((item) => ['Id', 'Name', 'Effort', 'InputUsdPerMillionTokens', 'OutputUsdPerMillionTokens',
+       'CacheWriteUsdPerMillionTokens', 'CacheReadUsdPerMillionTokens'].every((name) => env('api')['Chat__Models__' + item + '__' + name] === ''))
+     && !('Chat__Models__3__Id' in env('api'))
+     && !['Model', 'InputUsdPerMillionTokens', 'OutputUsdPerMillionTokens', 'CacheWriteUsdPerMillionTokens', 'CacheReadUsdPerMillionTokens']
+       .some((name) => ('Chat__' + name) in env('api'))"
   check ".env.example names the chat's settings, commented out" env_example_names_the_chat
-  check "each price and the monthly limit reach their own setting, not another's (docs/SPEC.md §23.3, §23.5, §23.7)" prices_reach_their_settings
+  check "each price, each value of a model and the monthly limit reach their own setting, not another's (docs/SPEC.md §23.3, §23.5, §25.1)" prices_reach_their_settings
   check "the API waits for a healthy database" config_satisfies "$base" \
     "services.api.depends_on.postgres.condition === 'service_healthy'"
   check "data lives in named volumes" config_satisfies "$base" \

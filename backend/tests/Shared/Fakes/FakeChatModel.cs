@@ -1,19 +1,27 @@
 using Kanabol.Application.Abstractions;
+using Kanabol.Application.Features.Chat;
 
 namespace Kanabol.Tests.Shared.Fakes;
 
 /// <summary>
-/// The chat model the tests use, since CI has no keys (SPEC section 20.6). It understands nothing: it gives the
-/// replies a test lined up, in order, and keeps each request, so a test sees what the model was sent. It counts
-/// tokens the way FakeEmbeddingModel does, so a test sees them grow with each round. It fails on demand, as the
-/// provider would when it's down. Like the provider, it refuses a conversation that breaks the rules of tool use:
-/// a reply given back changed, a tool call left without its result, a result nobody asked for. Told to, it keeps the
-/// instructions and the tools in a prompt cache, as the Claude API does with the mark AnthropicChatModel puts at
-/// their end.
+/// The chat models the tests use, since CI has no keys (SPEC sections 20.6 and 25.9). It understands nothing: it gives
+/// the replies a test lined up, in order, and keeps each request, the model and the effort asked included, so a test
+/// sees what was sent and to which model. Each reply names the model asked, as the provider does. It counts tokens
+/// the way FakeEmbeddingModel does, so a test sees them grow with each round. It fails on demand, as the provider
+/// would when it's down. Like the provider, it refuses a conversation that breaks the rules of tool use: a reply given
+/// back changed or to another model, a tool call left without its result, a result nobody asked for. Told to, it keeps
+/// the instructions and the tools in a prompt cache of each model, as the Claude API does with the mark
+/// AnthropicChatModel puts at their end.
 /// </summary>
-public sealed class FakeChatModel(string name = FakeChatModel.DefaultName) : IChatModel
+public sealed class FakeChatModel : IChatModel
 {
-    public const string DefaultName = "fake-chat-model";
+    /// <summary>The id of the one model the tests turn the chat on with, unless a test lists others.</summary>
+    public const string DefaultId = "fake-chat-model";
+
+    /// <summary>The name the pages show for it.</summary>
+    public const string DefaultName = "Fake";
+
+    public const string DefaultEffort = "medium";
 
     /// <summary>The prices the tests turn the chat on with, claude-opus-5-5's, so a test can work out what a call cost.</summary>
     public const decimal InputUsdPerMillionTokens = 4m;
@@ -40,10 +48,23 @@ public sealed class FakeChatModel(string name = FakeChatModel.DefaultName) : ICh
     private int _failingFrom;
     private int _toolCalls;
 
-    public string Name { get; } = name;
-
     /// <summary>Each request, in order, as it was when it came.</summary>
     public IReadOnlyList<ChatRequest> Calls => _calls;
+
+    /// <summary>
+    /// An item of Chat:Models, as the tests configure one: the default model unless told otherwise, with the prices
+    /// above, which a test that lists several models changes as it needs.
+    /// </summary>
+    public static ChatModelOptions Model(string id = DefaultId, string name = DefaultName, string effort = DefaultEffort) => new()
+    {
+        Id = id,
+        Name = name,
+        Effort = effort,
+        InputUsdPerMillionTokens = InputUsdPerMillionTokens,
+        OutputUsdPerMillionTokens = OutputUsdPerMillionTokens,
+        CacheWriteUsdPerMillionTokens = CacheWriteUsdPerMillionTokens,
+        CacheReadUsdPerMillionTokens = CacheReadUsdPerMillionTokens,
+    };
 
     /// <summary>The next reply asks for these tools, each with its arguments as JSON, and writes no text.</summary>
     public FakeChatModel AskFor(params (string Tool, string Arguments)[] tools)
@@ -83,9 +104,10 @@ public sealed class FakeChatModel(string name = FakeChatModel.DefaultName) : ICh
     }
 
     /// <summary>
-    /// From now on it keeps the instructions and the tools in a prompt cache, as the provider does: the first request
-    /// that carries them writes them into it, and every later one with the very same instructions and tools reads them
-    /// from it, the next question's too. Only the messages are read at the input price, then. Its cache never expires.
+    /// From now on it keeps the instructions and the tools in a prompt cache of each model, as the provider does: the
+    /// first request to a model that carries them writes them into its cache, and every later one to that model with
+    /// the very same instructions and tools reads them from it, the next question's too, while another model writes
+    /// them into its own (SPEC section 25.3). Only the messages are read at the input price, then. It never expires.
     /// </summary>
     public FakeChatModel Caching()
     {
@@ -148,9 +170,9 @@ public sealed class FakeChatModel(string name = FakeChatModel.DefaultName) : ICh
         var (input, written, read) = (InputTokensOf(request), 0, 0);
         if (_caching)
         {
-            // The cache holds what the request starts with, byte for byte: a single change in it is a new entry.
+            // Each model's cache holds what the request starts with, byte for byte: a single change in it is a new entry.
             var prefix = PrefixTokensOf(request);
-            var key = string.Join('\n', [request.Instructions, .. request.Tools.Select(tool => $"{tool.Name}\n{tool.Description}\n{tool.ParametersSchema}")]);
+            var key = string.Join('\n', [request.Model, request.Instructions, .. request.Tools.Select(tool => $"{tool.Name}\n{tool.Description}\n{tool.ParametersSchema}")]);
             (written, read) = _cached.Add(key) ? (prefix, 0) : (0, prefix);
             input -= prefix;
         }
@@ -159,7 +181,7 @@ public sealed class FakeChatModel(string name = FakeChatModel.DefaultName) : ICh
             end,
             text,
             toolCalls,
-            Name,
+            request.Model,
             input,
             OutputTokensOf(text, toolCalls),
             CacheWriteTokens: written,
@@ -190,6 +212,9 @@ public sealed class FakeChatModel(string name = FakeChatModel.DefaultName) : ICh
             {
                 case ChatMessage.FromModel model when !_given.Any(given => ReferenceEquals(given, model.Reply)):
                     throw Refusal("a reply of the model was given back changed");
+                case ChatMessage.FromModel model when model.Reply.Model != request.Model:
+                    // The provider ties a reply's thinking to the model that wrote it (SPEC section 25.3).
+                    throw Refusal("a reply of one model was sent to another");
                 case ChatMessage.ToolResults results when !results.Results.Select(result => result.CallId).Order().SequenceEqual(asked.Order()):
                     throw Refusal("the tool results don't match the tool calls of the reply before them");
                 case not ChatMessage.ToolResults when asked.Count > 0:

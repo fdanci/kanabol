@@ -74,6 +74,9 @@ public sealed class AskChatCommandHandler(
             }
         }
 
+        // Every round of the question goes to this model, with its effort, and each call costs its prices (SPEC section
+        // 25.3). The first of Chat:Models, the default until one can be chosen in the settings (section 25.2).
+        var chosen = options.Value.FirstModel();
         var started = Stopwatch.GetTimestamp();
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.UtcNow, schedule.Value.Zone()).DateTime);
         var instructions = ChatInstructions.For(today);
@@ -94,18 +97,18 @@ public sealed class AskChatCommandHandler(
             ChatReply reply;
             try
             {
-                reply = await model.AskAsync(new ChatRequest(instructions, messages, offered), ct);
+                reply = await model.AskAsync(new ChatRequest(chosen.Id, chosen.Effort, instructions, messages, offered), ct);
             }
             catch (ChatFailedException failure)
             {
                 // The message has the status, never the conversation; the exception inside it may quote the request, so it stays out.
-                logger.LogWarning("The chat model failed after {RoundCount} tool rounds: {Reason}", rounds, failure.Message);
+                logger.LogWarning("The chat model {Model} failed after {RoundCount} tool rounds: {Reason}", chosen.Id, rounds, failure.Message);
                 return ChatErrors.ModelFailed;
             }
 
             // Each kind of token at its own price, the prompt cache's apart (SPEC section 23.3). The person gets every
             // token the model read as one number, whatever it cost: the cache changes the price, not what was read.
-            var callCost = options.Value.CostOf(reply.InputTokens, reply.OutputTokens, reply.CacheWriteTokens, reply.CacheReadTokens);
+            var callCost = chosen.CostOf(reply.InputTokens, reply.OutputTokens, reply.CacheWriteTokens, reply.CacheReadTokens);
             db.ChatCalls.Add(new ChatCall(
                 reply.Model,
                 reply.InputTokens,
@@ -140,8 +143,9 @@ public sealed class AskChatCommandHandler(
                 var cost = chatCost + runs.Sum(run => run.SearchCostUsd);
                 conversation = await Save(conversation, command, text, ended, sources, searches, figures, tokens, cost, askedAt, ct);
                 logger.LogInformation(
-                    "The chat ended as {Outcome} after {RoundCount} tool rounds, {SearchCount} searches and {FigureCount} calls for figures, with {InputTokens} tokens read, {CacheReadTokens} of them from the prompt cache and {CacheWriteTokens} into it, and {OutputTokens} written, {SearchTokens} for the searches, costing {CostUsd} dollars, {SourceCount} sources, in {ElapsedMs:0} ms; tools asked for: {ToolCalls}; {AliasCount} names went as aliases",
+                    "The chat ended as {Outcome} on {Model} after {RoundCount} tool rounds, {SearchCount} searches and {FigureCount} calls for figures, with {InputTokens} tokens read, {CacheReadTokens} of them from the prompt cache and {CacheWriteTokens} into it, and {OutputTokens} written, {SearchTokens} for the searches, costing {CostUsd} dollars, {SourceCount} sources, in {ElapsedMs:0} ms; tools asked for: {ToolCalls}; {AliasCount} names went as aliases",
                     ended,
+                    chosen.Id,
                     rounds,
                     runs.Count(run => run.Search is not null),
                     runs.Count(run => run.Figures is not null),

@@ -118,7 +118,7 @@ git pull
 git diff v0.1.2 HEAD -- .env.example
 ```
 
-O variabilă nouă se trece în `.env` înainte de `up -d` dacă e obligatorie sau dacă e a unei funcții pornite pe server. API-ul verifică la pornire setările funcțiilor pornite și nu pornește fără ele: de exemplu, cu `CHAT_ENABLED=true`, fără prețurile chat-ului sau fără limita lui lunară (`docs/SPEC.md` §20.6, §23.3, §23.5). Apoi:
+O variabilă nouă se trece în `.env` înainte de `up -d` dacă e obligatorie sau dacă e a unei funcții pornite pe server. API-ul verifică la pornire setările funcțiilor pornite și nu pornește fără ele: de exemplu, cu `CHAT_ENABLED=true`, fără niciun model de chat, cu unul completat pe jumătate sau fără limita lunară (`docs/SPEC.md` §20.6, §23.5, §25.1). Apoi:
 
 ```sh
 scripts/release.sh v0.2.0
@@ -147,6 +147,22 @@ docker compose -f compose.yaml -f compose.prod.yaml exec -T postgres psql -U kan
   -c 'REINDEX INDEX ux_users_email' -c 'REINDEX INDEX ux_roles_name' -c 'REINDEX INDEX ux_roles_lower_name' \
   -c 'ALTER COLLATION pg_catalog."ro-x-icu" REFRESH VERSION'
 ```
+
+### Prima actualizare cu mai multe modele de chat
+
+Versiunea care aduce mai multe modele de chat (grupul 33, `docs/SPEC.md` §25.1) scoate din compose `CHAT_MODEL` și cele patru prețuri ale lui și citește modelele din trei locuri, `CHAT_MODEL_1_*` … `CHAT_MODEL_3_*`. Pe un server cu `CHAT_ENABLED=true`, modelul de acum se mută în primul loc înainte de `up -d`, cu două valori noi, numele afișat și efortul; altfel API-ul nu pornește, pentru că nu are niciun model:
+
+```text
+CHAT_MODEL                               →  CHAT_MODEL_1_ID
+(nou)                                    →  CHAT_MODEL_1_NAME, de exemplu Opus 5.5
+(nou)                                    →  CHAT_MODEL_1_EFFORT, medium pentru Opus 5.5, implicitul lui
+CHAT_INPUT_USD_PER_MILLION_TOKENS        →  CHAT_MODEL_1_INPUT_USD_PER_MILLION_TOKENS
+CHAT_OUTPUT_USD_PER_MILLION_TOKENS       →  CHAT_MODEL_1_OUTPUT_USD_PER_MILLION_TOKENS
+CHAT_CACHE_WRITE_USD_PER_MILLION_TOKENS  →  CHAT_MODEL_1_CACHE_WRITE_USD_PER_MILLION_TOKENS
+CHAT_CACHE_READ_USD_PER_MILLION_TOKENS   →  CHAT_MODEL_1_CACHE_READ_USD_PER_MILLION_TOKENS
+```
+
+Celelalte două modele intră în locurile 2 și 3, cu cele șapte valori ale lor; `.env.example` are id-urile, numele, efortul și prețurile citite pe 2026-12-05. Un loc lăsat gol de tot nu e model, iar unul completat pe jumătate oprește pornirea, cu mesajul care numește setarea: `Chat:Models:0:Name` e `CHAT_MODEL_1_NAME`, locul N din `.env` fiind elementul N-1 al listei. Ordinea locurilor e ordinea din pagini, iar primul e modelul prestabilit până îl alege Adminul (§25.2). Liniile vechi pot rămâne în `.env`, compose nu le mai citește, dar e mai limpede fără ele.
 
 ### Întoarcerea la versiunea de dinainte
 

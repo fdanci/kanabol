@@ -51,10 +51,10 @@ The vectorization is off unless turned on, and then it needs the Azure deploymen
 - `dotnet user-secrets set "Embeddings:Azure:ApiKey" "<the key, from the Azure portal>" --project src/Kanabol.Api`
 - `Embeddings:Model` (the model the deployment runs, such as `text-embedding-3-small`), its price `Embeddings:UsdPerMillionTokens` (`0.025` for that model, `docs/SPEC.md` §23.3) and `Embeddings:Enabled=true` aren't secret: `appsettings.Development.local.json`.
 
-The chat is off unless turned on, and then it needs the vectorization on as well, the model's prices, the prompt cache's included, and the key of the Claude API (`docs/SPEC.md` §20.6, §23.3 and §23.7). Only on a machine that should call the chat model:
+The chat is off unless turned on, and then it needs the vectorization on as well, at least one model with its effort and prices, the prompt cache's included, and the key of the Claude API (`docs/SPEC.md` §20.6, §23.3, §23.7 and §25.1). Only on a machine that should call the chat model:
 
 - `dotnet user-secrets set "Chat:Anthropic:ApiKey" "<the key, from the Claude Console>" --project src/Kanabol.Api`
-- `Chat:Model` (the id of the chat model, such as `claude-opus-5-5`), its prices `Chat:InputUsdPerMillionTokens`, `Chat:OutputUsdPerMillionTokens`, `Chat:CacheWriteUsdPerMillionTokens` and `Chat:CacheReadUsdPerMillionTokens` (`4`, `20`, `5` and `0.2` for that model), the monthly limit `Chat:MonthlyLimitUsd` and `Chat:Enabled=true` aren't secret: `appsettings.Development.local.json`. A new model needs its own prices.
+- `Chat:Models`, the list of chat models (`docs/SPEC.md` §25.1), each with its `Id` (such as `claude-opus-5-5`), `Name` (`Opus 5.5`), `Effort` (`medium`) and prices `InputUsdPerMillionTokens`, `OutputUsdPerMillionTokens`, `CacheWriteUsdPerMillionTokens` and `CacheReadUsdPerMillionTokens` (`4`, `20`, `5` and `0.2` for that model), the monthly limit `Chat:MonthlyLimitUsd` and `Chat:Enabled=true` aren't secret: `appsettings.Development.local.json`, where `Chat:Models` is a JSON array. The first model answers until the default can be chosen. A new model needs its own prices.
 
 The first start creates the permissions, the `Admin` role and the admin user `admin@kanabol.local`, who has to change that password at first login. Later starts don't need the password, and they bring the permissions in line with `Permissions.All` in the code.
 

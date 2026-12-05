@@ -254,7 +254,7 @@ public sealed class ChatEndpointTests(ApiFixture api) : ProjectApiTest(api)
         (await Post(_chatting, token, new { question = Question })).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var logs = Api.Searching.Logs.Events;
-        logs.Should().Contain(entry => entry.RenderMessage(null).StartsWith("The chat ended as Answered after 1 tool rounds, 1 searches and 0 calls for figures", StringComparison.Ordinal));
+        logs.Should().Contain(entry => entry.RenderMessage(null).StartsWith($"The chat ended as Answered on \"{FakeChatModel.DefaultId}\" after 1 tool rounds, 1 searches and 0 calls for figures", StringComparison.Ordinal));
         foreach (var text in new[] { Question, Query, Written })
         {
             logs.Should().NotContain(entry =>

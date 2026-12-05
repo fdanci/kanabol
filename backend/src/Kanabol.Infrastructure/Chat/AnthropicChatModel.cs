@@ -11,8 +11,8 @@ using Microsoft.Extensions.Options;
 namespace Kanabol.Infrastructure.Chat;
 
 /// <summary>
-/// The chat model behind the Claude API (SPEC section 20.6), through the official SDK: one call per round, with the
-/// instructions, the whole conversation and the tools. The reply's blocks are kept as they came in
+/// The chat models behind the Claude API (SPEC sections 20.6 and 25.3), through the official SDK: one call per round,
+/// to the model the request names and with its effort, with the instructions, the whole conversation and the tools. The reply's blocks are kept as they came in
 /// ChatReply.ProviderContent and sent back the same in the next round, the model's thinking with its signature
 /// included, because the API refuses a reply that was changed. The instructions carry the one mark of the prompt
 /// cache (section 23.7): the API keeps everything up to it, the tools and the instructions, for five minutes, so
@@ -37,7 +37,6 @@ public sealed class AnthropicChatModel : IChatModel
     /// <summary>With the HTTP client given, so the tests can send it to a fake answer instead of the API.</summary>
     public AnthropicChatModel(IOptions<ChatOptions> chat, IOptions<AnthropicChatOptions> anthropic, HttpClient? httpClient)
     {
-        Name = chat.Value.Model;
         _maxAnswerTokens = chat.Value.MaxAnswerTokens;
         _timeout = chat.Value.Timeout;
         var settings = anthropic.Value;
@@ -46,14 +45,15 @@ public sealed class AnthropicChatModel : IChatModel
             : new AnthropicClient { ApiKey = settings.ApiKey, BaseUrl = settings.Endpoint, Timeout = _timeout, MaxRetries = Retries, HttpClient = httpClient };
     }
 
-    public string Name { get; }
-
     public async Task<ChatReply> AskAsync(ChatRequest request, CancellationToken ct)
     {
         var parameters = new MessageCreateParams
         {
-            Model = Name,
+            Model = request.Model,
             MaxTokens = _maxAnswerTokens,
+            // The thinking is adaptive on these models unless turned off, and the effort says how much of it (SPEC
+            // section 25.3): sent with every call, since the provider's default differs from one model to another.
+            OutputConfig = new OutputConfig { Effort = request.Effort },
             // The API reads the tools first and the instructions next, the same in every call of every question that
             // day, so the mark at their end caches both (SPEC section 23.7). The messages come after it, unmarked: they
             // change with each question, and what the last round wrote into the cache no other call would read.

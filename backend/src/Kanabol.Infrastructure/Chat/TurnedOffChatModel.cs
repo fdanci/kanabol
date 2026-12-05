@@ -8,8 +8,6 @@ namespace Kanabol.Infrastructure.Chat;
 /// </summary>
 public sealed class TurnedOffChatModel : IChatModel
 {
-    public string Name => "";
-
     public Task<ChatReply> AskAsync(ChatRequest request, CancellationToken ct) =>
         throw new ChatFailedException("The chat is off: Chat:Enabled is false.");
 }

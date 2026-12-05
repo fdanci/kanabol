@@ -447,9 +447,9 @@ chat_api_is_up() { # chat_api_is_up <monthly limit>
   start_api Embeddings__Enabled=true Embeddings__Model=probe-model Embeddings__UsdPerMillionTokens=0.02 \
     Embeddings__Azure__Endpoint="http://127.0.0.1:$stand_in_port" Embeddings__Azure__Deployment=probe-deployment \
     Embeddings__Azure__ApiKey=$probe_key Embeddings__Interval=01:00:00 \
-    Chat__Enabled=true Chat__Model=probe-chat-model \
-    Chat__InputUsdPerMillionTokens=3 Chat__OutputUsdPerMillionTokens=15 \
-    Chat__CacheWriteUsdPerMillionTokens=3.75 Chat__CacheReadUsdPerMillionTokens=0.3 \
+    Chat__Enabled=true Chat__Models__0__Id=probe-chat-model Chat__Models__0__Name=Probe Chat__Models__0__Effort=medium \
+    Chat__Models__0__InputUsdPerMillionTokens=3 Chat__Models__0__OutputUsdPerMillionTokens=15 \
+    Chat__Models__0__CacheWriteUsdPerMillionTokens=3.75 Chat__Models__0__CacheReadUsdPerMillionTokens=0.3 \
     Chat__MonthlyLimitUsd="$1" Chat__MaxToolRounds=2 \
     Chat__Anthropic__Endpoint="http://127.0.0.1:$chat_port" Chat__Anthropic__ApiKey=$chat_key
 }

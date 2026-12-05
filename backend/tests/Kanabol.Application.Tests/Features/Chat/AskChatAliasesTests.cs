@@ -49,11 +49,7 @@ public sealed class AskChatAliasesTests(PostgresFixture postgres) : TaskHandlerT
         services.Configure<ChatOptions>(options =>
         {
             options.Enabled = true;
-            options.Model = FakeChatModel.DefaultName;
-            options.InputUsdPerMillionTokens = FakeChatModel.InputUsdPerMillionTokens;
-            options.OutputUsdPerMillionTokens = FakeChatModel.OutputUsdPerMillionTokens;
-            options.CacheWriteUsdPerMillionTokens = FakeChatModel.CacheWriteUsdPerMillionTokens;
-            options.CacheReadUsdPerMillionTokens = FakeChatModel.CacheReadUsdPerMillionTokens;
+            options.Models = [FakeChatModel.Model()];
             options.MonthlyLimitUsd = FakeChatModel.MonthlyLimitUsd;
         });
         services.AddSingleton<IEmbeddingModel>(_embeddings);

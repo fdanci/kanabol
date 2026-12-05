@@ -101,15 +101,17 @@ public sealed class ApiFactory(string connectionString, Func<IEmbeddingModel>? e
         {
             // The same for the chat, which needs the vectorization on: the test's model replaces the Claude API.
             builder.UseSetting("Chat:Enabled", "true");
-            builder.UseSetting("Chat:Model", FakeChatModel.DefaultName);
+            builder.UseSetting("Chat:Models:0:Id", FakeChatModel.DefaultId);
+            builder.UseSetting("Chat:Models:0:Name", FakeChatModel.DefaultName);
+            builder.UseSetting("Chat:Models:0:Effort", FakeChatModel.DefaultEffort);
             builder.UseSetting(
-                "Chat:InputUsdPerMillionTokens", FakeChatModel.InputUsdPerMillionTokens.ToString(CultureInfo.InvariantCulture));
+                "Chat:Models:0:InputUsdPerMillionTokens", FakeChatModel.InputUsdPerMillionTokens.ToString(CultureInfo.InvariantCulture));
             builder.UseSetting(
-                "Chat:OutputUsdPerMillionTokens", FakeChatModel.OutputUsdPerMillionTokens.ToString(CultureInfo.InvariantCulture));
+                "Chat:Models:0:OutputUsdPerMillionTokens", FakeChatModel.OutputUsdPerMillionTokens.ToString(CultureInfo.InvariantCulture));
             builder.UseSetting(
-                "Chat:CacheWriteUsdPerMillionTokens", FakeChatModel.CacheWriteUsdPerMillionTokens.ToString(CultureInfo.InvariantCulture));
+                "Chat:Models:0:CacheWriteUsdPerMillionTokens", FakeChatModel.CacheWriteUsdPerMillionTokens.ToString(CultureInfo.InvariantCulture));
             builder.UseSetting(
-                "Chat:CacheReadUsdPerMillionTokens", FakeChatModel.CacheReadUsdPerMillionTokens.ToString(CultureInfo.InvariantCulture));
+                "Chat:Models:0:CacheReadUsdPerMillionTokens", FakeChatModel.CacheReadUsdPerMillionTokens.ToString(CultureInfo.InvariantCulture));
             builder.UseSetting("Chat:MonthlyLimitUsd", FakeChatModel.MonthlyLimitUsd.ToString(CultureInfo.InvariantCulture));
             builder.UseSetting("Chat:Anthropic:ApiKey", "unused-in-tests");
             builder.ConfigureTestServices(services => services.AddScoped(_ => chatModel()));

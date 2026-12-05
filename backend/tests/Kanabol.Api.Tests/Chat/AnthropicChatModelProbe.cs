@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Kanabol.Application.Abstractions;
 using Kanabol.Application.Features.Chat;
 using Kanabol.Application.Features.Chat.Tools;
@@ -11,14 +12,16 @@ using Xunit.Abstractions;
 namespace Kanabol.Api.Tests.Chat;
 
 /// <summary>
-/// The one conversation with the real chat model, by hand and outside CI (SPEC section 20.6): it runs only with
-/// KANABOL_CLAUDE_PROBE=1 and the Chat:Anthropic:ApiKey user secret of kanabol-api, and is skipped otherwise,
-/// which CI, with no keys, always is. It sends what the application sends, today's instructions and the four tools,
-/// so the prompt cache works as it does there (section 23.7): the question's first call writes them into the cache,
-/// or reads them if a call of the last five minutes, the application's included, wrote or read them; its next rounds
-/// read them, and so does the next question. The tools' results are made up here. Three or four calls, a few cents;
-/// it prints each call's tokens apart by price, and what they cost with the cache and without it.
-/// From backend/:
+/// The one conversation with the real chat models, by hand and outside CI (SPEC sections 20.6 and 25.3): it runs only
+/// with KANABOL_CLAUDE_PROBE=1, the Chat:Anthropic:ApiKey user secret of kanabol-api and at least one model in
+/// Chat:Models, from the API's appsettings.Development.local.json, the user secrets or the environment, and is skipped
+/// otherwise, which CI, with no keys, always is. It runs once on each model, with that model's effort and prices. It
+/// sends what the application sends, today's instructions and the four tools, so the prompt cache works as it does
+/// there (section 23.7): each model has its own, and a question's first call writes them into it, or reads them if a
+/// call of the last five minutes to that model, the application's included, wrote or read them; its next rounds read
+/// them, and so does the next question. The tools' results are made up here. Three or four calls on each model, a few
+/// cents on Opus and less on the others; it prints each call's tokens apart by price, and what they cost with the
+/// cache and without it. From backend/:
 /// KANABOL_CLAUDE_PROBE=1 dotnet test tests/Kanabol.Api.Tests --filter AnthropicChatModelProbe --logger "console;verbosity=detailed"
 /// </summary>
 public sealed class AnthropicChatModelProbe(ITestOutputHelper output)
@@ -33,7 +36,7 @@ public sealed class AnthropicChatModelProbe(ITestOutputHelper output)
     /// </summary>
     private const int MaxRounds = 3;
 
-    /// <summary>The fewest tokens the API keeps in the cache for claude-opus-5-5; with fewer, it caches nothing.</summary>
+    /// <summary>The fewest tokens the API keeps in the cache for each of the 5.5 models; with fewer, it caches nothing.</summary>
     private const int CacheMinimum = 512;
 
     private const string Found =
@@ -45,31 +48,28 @@ public sealed class AnthropicChatModelProbe(ITestOutputHelper output)
     // The tools in the order the application offers them, so the cached part is the same as there.
     private static readonly ChatTool[] _tools = [SearchTasksTool.Definition, ReportTool.Definition, CountTasksTool.Definition, GetTaskTool.Definition];
 
-    // claude-opus-5-5's prices, in dollars per million tokens, read on 2026-12-02: only to print what the calls cost.
-    private static readonly ChatOptions _prices = new()
-    {
-        InputUsdPerMillionTokens = 4m,
-        OutputUsdPerMillionTokens = 20m,
-        CacheWriteUsdPerMillionTokens = 5m,
-        CacheReadUsdPerMillionTokens = 0.2m,
-    };
+    /// <summary>The id of each model of Chat:Models, in their order, one run of the probe each.</summary>
+    public static TheoryData<string> Models() => [.. ClaudeProbeTheoryAttribute.Models().Select(model => model.Id)];
 
-    [ClaudeProbeFact]
-    public async Task RealModel_AnswersFromTheTools_ReadingTheInstructionsAndTheToolsFromThePromptCache()
+    [ClaudeProbeTheory]
+    [MemberData(nameof(Models))]
+    public async Task RealModel_AnswersFromTheTools_ReadingTheInstructionsAndTheToolsFromThePromptCache(string id)
     {
-        var settings = ClaudeProbeFactAttribute.Settings();
+        var settings = ClaudeProbeTheoryAttribute.Settings();
+        var chosen = ClaudeProbeTheoryAttribute.Models().Single(model => model.Id == id);
         var model = new AnthropicChatModel(
-            Options.Create(new ChatOptions { Enabled = true, Model = settings["Chat:Model"] ?? "claude-opus-5-5" }),
+            Options.Create(new ChatOptions { Enabled = true }),
             Options.Create(new AnthropicChatOptions { ApiKey = settings["Chat:Anthropic:ApiKey"]! }));
         var instructions = ChatInstructions.For(DateOnly.FromDateTime(DateTime.Now));
         List<ChatMessage> messages = [new ChatMessage.FromPerson(Question)];
         List<ChatReply> rounds = [];
+        output.WriteLine($"{chosen.Name} ({chosen.Id}), effort {chosen.Effort}");
 
         while (true)
         {
-            var reply = await model.AskAsync(new ChatRequest(instructions, messages, _tools), CancellationToken.None);
+            var reply = await model.AskAsync(new ChatRequest(chosen.Id, chosen.Effort, instructions, messages, _tools), CancellationToken.None);
             rounds.Add(reply);
-            Show($"Question 1, round {rounds.Count}", reply);
+            Show($"Question 1, round {rounds.Count}", reply, chosen);
             if (reply.End != ChatEnd.AskedForTools || rounds.Count == MaxRounds)
             {
                 break;
@@ -79,18 +79,19 @@ public sealed class AnthropicChatModelProbe(ITestOutputHelper output)
             messages.Add(new ChatMessage.ToolResults([.. reply.ToolCalls.Select(ResultOf)]));
         }
 
-        var next = await model.AskAsync(new ChatRequest(instructions, [new ChatMessage.FromPerson(NextQuestion)], _tools), CancellationToken.None);
-        Show("Question 2, round 1", next);
+        var next = await model.AskAsync(
+            new ChatRequest(chosen.Id, chosen.Effort, instructions, [new ChatMessage.FromPerson(NextQuestion)], _tools), CancellationToken.None);
+        Show("Question 2, round 1", next, chosen);
         List<ChatReply> calls = [.. rounds, next];
         output.WriteLine(
             $"Total: {calls.Sum(call => call.ReadTokens)} tokens read, {calls.Sum(call => call.CacheReadTokens)} of them from the cache and "
             + $"{calls.Sum(call => call.CacheWriteTokens)} into it, {calls.Sum(call => call.OutputTokens)} written; "
-            + $"{Dollars(calls.Sum(Cost))} with the cache, {Dollars(calls.Sum(CostWithoutCache))} without it");
+            + $"{Dollars(calls.Sum(call => Cost(call, chosen)))} with the cache, {Dollars(calls.Sum(call => CostWithoutCache(call, chosen)))} without it");
         if (rounds[0].CacheReadTokens > 0)
         {
             output.WriteLine(
-                "The cache was warm, from a call in the last five minutes, so this run wrote nothing into it and its costs "
-                + "leave out the write: run it again five minutes after the last call to see it.");
+                "The cache was warm, from a call to this model in the last five minutes, so this run wrote nothing into it and "
+                + "its costs leave out the write: run it again five minutes after the last call to see it.");
         }
 
         // The cache first, which is what this probe is for, then the tool request and the answer, which the earlier
@@ -112,20 +113,20 @@ public sealed class AnthropicChatModelProbe(ITestOutputHelper output)
     private static ChatToolResult ResultOf(ChatToolCall call) =>
         call.Name == SearchTasksTool.Name ? new(call.Id, Found) : new(call.Id, NotInTheProbe, Failed: true);
 
-    private static decimal Cost(ChatReply reply) =>
-        _prices.CostOf(reply.InputTokens, reply.OutputTokens, reply.CacheWriteTokens, reply.CacheReadTokens);
+    private static decimal Cost(ChatReply reply, ChatModelOptions model) =>
+        model.CostOf(reply.InputTokens, reply.OutputTokens, reply.CacheWriteTokens, reply.CacheReadTokens);
 
     // The same tokens, every one read at the input price, as before the cache.
-    private static decimal CostWithoutCache(ChatReply reply) => _prices.CostOf(reply.ReadTokens, reply.OutputTokens, 0, 0);
+    private static decimal CostWithoutCache(ChatReply reply, ChatModelOptions model) => model.CostOf(reply.ReadTokens, reply.OutputTokens, 0, 0);
 
     private static string Dollars(decimal cost) => cost.ToString("0.000000 $", CultureInfo.InvariantCulture);
 
-    private void Show(string call, ChatReply reply)
+    private void Show(string call, ChatReply reply, ChatModelOptions model)
     {
         output.WriteLine(
             $"{call}: {reply.End}, answered by {reply.Model}, {reply.ReadTokens} tokens read: {reply.InputTokens} at the input price, "
             + $"{reply.CacheWriteTokens} into the cache, {reply.CacheReadTokens} from it; {reply.OutputTokens} written; "
-            + $"{Dollars(Cost(reply))}, {Dollars(CostWithoutCache(reply))} without the cache");
+            + $"{Dollars(Cost(reply, model))}, {Dollars(CostWithoutCache(reply, model))} without the cache");
         foreach (var asked in reply.ToolCalls)
         {
             output.WriteLine($"  asks for {asked.Name} with {asked.Arguments}");
@@ -138,25 +139,44 @@ public sealed class AnthropicChatModelProbe(ITestOutputHelper output)
     }
 }
 
-/// <summary>Skips the probe unless KANABOL_CLAUDE_PROBE=1 and the key's user secret is there.</summary>
-public sealed class ClaudeProbeFactAttribute : FactAttribute
+/// <summary>
+/// Skips the probe unless KANABOL_CLAUDE_PROBE=1, the key's user secret is there and Chat:Models has a model. The
+/// models and their prices aren't secret, so they come from the API's appsettings.Development.local.json, as when it
+/// runs, or else from the user secrets or the environment, whichever has them.
+/// </summary>
+public sealed class ClaudeProbeTheoryAttribute : TheoryAttribute
 {
-    public ClaudeProbeFactAttribute()
+    public ClaudeProbeTheoryAttribute()
     {
         if (Environment.GetEnvironmentVariable("KANABOL_CLAUDE_PROBE") != "1")
         {
-            Skip = "Calls the real chat model: run it by hand with KANABOL_CLAUDE_PROBE=1.";
+            Skip = "Calls the real chat models: run it by hand with KANABOL_CLAUDE_PROBE=1.";
             return;
         }
 
         if (string.IsNullOrWhiteSpace(Settings()["Chat:Anthropic:ApiKey"]))
         {
             Skip = "The kanabol-api user secrets have no Chat:Anthropic:ApiKey.";
+            return;
+        }
+
+        if (Models().Count == 0)
+        {
+            Skip = "Chat:Models has no model: appsettings.Development.local.json, the user secrets and the environment have none.";
         }
     }
 
     public static IConfiguration Settings() => new ConfigurationBuilder()
+        .AddJsonFile(LocalSettings(), optional: true)
         .AddUserSecrets("kanabol-api")
         .AddEnvironmentVariables()
         .Build();
+
+    /// <summary>The models of Chat:Models, in their order, without the empty ones.</summary>
+    public static IReadOnlyList<ChatModelOptions> Models() =>
+        new ChatOptions { Models = Settings().GetSection("Chat:Models").Get<List<ChatModelOptions>>() ?? [] }.AvailableModels;
+
+    // The API's own file, found from this source file, since the probe runs only on the machine that has both.
+    private static string LocalSettings([CallerFilePath] string here = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", "..", "..", "src", "Kanabol.Api", "appsettings.Development.local.json"));
 }

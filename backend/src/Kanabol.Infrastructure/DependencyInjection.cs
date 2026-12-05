@@ -16,6 +16,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace Kanabol.Infrastructure;
@@ -150,31 +151,17 @@ public static class DependencyInjection
     }
 
     // Checked only when the chat is on, so a machine without the model's key starts (SPEC section 20.6). On, it
-    // needs the vectorization on too, since the chat answers from what the search finds, the model's four prices,
-    // its prompt cache's included (section 23.3), and the monthly limit (section 23.5). The messages name the
-    // setting, never its value.
+    // needs the vectorization on too, since the chat answers from what the search finds, at least one model, each
+    // with its effort and four prices, its prompt cache's included (sections 23.3 and 25.1), which ChatModelsValidation
+    // checks, and the monthly limit (section 23.5). The messages name the setting, never its value.
     private static void AddChatOptions(IServiceCollection services, IConfiguration configuration)
     {
         const string WhenOn = "when Chat:Enabled is true";
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ChatOptions>, ChatModelsValidation>());
         services.AddValidatedOptions<ChatOptions>(configuration, ChatOptions.SectionName)
             .Validate<IOptions<EmbeddingsOptions>>(
                 (chat, embeddings) => !chat.Enabled || embeddings.Value.Enabled,
                 $"Embeddings:Enabled must be true {WhenOn}: the chat answers from what the search finds.")
-            .Validate(
-                chat => !chat.Enabled || !string.IsNullOrWhiteSpace(chat.Model),
-                $"Chat:Model is needed {WhenOn}: the id of the chat model, such as claude-opus-5-5.")
-            .Validate(
-                chat => !chat.Enabled || chat.InputUsdPerMillionTokens > 0,
-                $"Chat:InputUsdPerMillionTokens is needed {WhenOn}, above 0: what a million tokens the model reads outside its prompt cache cost, in dollars, from the provider's price page.")
-            .Validate(
-                chat => !chat.Enabled || chat.OutputUsdPerMillionTokens > 0,
-                $"Chat:OutputUsdPerMillionTokens is needed {WhenOn}, above 0: what a million tokens the model writes cost, in dollars, from the provider's price page.")
-            .Validate(
-                chat => !chat.Enabled || chat.CacheWriteUsdPerMillionTokens > 0,
-                $"Chat:CacheWriteUsdPerMillionTokens is needed {WhenOn}, above 0: what a million tokens written into the model's prompt cache for five minutes cost, in dollars, from the provider's price page.")
-            .Validate(
-                chat => !chat.Enabled || chat.CacheReadUsdPerMillionTokens > 0,
-                $"Chat:CacheReadUsdPerMillionTokens is needed {WhenOn}, above 0: what a million tokens read from the model's prompt cache cost, in dollars, from the provider's price page.")
             .Validate(
                 chat => !chat.Enabled || chat.MonthlyLimitUsd > 0,
                 $"Chat:MonthlyLimitUsd is needed {WhenOn}, above 0: the most the calls to the models may cost in a calendar month, in dollars.")

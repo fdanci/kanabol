@@ -4,10 +4,11 @@ using Kanabol.Tests.Shared.Fakes;
 namespace Kanabol.Application.Tests.Fakes;
 
 /// <summary>
-/// The fake chat model the other tests lean on (SPEC section 20.6): it gives the replies a test lined up, in
-/// order; it keeps each request; its tokens grow with the conversation; told to, it keeps the instructions and the
-/// tools in a prompt cache, as the provider does (section 23.7); it fails on demand, then recovers; and it refuses
-/// what the provider refuses: a reply given back changed, a tool call without its result, a result nobody asked for.
+/// The fake chat model the other tests lean on (SPEC sections 20.6 and 25.9): it gives the replies a test lined up,
+/// in order, each naming the model asked; it keeps each request, with its model and effort; its tokens grow with the
+/// conversation; told to, it keeps the instructions and the tools in a prompt cache of each model, as the provider
+/// does (sections 23.7 and 25.3); it fails on demand, then recovers; and it refuses what the provider refuses: a reply
+/// given back changed or to another model, a tool call without its result, a result nobody asked for.
 /// </summary>
 public sealed class FakeChatModelTests
 {
@@ -15,8 +16,10 @@ public sealed class FakeChatModelTests
 
     private static readonly ChatTool _searchTool = new("search_tasks", "Caută task-uri după înțeles.", """{"type":"object"}""");
 
-    private static ChatRequest Asking(params ChatMessage[] messages) =>
-        new("Răspunzi doar din ce întorc uneltele.", messages, [_searchTool]);
+    private static ChatRequest Asking(params ChatMessage[] messages) => AskingModel(FakeChatModel.DefaultId, messages);
+
+    private static ChatRequest AskingModel(string model, params ChatMessage[] messages) =>
+        new(model, FakeChatModel.DefaultEffort, "Răspunzi doar din ce întorc uneltele.", messages, [_searchTool]);
 
     private static ChatMessage.FromPerson Question(string text = "Avem un task despre parole?") => new(text);
 
@@ -30,7 +33,7 @@ public sealed class FakeChatModelTests
             Asking(Question(), new ChatMessage.FromModel(first), new ChatMessage.ToolResults([new(first.ToolCalls[0].Id, "[]")])),
             CancellationToken.None);
 
-        first.Should().BeEquivalentTo(new { End = ChatEnd.AskedForTools, Text = "", Model = FakeChatModel.DefaultName });
+        first.Should().BeEquivalentTo(new { End = ChatEnd.AskedForTools, Text = "", Model = FakeChatModel.DefaultId });
         first.ToolCalls.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Name = "search_tasks", Arguments = Search });
         second.Should().BeEquivalentTo(new { End = ChatEnd.Answered, Text = "Da, DEMO-11." });
         second.ToolCalls.Should().BeEmpty();
@@ -39,14 +42,26 @@ public sealed class FakeChatModelTests
     [Fact]
     public async Task Ask_ForSeveralToolsAtOnce_GivesEachCallItsOwnId()
     {
-        var model = new FakeChatModel("the-model").AskFor(("search_tasks", Search), ("search_tasks", """{"query":"Cont blocat"}"""));
+        var model = new FakeChatModel().AskFor(("search_tasks", Search), ("search_tasks", """{"query":"Cont blocat"}"""));
 
         var reply = await model.AskAsync(Asking(Question()), CancellationToken.None);
 
         reply.ToolCalls.Should().HaveCount(2);
         reply.ToolCalls.Select(call => call.Id).Should().OnlyHaveUniqueItems();
-        reply.Model.Should().Be("the-model");
-        model.Name.Should().Be("the-model");
+    }
+
+    // The provider names the model that answered, which so far has been the very id asked for (SPEC section 25.6).
+    [Fact]
+    public async Task Ask_AnswersAsTheModelAsked_AndKeepsTheModelAndTheEffortOfEachRequest()
+    {
+        var model = new FakeChatModel().Answer("De la Haiku.").Answer("De la Sonnet.");
+
+        var haiku = await model.AskAsync(AskingModel("claude-haiku-5-5", Question()) with { Effort = "low" }, CancellationToken.None);
+        var sonnet = await model.AskAsync(AskingModel("claude-sonnet-5-5", Question()) with { Effort = "high" }, CancellationToken.None);
+
+        haiku.Model.Should().Be("claude-haiku-5-5");
+        sonnet.Model.Should().Be("claude-sonnet-5-5");
+        model.Calls.Select(call => (call.Model, call.Effort)).Should().Equal(("claude-haiku-5-5", "low"), ("claude-sonnet-5-5", "high"));
     }
 
     [Fact]
@@ -103,11 +118,26 @@ public sealed class FakeChatModelTests
     {
         var model = new FakeChatModel().Caching().Answer("Unu.").Answer("Doi.");
         await model.AskAsync(Asking(Question()), CancellationToken.None);
-        var tomorrow = new ChatRequest("Răspunzi doar din ce întorc uneltele. Azi e 2026-12-03.", [Question()], [_searchTool]);
+        var tomorrow = Asking(Question()) with { Instructions = "Răspunzi doar din ce întorc uneltele. Azi e 2026-12-03." };
 
         var reply = await model.AskAsync(tomorrow, CancellationToken.None);
 
         reply.Should().BeEquivalentTo(new { CacheWriteTokens = FakeChatModel.PrefixTokensOf(tomorrow), CacheReadTokens = 0 });
+    }
+
+    // Each model has its own cache, so the first question on another model writes the same text again (SPEC section 25.3).
+    [Fact]
+    public async Task Caching_AnotherModel_WritesTheSameInstructionsIntoItsOwnCache()
+    {
+        var model = new FakeChatModel().Caching().Answer("Unu.").Answer("Doi.").Answer("Trei.");
+        await model.AskAsync(Asking(Question()), CancellationToken.None);
+
+        var other = await model.AskAsync(AskingModel("claude-haiku-5-5", Question()), CancellationToken.None);
+        var again = await model.AskAsync(AskingModel("claude-haiku-5-5", Question()), CancellationToken.None);
+
+        var prefix = FakeChatModel.PrefixTokensOf(Asking(Question()));
+        other.Should().BeEquivalentTo(new { CacheWriteTokens = prefix, CacheReadTokens = 0 });
+        again.Should().BeEquivalentTo(new { CacheWriteTokens = 0, CacheReadTokens = prefix });
     }
 
     [Fact]
@@ -116,11 +146,11 @@ public sealed class FakeChatModelTests
         var model = new FakeChatModel().Answer("Nu am găsit nimic.");
         List<ChatMessage> messages = [Question("Prima întrebare")];
 
-        await model.AskAsync(new ChatRequest("Instrucțiuni", messages, [_searchTool]), CancellationToken.None);
+        await model.AskAsync(new ChatRequest(FakeChatModel.DefaultId, "high", "Instrucțiuni", messages, [_searchTool]), CancellationToken.None);
         messages.Add(Question("Adăugat după apel"));
 
         var kept = model.Calls.Should().ContainSingle().Subject;
-        kept.Instructions.Should().Be("Instrucțiuni");
+        kept.Should().BeEquivalentTo(new { Model = FakeChatModel.DefaultId, Effort = "high", Instructions = "Instrucțiuni" });
         kept.Messages.Should().ContainSingle().Which.Should().Be(Question("Prima întrebare"));
         kept.Tools.Should().Equal(_searchTool);
     }
@@ -211,6 +241,20 @@ public sealed class FakeChatModelTests
             CancellationToken.None);
 
         await asking.Should().ThrowAsync<ChatFailedException>().WithMessage("*status 400*given back changed*");
+    }
+
+    // The provider ties a reply's thinking to the model that wrote it, so every round of a question goes to one model.
+    [Fact]
+    public async Task Ask_WithAReplyOfAnotherModel_IsRefused()
+    {
+        var model = new FakeChatModel().AskFor(("search_tasks", Search)).Answer("Nu se ajunge aici.");
+        var first = await model.AskAsync(Asking(Question()), CancellationToken.None);
+
+        var asking = () => model.AskAsync(
+            AskingModel("claude-haiku-5-5", Question(), new ChatMessage.FromModel(first), new ChatMessage.ToolResults([new(first.ToolCalls[0].Id, "[]")])),
+            CancellationToken.None);
+
+        await asking.Should().ThrowAsync<ChatFailedException>().WithMessage("*status 400*one model was sent to another*");
     }
 
     [Fact]

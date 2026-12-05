@@ -27,12 +27,48 @@ public sealed class AnthropicChatModelTests
     private static readonly ChatTool _search = new("search_tasks", "Caută task-uri după înțeles.", Schema);
 
     private static AnthropicChatModel Model(FakeClaude claude, TimeSpan? timeout = null) => new(
-        Options.Create(new ChatOptions { Enabled = true, Model = "claude-opus-5-5", MaxAnswerTokens = 2000, Timeout = timeout ?? TimeSpan.FromSeconds(30) }),
+        Options.Create(new ChatOptions { Enabled = true, MaxAnswerTokens = 2000, Timeout = timeout ?? TimeSpan.FromSeconds(30) }),
         Options.Create(new AnthropicChatOptions { Endpoint = "https://claude.invalid/", ApiKey = Key }),
         new HttpClient(claude));
 
     private static ChatRequest Asking(params ChatMessage[] messages) =>
-        new("Răspunzi doar din ce întorc uneltele.", messages.Length == 0 ? [new ChatMessage.FromPerson(Question)] : messages, [_search]);
+        new(
+            "claude-sonnet-5-5",
+            "high",
+            "Răspunzi doar din ce întorc uneltele.",
+            messages.Length == 0 ? [new ChatMessage.FromPerson(Question)] : messages,
+            [_search]);
+
+    // SPEC section 25.3: the model and the effort are the request's, sent with every call, the effort in output_config.
+    [Theory]
+    [InlineData("claude-haiku-5-5", "low")]
+    [InlineData("claude-opus-5-5", "xhigh")]
+    [InlineData("claude-sonnet-5-5", "max")]
+    public async Task Ask_SendsTheModelAndTheEffortOfTheRequest(string id, string effort)
+    {
+        var claude = new FakeClaude().Answers(FakeClaude.Text("Nu am găsit nimic.", model: id));
+
+        var reply = await Model(claude).AskAsync(Asking() with { Model = id, Effort = effort }, CancellationToken.None);
+
+        var request = claude.Requests.Should().ContainSingle().Subject;
+        request.Body["model"]!.GetValue<string>().Should().Be(id);
+        request.Body["output_config"]!["effort"]!.GetValue<string>().Should().Be(effort);
+        reply.Model.Should().Be(id);
+    }
+
+    // One client serves every model of Chat:Models: each call goes to the model its request names.
+    [Fact]
+    public async Task Ask_TheSameClient_SendsEachCallToItsOwnModel()
+    {
+        var claude = new FakeClaude().Answers(FakeClaude.Text("Unu.")).Answers(FakeClaude.Text("Doi."));
+        var model = Model(claude);
+
+        await model.AskAsync(Asking() with { Model = "claude-haiku-5-5", Effort = "medium" }, CancellationToken.None);
+        await model.AskAsync(Asking() with { Model = "claude-opus-5-5", Effort = "high" }, CancellationToken.None);
+
+        claude.Requests.Select(request => (request.Body["model"]!.GetValue<string>(), request.Body["output_config"]!["effort"]!.GetValue<string>()))
+            .Should().Equal(("claude-haiku-5-5", "medium"), ("claude-opus-5-5", "high"));
+    }
 
     [Fact]
     public async Task Ask_SendsTheModelTheLimitTheInstructionsTheToolsAndTheQuestion_WithTheKey()
@@ -44,7 +80,7 @@ public sealed class AnthropicChatModelTests
         var request = claude.Requests.Should().ContainSingle().Subject;
         request.Uri.AbsolutePath.Should().Be("/v1/messages");
         request.ApiKey.Should().Be(Key, "the SDK sends the key as Authorization: Bearer");
-        request.Body["model"]!.GetValue<string>().Should().Be("claude-opus-5-5");
+        request.Body["model"]!.GetValue<string>().Should().Be("claude-sonnet-5-5");
         request.Body["max_tokens"]!.GetValue<int>().Should().Be(2000);
         var instructions = request.Body["system"]!.AsArray().Should().ContainSingle().Subject!;
         instructions["type"]!.GetValue<string>().Should().Be("text");
@@ -312,11 +348,13 @@ public sealed class AnthropicChatModelTests
                 ["Embeddings:Azure:Deployment"] = "my-deployment",
                 ["Embeddings:Azure:ApiKey"] = "the-other-key",
                 ["Chat:Enabled"] = enabled.ToString(),
-                ["Chat:Model"] = "claude-opus-5-5",
-                ["Chat:InputUsdPerMillionTokens"] = "4",
-                ["Chat:OutputUsdPerMillionTokens"] = "20",
-                ["Chat:CacheWriteUsdPerMillionTokens"] = "5",
-                ["Chat:CacheReadUsdPerMillionTokens"] = "0.2",
+                ["Chat:Models:0:Id"] = "claude-opus-5-5",
+                ["Chat:Models:0:Name"] = "Opus 5.5",
+                ["Chat:Models:0:Effort"] = "medium",
+                ["Chat:Models:0:InputUsdPerMillionTokens"] = "4",
+                ["Chat:Models:0:OutputUsdPerMillionTokens"] = "20",
+                ["Chat:Models:0:CacheWriteUsdPerMillionTokens"] = "5",
+                ["Chat:Models:0:CacheReadUsdPerMillionTokens"] = "0.2",
                 ["Chat:MonthlyLimitUsd"] = "50",
                 ["Chat:Anthropic:ApiKey"] = Key,
             })
@@ -329,7 +367,6 @@ public sealed class AnthropicChatModelTests
         var model = provider.GetRequiredService<IChatModel>();
 
         model.Should().BeOfType(expected);
-        model.Name.Should().Be(enabled ? "claude-opus-5-5" : "");
     }
 
     /// <summary>Answers as the Messages API does, with the answers a test lined up, and keeps what it was sent.</summary>

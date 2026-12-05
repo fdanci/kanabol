@@ -54,11 +54,7 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
         services.Configure<ChatOptions>(options =>
         {
             options.Enabled = true;
-            options.Model = FakeChatModel.DefaultName;
-            options.InputUsdPerMillionTokens = FakeChatModel.InputUsdPerMillionTokens;
-            options.OutputUsdPerMillionTokens = FakeChatModel.OutputUsdPerMillionTokens;
-            options.CacheWriteUsdPerMillionTokens = FakeChatModel.CacheWriteUsdPerMillionTokens;
-            options.CacheReadUsdPerMillionTokens = FakeChatModel.CacheReadUsdPerMillionTokens;
+            options.Models = [FakeChatModel.Model()];
             options.MonthlyLimitUsd = FakeChatModel.MonthlyLimitUsd;
             options.MaxToolRounds = 2;
         });
@@ -153,7 +149,7 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
         var answer = await Answer();
 
         var calls = await ChatCalls();
-        calls.Should().HaveCount(2).And.OnlyContain(call => call.Model == FakeChatModel.DefaultName);
+        calls.Should().HaveCount(2).And.OnlyContain(call => call.Model == FakeChatModel.DefaultId);
         calls[1].InputTokens.Should().BeGreaterThan(calls[0].InputTokens, "the second round carries the first one again");
         answer.Tokens.Input.Should().Be(calls.Sum(call => call.InputTokens));
         answer.Tokens.Output.Should().Be(calls.Sum(call => call.OutputTokens));
@@ -192,8 +188,8 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
         await using (var scope = NewScope())
         {
             var options = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChatOptions>>().Value;
-            options.InputUsdPerMillionTokens = 8m;
-            options.OutputUsdPerMillionTokens = 40m;
+            options.FirstModel().InputUsdPerMillionTokens = 8m;
+            options.FirstModel().OutputUsdPerMillionTokens = 40m;
         }
 
         Clock.UtcNow.Returns(Now.AddMinutes(1));
@@ -203,6 +199,33 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
         calls.Should().HaveCount(2);
         calls[0].CostUsd.Should().Be(((calls[0].InputTokens * 4m) + (calls[0].OutputTokens * 20m)) / 1_000_000m);
         calls[1].CostUsd.Should().Be(((calls[1].InputTokens * 8m) + (calls[1].OutputTokens * 40m)) / 1_000_000m);
+    }
+
+    // SPEC sections 25.2 and 25.3: until a default can be chosen, the first of Chat:Models answers, every round of the
+    // question on it, with its effort, and each call costs that model's prices, never another's.
+    [Fact]
+    public async Task Handle_WithSeveralModels_AsksTheFirstOnEveryRound_WithItsEffort_AtItsPrices()
+    {
+        var project = await AProject();
+        await ATask(project, "Raport lunar pentru client", _east);
+        await Embed();
+        await using (var scope = NewScope())
+        {
+            var options = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChatOptions>>().Value;
+            var haiku = FakeChatModel.Model("claude-haiku-5-5", "Haiku 5.5", "low");
+            (haiku.InputUsdPerMillionTokens, haiku.OutputUsdPerMillionTokens) = (0.1m, 0.5m);
+            options.Models = [haiku, FakeChatModel.Model()];
+        }
+
+        _chat.AskFor((SearchTasksTool.Name, Search)).Answer("Am găsit un task.");
+
+        await Answer();
+
+        _chat.Calls.Select(request => (request.Model, request.Effort)).Should().Equal(("claude-haiku-5-5", "low"), ("claude-haiku-5-5", "low"));
+        var calls = await ChatCalls();
+        calls.Should().HaveCount(2).And.OnlyContain(call => call.Model == "claude-haiku-5-5"
+            && call.CostUsd == ((call.InputTokens * 0.1m) + (call.OutputTokens * 0.5m)) / 1_000_000m);
+        Logs.Entries.Should().ContainSingle(entry => entry.Message.StartsWith("The chat ended as Answered on claude-haiku-5-5 after", StringComparison.Ordinal));
     }
 
     // SPEC sections 23.3 and 23.7: the first call of a question writes the instructions and the tools into the prompt
@@ -336,7 +359,7 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
 
         result.Error.Should().Be(ChatErrors.ModelFailed);
         (await ChatCalls()).Should().ContainSingle("the first round was answered before the model went down");
-        Logs.Entries.Should().Contain(entry => entry.Message.StartsWith("The chat model failed after 1 tool rounds", StringComparison.Ordinal));
+        Logs.Entries.Should().Contain(entry => entry.Message.StartsWith($"The chat model {FakeChatModel.DefaultId} failed after 1 tool rounds", StringComparison.Ordinal));
         Logs.Entries.Should().NotContain(entry => entry.Message.Contains("raport", StringComparison.OrdinalIgnoreCase));
     }
 

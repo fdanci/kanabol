@@ -634,9 +634,9 @@ chat_api_is_up() { # chat_api_is_up [monthly limit]
   start_api Embeddings__Enabled=true Embeddings__Model=probe-model Embeddings__UsdPerMillionTokens=$price_embedding \
     Embeddings__Azure__Endpoint="http://127.0.0.1:$stand_in_port" Embeddings__Azure__Deployment=probe-deployment \
     Embeddings__Azure__ApiKey=$probe_key Embeddings__Interval=01:00:00 \
-    Chat__Enabled=true Chat__Model=probe-chat-model \
-    Chat__InputUsdPerMillionTokens=$price_input Chat__OutputUsdPerMillionTokens=$price_output \
-    Chat__CacheWriteUsdPerMillionTokens=$price_cache_write Chat__CacheReadUsdPerMillionTokens=$price_cache_read \
+    Chat__Enabled=true Chat__Models__0__Id=probe-chat-model Chat__Models__0__Name=Probe Chat__Models__0__Effort=medium \
+    Chat__Models__0__InputUsdPerMillionTokens=$price_input Chat__Models__0__OutputUsdPerMillionTokens=$price_output \
+    Chat__Models__0__CacheWriteUsdPerMillionTokens=$price_cache_write Chat__Models__0__CacheReadUsdPerMillionTokens=$price_cache_read \
     Chat__MonthlyLimitUsd="${1:-$monthly_limit}" Chat__MaxToolRounds=2 \
     Chat__Anthropic__Endpoint="http://127.0.0.1:$chat_port" Chat__Anthropic__ApiKey=$chat_key
 }
@@ -706,15 +706,16 @@ turned_on_without_the_key_stops() {
   stops_at_start api-no-key.log 'Chat:Anthropic:ApiKey is needed' \
     Embeddings__Enabled=true Embeddings__Model=probe-model Embeddings__UsdPerMillionTokens=0.02 \
     Embeddings__Azure__Endpoint="http://127.0.0.1:$stand_in_port" Embeddings__Azure__Deployment=probe-deployment \
-    Embeddings__Azure__ApiKey=$probe_key Chat__Enabled=true Chat__Model=probe-chat-model \
-    Chat__InputUsdPerMillionTokens=3 Chat__OutputUsdPerMillionTokens=15 \
-    Chat__CacheWriteUsdPerMillionTokens=3.75 Chat__CacheReadUsdPerMillionTokens=0.3 Chat__MonthlyLimitUsd=50
+    Embeddings__Azure__ApiKey=$probe_key Chat__Enabled=true Chat__Models__0__Id=probe-chat-model Chat__Models__0__Name=Probe Chat__Models__0__Effort=medium \
+    Chat__Models__0__InputUsdPerMillionTokens=3 Chat__Models__0__OutputUsdPerMillionTokens=15 \
+    Chat__Models__0__CacheWriteUsdPerMillionTokens=3.75 Chat__Models__0__CacheReadUsdPerMillionTokens=0.3 Chat__MonthlyLimitUsd=50
 }
 
 turned_on_without_the_vectorization_stops() {
   stops_at_start api-no-vectors.log 'Embeddings:Enabled must be true when Chat:Enabled is true' \
-    Chat__Enabled=true Chat__Model=probe-chat-model Chat__InputUsdPerMillionTokens=3 Chat__OutputUsdPerMillionTokens=15 \
-    Chat__CacheWriteUsdPerMillionTokens=3.75 Chat__CacheReadUsdPerMillionTokens=0.3 Chat__MonthlyLimitUsd=50 \
+    Chat__Enabled=true Chat__Models__0__Id=probe-chat-model Chat__Models__0__Name=Probe Chat__Models__0__Effort=medium \
+    Chat__Models__0__InputUsdPerMillionTokens=3 Chat__Models__0__OutputUsdPerMillionTokens=15 \
+    Chat__Models__0__CacheWriteUsdPerMillionTokens=3.75 Chat__Models__0__CacheReadUsdPerMillionTokens=0.3 Chat__MonthlyLimitUsd=50 \
     Chat__Anthropic__ApiKey=$chat_key
 }
 
@@ -868,7 +869,7 @@ this_script_has_a_shard() {
 
 off_unless_set() {
   file_has compose.yaml 'Chat__Enabled: ${CHAT_ENABLED:-false}' &&
-    file_has .env.example '# CHAT_ENABLED=' '# CHAT_MODEL=' '# CHAT_ANTHROPIC_API_KEY='
+    file_has .env.example '# CHAT_ENABLED=' '# CHAT_MODEL_1_ID=' '# CHAT_ANTHROPIC_API_KEY='
 }
 
 roles_screen_has_the_group() {
@@ -1675,13 +1676,14 @@ backend_guide_has_the_conversations_and_costs() {
 
 prices_and_limit_come_from_env() {
   file_has compose.yaml 'Embeddings__UsdPerMillionTokens: ${EMBEDDINGS_USD_PER_MILLION_TOKENS:-}' \
-    'Chat__InputUsdPerMillionTokens: ${CHAT_INPUT_USD_PER_MILLION_TOKENS:-}' \
-    'Chat__OutputUsdPerMillionTokens: ${CHAT_OUTPUT_USD_PER_MILLION_TOKENS:-}' \
-    'Chat__CacheWriteUsdPerMillionTokens: ${CHAT_CACHE_WRITE_USD_PER_MILLION_TOKENS:-}' \
-    'Chat__CacheReadUsdPerMillionTokens: ${CHAT_CACHE_READ_USD_PER_MILLION_TOKENS:-}' \
+    'Chat__Models__0__InputUsdPerMillionTokens: ${CHAT_MODEL_1_INPUT_USD_PER_MILLION_TOKENS:-}' \
+    'Chat__Models__0__OutputUsdPerMillionTokens: ${CHAT_MODEL_1_OUTPUT_USD_PER_MILLION_TOKENS:-}' \
+    'Chat__Models__0__CacheWriteUsdPerMillionTokens: ${CHAT_MODEL_1_CACHE_WRITE_USD_PER_MILLION_TOKENS:-}' \
+    'Chat__Models__0__CacheReadUsdPerMillionTokens: ${CHAT_MODEL_1_CACHE_READ_USD_PER_MILLION_TOKENS:-}' \
     'Chat__MonthlyLimitUsd: ${CHAT_MONTHLY_LIMIT_USD:-}' || return 1
-  file_has .env.example '# EMBEDDINGS_USD_PER_MILLION_TOKENS=' '# CHAT_INPUT_USD_PER_MILLION_TOKENS=' '# CHAT_OUTPUT_USD_PER_MILLION_TOKENS=' \
-    '# CHAT_CACHE_WRITE_USD_PER_MILLION_TOKENS=' '# CHAT_CACHE_READ_USD_PER_MILLION_TOKENS=' '# CHAT_MONTHLY_LIMIT_USD=' || return 1
+  file_has .env.example '# EMBEDDINGS_USD_PER_MILLION_TOKENS=' '# CHAT_MODEL_1_INPUT_USD_PER_MILLION_TOKENS=' \
+    '# CHAT_MODEL_1_OUTPUT_USD_PER_MILLION_TOKENS=' '# CHAT_MODEL_1_CACHE_WRITE_USD_PER_MILLION_TOKENS=' \
+    '# CHAT_MODEL_1_CACHE_READ_USD_PER_MILLION_TOKENS=' '# CHAT_MONTHLY_LIMIT_USD=' || return 1
   file_has docs/deploy.md 'CHAT_ENABLED=true'
 }
 
