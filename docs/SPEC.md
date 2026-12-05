@@ -2,7 +2,7 @@
 
 > Specificație tehnică pentru prima versiune. Produsul și regulile de business sunt în vault-ul Obsidian (`_Overview.md`, `_Architecture.md`, `Decisions/`). Acest fișier stabilește **cum** construim: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline-ul local de commit.
 >
-> Stare: v2.6 — 2026-12-04, cu regulile pasului 5 al chat-ului cu RAG, pagina de chat și pagina de costuri, în §24, scrise înaintea codului; v2.5 (2026-12-01) a adus pasul 4, conversațiile și costurile, în §23, v2.4, tot din 2026-12-01, a adus aliasurile pentru numele oamenilor, în §22, v2.3 pasul 3 al chat-ului cu RAG, în §21, v2.2 (2026-11-26) pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
+> Stare: v2.7 — 2026-12-05, cu regulile grupului 33, mai multe modele de chat, în §25, scrise înaintea codului; v2.6 (2026-12-04) a adus pasul 5 al chat-ului cu RAG, pagina de chat și pagina de costuri, în §24, v2.5 (2026-12-01) pasul 4, conversațiile și costurile, în §23, v2.4, tot din 2026-12-01, a adus aliasurile pentru numele oamenilor, în §22, v2.3 pasul 3 al chat-ului cu RAG, în §21, v2.2 (2026-11-26) pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
 >
 > Cum se ține la zi: un gol mic îl hotărăște cine implementează și îl scrie în mesajul commit-ului, fără să-l adauge aici. O regulă de aici se schimbă în același commit cu codul care o schimbă. La Florin ajung doar deciziile de produs, adică ce vede sau ce poate face un utilizator.
 
@@ -41,6 +41,7 @@
 | Nume în chat | Numele oamenilor pleacă la modelul de chat ca aliasuri, puse și scoase de aplicație într-un singur loc, bucla de unelte; uneltele nu știu de ele, iar omul primește răspunsul cu numele adevărate (§22) |
 | Conversații și costuri în chat | Întrebările se salvează în conversații pe care le vede doar cine le-a purtat, fără istoric trimis la model; fiecare apel la un model își scrie costul în dolari, cu prețul de atunci, iar o limită lunară pe toată aplicația oprește doar chat-ul; instrucțiunile și uneltele se citesc din cache-ul de prompt al furnizorului (§23) |
 | Pagina de chat | O pagină cu lista conversațiilor și conversația deschisă, pentru `chat.use`, și una de costuri, pentru `chat.costs`; răspunsul vine întreg, fără să curgă, iar starea chat-ului (oprit, limita atinsă) vine din API, fără sume (§24) |
+| Modelele de chat | Mai multe modele, în configurația serverului, fiecare cu prețurile și efortul lui; Adminul alege modelul prestabilit, iar cine are `chat.choose_model` alege altul înainte de prima întrebare a unei conversații, care și-l păstrează; costurile se văd și pe modele, limita rămâne una (§25) |
 
 ---
 
@@ -1491,3 +1492,90 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **Niciun test nu cheamă un model real** (§19.3). Paginile se testează în specs, cu `ChatApi` fals, iar API-ul stării în testele API-ului, cu chat-ul oprit și pornit, cu limita atinsă și fără `chat.use`.
 - `scripts/check-chat-page.sh` (§14.7), pus într-un shard din `scripts/ci-plan.sh`: starea pe API-ul real, cu înlocuitorii din `check-chat.sh`; așteptarea din nginx pe `/api/chat/answers` și doar acolo; rutele și permisiunile lor, meniul, câmpul cu `Enter` și `Shift+Enter`, cele patru rezultate, erorile cu întrebarea păstrată, sursele care deschid panoul, „Cum a căutat” fără bani, chip-ul, lista cu ștergerea și conversația negăsită, pagina de costuri fără export; capturile de ecran pe ambele teme și `docs/ui-review.md` (§14.7).
 - **Pasul e gata când**, din pagină, cu înlocuitorii: o întrebare primește răspunsul cu surse care deschid panoul și se salvează într-o conversație care apare în listă; o eroare păstrează întrebarea; cu chat-ul oprit sau limita atinsă, banner-ul apare, câmpul e dezactivat, iar conversațiile vechi se citesc; pagina de costuri dă cifrele calculatorului. Apoi proba lui Florin pe modelul real. Testele trec fără nicio cheie.
+
+## 25. Chat cu RAG — mai multe modele de chat
+
+Grupul 33 dă chat-ului trei modele, Haiku 5.5, Sonnet 5.5 și Opus 5.5, cu unul prestabilit, ales de Admin, și alegerea modelului la o conversație nouă, pentru cine are o permisiune nouă. Cerut de Florin pe 2026-12-05, după proba din pagină: Opus e prea mult pentru chat. Răspunsurile de produs le-a dat Florin tot atunci. Cum arată cardul din setări, selectorul din chat, permisiunea pe ecranul rolurilor și costurile pe modele e în `docs/UI_UX_SPEC.md` (UI §7.7, §7.9, §7.10 și §7.11), care are prioritate la tot ce se vede; aici stau regulile de comportament, de date și de verificare.
+
+Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care le schimbă (§4.4 permisiunile, §4.6 erorile, §5.1 entitățile, §13.3 compose, §14.7 verificările, §15 secretele, §20.4 și §20.6, §23.1, §23.3, §23.4 și §23.7, §24.2–§24.4 și §24.9) se schimbă în același commit cu codul lor, ca la §19–§24; până atunci, unde se bat, ține §25. Ce rămâne de ales la implementare e numit în subsecțiunea lui și intră aici odată cu codul care îl alege.
+
+### 25.1 Modelele din configurație
+
+- **Lista modelelor stă în configurația serverului**, lângă cheie (decis 2026-12-05): `Chat:Models`, în locul lui `Chat:Model` și al celor patru prețuri de acum (§20.6, §23.3). Fiecare model are `Id` (id-ul furnizorului, ca `claude-sonnet-5-5`), `Name` (numele afișat, ca „Sonnet 5.5”, fără „Claude” în față, UI §7.9), `Effort` (§25.3) și cele patru prețuri, cu numele de acum: `InputUsdPerMillionTokens`, `OutputUsdPerMillionTokens`, `CacheWriteUsdPerMillionTokens` și `CacheReadUsdPerMillionTokens`. Ordinea din listă e ordinea modelelor în selectorul din chat și în cardul din setări, iar în costuri, la același cost (§25.6).
+- **Se validează la pornire doar cu chat-ul pornit**, ca restul opțiunilor (§15): cel puțin un model; id-uri și nume nevide, fără dubluri; un efort dintre valorile furnizorului; fiecare preț peste 0. Fără valori implicite, ca până acum: un model nou cere prețurile lui (§23.3). Mesajul numește setarea, cu locul ei în listă (`Chat:Models:1:Name`), niciodată valoarea.
+- **Modelele de la început** (decis 2026-12-05): Haiku 5.5, Sonnet 5.5 și Opus 5.5. Prețurile de pe pagina furnizorului, citite pe 2026-12-05, în dolari pe milionul de tokeni, la intrare, la scrierea în cache pe cinci minute, la citirea din cache și la ieșire: `claude-haiku-5-5` 0,10, 0,125, 0,01 și 0,50; `claude-sonnet-5-5` 2, 2,50, 0,10 și 10; `claude-opus-5-5` 4, 5, 0,20 și 20.
+- **Haiku 5.5 are alte prețuri peste 100.000 de tokeni citiți** într-un apel, cu tot cu cache-ul, de cinci ori mai mari. Configurația ține un singur preț pe fiecare fel de tokeni, cel de sub prag: un apel de chat citește mult sub el (cel mai mare din baza locală, 6.389 de tokeni), iar limitele din §20.2 și §20.3 îl țin așa. Costul rămâne o estimare (§23.3).
+- **În compose** (§13.3), din `.env`, trei locuri: `CHAT_MODEL_1_ID`, `CHAT_MODEL_1_NAME`, `CHAT_MODEL_1_EFFORT`, `CHAT_MODEL_1_INPUT_USD_PER_MILLION_TOKENS`, `CHAT_MODEL_1_OUTPUT_USD_PER_MILLION_TOKENS`, `CHAT_MODEL_1_CACHE_WRITE_USD_PER_MILLION_TOKENS` și `CHAT_MODEL_1_CACHE_READ_USD_PER_MILLION_TOKENS`, la fel cu `2` și `3`. Un loc gol de tot nu e model, cum un preț gol nu e preț (§23.3); unul completat pe jumătate oprește pornirea. Un al patrulea model cere un loc nou în compose. `CHAT_MODEL` și cele patru prețuri de acum ies din compose și din `.env.example`, iar `docs/deploy.md` spune, la actualizarea care le scoate, cum se mută în primul loc: cu chat-ul pornit și fără niciun model, API-ul nu pornește.
+- **Rămân aceleași pentru toate modelele:** limita lunară (§23.5), limitele din §20.2 (`Chat:MaxToolRounds`, `Chat:MaxAnswerTokens`, `Chat:Timeout`), cheia și adresa API-ului.
+
+### 25.2 Modelul prestabilit
+
+- **Îl alege Adminul**, din „Setări generale” (decis 2026-12-05), adică cine are `settings.manage`. Se ține în bază, într-un singur rând, ca programul de lucru (§5.1): id-ul modelului ales, gol până la prima alegere, cine l-a schimbat și când. Numele entității și al tabelei se aleg la implementare.
+- **Până alege Adminul, prestabilit e primul din listă** (ales la scriere, 2026-12-05). La fel cât timp modelul ales nu mai e în configurație: rândul nu se rescrie, deci modelul revine prestabilit dacă revine în listă.
+- **Se aplică la conversațiile noi**; una începută își păstrează modelul (§25.4).
+- **Rutele:**
+  - `GET /api/settings/chat-model`, cu `settings.manage`: `enabled`, `models` (fiecare cu `id`, `name`, `inputUsdPerMillionTokens` și `outputUsdPerMillionTokens`, prețurile de listă pe care le arată cardul, UI §7.9) și `defaultModel`, id-ul celui prestabilit acum. Cu chat-ul oprit, `enabled` e `false`, lista e goală și `defaultModel` e gol, pentru că atunci configurația nu se validează.
+  - `PUT /api/settings/chat-model`, cu `settings.manage`, cu `defaultModel`: 200, cu forma de la citire. Un id care nu e în listă primește 400 `Validation`, iar chat-ul oprit 409 `Chat.TurnedOff`. A doua din două schimbări deodată primește 409 `Settings.ChangedMeanwhile`, ca programul de lucru. Handler-ul verifică din nou `settings.manage` în bază și loghează schimbarea, cu cine a făcut-o și cu id-urile modelului dinainte și de după.
+- **Prețurile de listă sunt pentru `settings.manage`**, în card: nu spun cât a costat chat-ul, ci cât costă modelul. Cheltuiala rămâne doar pentru `chat.costs` (§23.2).
+
+### 25.3 Apelul la model
+
+- **Modelul e al cererii.** `IChatModel` (§20.6) primește în fiecare cerere modelul de folosit, cu id-ul și efortul lui, în locul unui model fix, citit la pornire. O singură implementare servește toate modelele, cu aceeași cheie și același client.
+- **Toate rundele unei întrebări merg la același model.** Furnizorul leagă gândirea modelului de modelul care a scris-o, iar costul fiecărui apel e cel al modelului cerut, cu prețurile lui (§23.3). Pe rândul din `chat_calls` rămâne numele dat de furnizor (§23.3).
+- **Efortul se trimite explicit, la fiecare apel**, din configurație, pentru că implicitul diferă de la model la model: `medium` la Opus 5.5 și la Haiku 5.5, `high` la Sonnet 5.5. Valorile sunt cele ale furnizorului: `low`, `medium`, `high`, `xhigh` și `max`; la Anthropic, `output_config.effort`. La început fiecare model primește implicitul lui, deci Opus răspunde ca până acum. Se reglează după proba pe cele trei modele (grupul 33).
+- **Gândirea rămâne cum o face modelul**, adaptivă la toate trei. La Opus 5.5 și la Sonnet 5.5 nu se poate opri, iar efortul e singurul reglaj. Intră în `Chat:MaxAnswerTokens` și se plătește ca ieșire, ca până acum.
+- **Cache-ul de prompt e al fiecărui model** (§23.7). Prima întrebare pe un model scrie instrucțiunile și uneltele în cache-ul lui, chiar dacă alt model le-a scris în ultimele cinci minute. La toate trei furnizorul pune în cache de la 512 tokeni în sus, iar partea fixă are 3.314. Marcajul rămâne unul singur, la capătul instrucțiunilor.
+- **Instrucțiunile și uneltele sunt aceleași la toate modelele.** Dacă un model are nevoie de altele se vede la probă.
+- **Un refuz rămâne refuz** (§20.6): cererea nu se reia pe alt model, nici pe unul din listă.
+- **Proba pe modelul real**, `AnthropicChatModelProbe` (§20.6, §23.7), rulează pe fiecare model din `Chat:Models`, cu prețurile și efortul lui, și arată pentru fiecare scrierea în cache, citirea din el și costul apelurilor. Costă câțiva cenți pe Opus și mai puțin pe celelalte.
+
+### 25.4 Conversația și modelul ei
+
+- **Modelul se alege înainte de prima întrebare, iar o conversație începută și-l păstrează** (decis 2026-12-05). Se ține pe conversație, ca id, iar fiecare întrebare salvată ține modelul cu care a fost pusă, pentru „Cum a căutat” (UI §7.10). Sunt două coloane noi, goale pe rândurile de dinainte (§5.1).
+- **Cererea de chat** (§20.1) primește opțional `model`, id-ul unui model din listă, doar la o conversație nouă:
+  - fără `model`, o conversație nouă ia modelul prestabilit (§25.2);
+  - `model` cere `chat.choose_model`, din token; fără ea, 403 `Auth.PermissionRequired`, ca orice permisiune lipsă;
+  - un id care nu e în listă primește 400 `Validation` pe `model`; pagina spune atunci că modelul ales nu mai e disponibil (UI §7.10);
+  - `model` împreună cu `conversationId` e o cerere greșită, 400 `Validation`: modelul unei conversații nu se schimbă.
+- **Ordinea refuzurilor:** modelul se verifică după chat-ul oprit, pentru că lista se validează doar cu chat-ul pornit, și înaintea limitei lunare, a conversației și a oricărui apel la un model. Un refuz nu salvează nimic (§23.1).
+- **O conversație începută** pune întrebarea pe modelul ei. Una care n-are model, din grupurile 28 și 29, sau al cărei model a ieșit din configurație ia modelul prestabilit la următoarea întrebare și îl ține de atunci (ales la scriere, 2026-12-05). Întrebările ei de dinainte își păstrează modelul cu care au fost puse.
+- **Răspunsul** (§20.4) spune modelul întrebării în `model`, cu `id` și `name`. Conversația citită (§23.1) are `model`, al conversației, iar fiecare întrebare pe al ei; la cele de dinainte de grupul 33 e gol. `name` vine din `Chat:Models`, și cu chat-ul oprit; un model care nu mai e în listă are `name` gol, iar pagina arată id-ul.
+- **Logul întrebării** are id-ul modelului (§20.7), niciun text.
+- **La furnizor nu pleacă nimic nou** față de §22.5: se schimbă doar modelul cerut și efortul.
+
+### 25.5 Starea chat-ului și pagina
+
+- **`GET /api/chat/status`** (§24.2) are în plus `models`, fiecare cu `id` și `name`, în ordinea din configurație, și `defaultModel`. Le primește oricine are `chat.use`: un nume de model nu e bani. Cu chat-ul oprit, lista e goală și `defaultModel` e gol.
+- **Selectorul** (UI §7.10) îl are doar cine are `chat.choose_model`, pe `/chat`, înainte de prima întrebare. Pornește pe modelul prestabilit și rămâne cum l-a pus omul cât stă pe pagină, și de la o conversație nouă la alta, ca „Și arhivatele” (§24.5); nu intră în adresă și nu se ține în browser. Cu permisiunea, pagina trimite modelul din selector la prima întrebare a unei conversații; fără ea, nu trimite niciodată `model`.
+- **După prima întrebare**, și într-o conversație salvată, cine are permisiunea vede modelul conversației ca text. Cine n-o are nu vede nici selectorul, nici textul.
+- **Un 400 pe `model`** păstrează întrebarea în câmp, ca orice eroare (§24.3), iar pagina citește din nou starea, cu lista modelelor.
+- **„Cum a căutat”** (§24.4) arată modelul întrebării, oricui vede răspunsul (decis 2026-12-05). Întrebările de dinainte de grupul 33 n-au rândul. Nici aici nu apar bani.
+- **Cardul „Model de chat”** din „Setări generale” (UI §7.9) citește și salvează prin rutele din §25.2, separat de programul de lucru: fiecare card își salvează partea lui.
+
+### 25.6 Costurile pe modele
+
+- **`GET /api/chat/costs`** (§23.4) are în plus `models`, adunate pe toată perioada cerută, fără s-o împartă pe luni sau pe zile: câte un rând pe model, cu `id`, `name`, `calls`, tokenii despărțiți după preț (`inputTokens`, `outputTokens`, `cacheWriteTokens` și `cacheReadTokens`), `costUsd` și `callsWithoutCost`.
+- **Rândurile:** fiecare model din `Chat:Models`, și cele fără apeluri, cu zerouri; apoi fiecare model cu apeluri în perioadă care nu e în listă, cu `name` gol. Cel mai scump în perioadă e primul; la același cost, ordinea din configurație, iar cele din afara ei după id. Suma lor e `total.chat`, din care pagina face rândul „Total chat” (UI §7.11).
+- **Fără migrare** (ales la scriere, 2026-12-05): `chat_calls` are deja modelul pe fiecare rând (§5.1), iar rândurile se adună pe el, în SQL, ca perioadele (§23.4). Un model din listă se potrivește cu rândurile după id, întocmai. Pe rând e numele dat de furnizor (§23.3), iar furnizorul a dat până acum chiar id-ul cerut: toate cele 80 de apeluri din baza locală au `claude-opus-5-5`. Dacă ar da alt nume, apelurile acelea ar apărea pe un rând al lor, fără nume.
+- **Căutarea și vectorizarea nu intră** în `models`: au alt model. Graficul, tabelul perioadelor, `currentMonth` și limita rămân pe toate modelele la un loc (UI §7.11).
+- **Limita lunară rămâne una**, pentru toate modelele la un loc (ales la scriere, 2026-12-05; §23.5).
+
+### 25.7 Permisiunea
+
+- **`chat.choose_model`** (decis 2026-12-05; numele ales la scriere și trecut în UI §7.7): alege modelul la o conversație nouă (§25.4). Cine are doar `chat.use` întreabă cu modelul prestabilit.
+- **Merge doar împreună cu `chat.use`**, care deschide chat-ul: singură nu deschide nicio rută.
+- **Adminul o are prin seed**, care îi dă la fiecare pornire toate permisiunile din cod (§4.4); un alt rol o primește doar dacă i-o dă cineva. Pe ecranul rolurilor stă în grupul „Chat”, între `chat.use` și `chat.costs` (UI §7.7).
+
+### 25.8 Ce nu face
+
+- **Nu alege singur modelul** după întrebare și nu trece pe alt model la un refuz sau la un eșec (§25.3).
+- **Nu schimbă modelul unei conversații începute**, decât când modelul ei a ieșit din configurație (§25.4).
+- **Nu arată bani pe pagina de chat**: selectorul are doar numele modelelor (ales la scriere, 2026-12-05; §24.9). Prețurile de listă se văd doar în cardul din setări (§25.2).
+- **Nu are o limită pe model** și nici costul pe om (§23.4).
+- **Nu mută costurile vechi**: rândurile de dinainte intră pe modelul lor, `claude-opus-5-5`.
+
+### 25.9 Verificările
+
+- **Niciun test nu cheamă un model real** (§19.3). Modelul fals din teste ține modelul și efortul fiecărei cereri, ca testele să vadă ce s-a cerut.
+- `scripts/check-chat-models.sh` (§14.7), pus într-un shard din `scripts/ci-plan.sh`, pe API-ul real, cu înlocuitorul modelului de chat din `check-chat.sh`, care răspunde cu modelul cerut: pornirea refuzată de o listă greșită (un loc completat pe jumătate, un id de două ori, un preț lipsă, un efort necunoscut), cu mesajul care numește setarea; modelul și efortul care ajung la înlocuitor; o conversație nouă pe modelul prestabilit și pe unul ales, una începută care își păstrează modelul, una veche care ia modelul prestabilit; 403 fără `chat.choose_model`, 400 pe un model necunoscut și pe `model` cu `conversationId`; costul fiecărui apel, cu prețurile modelului lui; setările, cu permisiunea lor și cu 409; starea, cu lista; costurile pe modele, potrivite cu rândurile din bază; compose și `.env.example`, cu cele trei locuri; paginile, cu specurile și build-ul; capturile ecranelor schimbate (UI §7.9, §7.10 și §7.11), pe ambele teme, și `docs/ui-review.md`.
+- **Grupul e gata când**, din pagină, cu înlocuitorii: Adminul alege modelul prestabilit, iar o conversație nouă îl folosește; cine are `chat.choose_model` alege altul înainte de prima întrebare, iar conversația și-l păstrează; cine are doar `chat.use` nu vede selectorul; pagina de costuri arată modelele, iar cifrele lor se potrivesc cu rândurile. Apoi proba lui Florin pe cele trei modele, cu reglajul efortului și alegerea modelului prestabilit. Testele trec fără nicio cheie.
