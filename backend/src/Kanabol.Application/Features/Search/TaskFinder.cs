@@ -9,10 +9,12 @@ using Microsoft.Extensions.Options;
 namespace Kanabol.Application.Features.Search;
 
 /// <summary>
-/// The one search by meaning (SPEC sections 19.6 and 20.3), behind POST /api/search/tasks and behind the chat's
-/// search tool, so the two can't drift apart. The text is vectorized by the model the tasks were, and only that
-/// model's vectors are compared. The text's call is recorded before the search, so it counts whatever comes
-/// after. No result is dropped for its distance. The logs hold numbers, never the text.
+/// The one search by meaning (SPEC sections 19.6, 20.3 and 26.6), behind POST /api/search/tasks and behind the
+/// chat's search tool, so the two can't drift apart. The text is vectorized by the model the tasks were, and only
+/// that model's vectors are compared. A task is found by its text nearest to the question, its own, a comment or,
+/// with Embeddings:FilesEnabled, a chunk of a file, and comes with what matched. The text's call is recorded before
+/// the search, so it counts whatever comes after. No result is dropped for its distance. The logs hold numbers,
+/// never the text.
 /// </summary>
 public sealed class TaskFinder(
     IAppDbContext db,
@@ -56,11 +58,14 @@ public sealed class TaskFinder(
             EmbeddingPurpose.Search, model.Name, 1, answer.Tokens, cost, clock.UtcNow));
         await db.SaveChangesAsync(ct);
 
-        var nearest = await search.NearestAsync(Filtered(criteria), answer.Vectors[0], model.Name, criteria.Limit, ct);
+        var nearest = await search.NearestAsync(
+            Filtered(criteria), answer.Vectors[0], model.Name, options.Value.FilesEnabled, criteria.Limit, ct);
         var found = await Found(nearest, ct);
         logger.LogInformation(
-            "The search found {TaskCount} tasks, with {TokenCount} tokens for the question",
+            "The search found {TaskCount} tasks, {CommentCount} of them by a comment and {FileCount} by a file, with {TokenCount} tokens for the question",
             found.Count,
+            found.Count(task => task.FoundIn?.Kind == EmbeddingSource.Comment),
+            found.Count(task => task.FoundIn?.Kind == EmbeddingSource.File),
             answer.Tokens);
         return new FoundTasks(found, answer.Tokens, cost);
     }
@@ -106,7 +111,11 @@ public sealed class TaskFinder(
         return tasks.Select(task => task.Id);
     }
 
-    /// <summary>The tasks behind the distances, in the search's order, with what a reader needs to tell them apart.</summary>
+    /// <summary>
+    /// The tasks behind the distances, in the search's order, with what a reader needs to tell them apart and what
+    /// matched: a comment as it is now, with its author and date, not the text kept beside its vector, so a changed
+    /// one doesn't go out with its old text until the worker's next run; a file's chunk, with the file's name.
+    /// </summary>
     private async Task<List<FoundTask>> Found(IReadOnlyList<TaskDistance> nearest, CancellationToken ct)
     {
         var ids = nearest.Select(found => found.TaskId).ToList();
@@ -138,6 +147,7 @@ public sealed class TaskFinder(
                     select new { assignee.TaskId, user.DisplayName })
                 .ToListAsync(ct))
             .ToLookup(row => row.TaskId, row => row.DisplayName);
+        var matches = await Matches(nearest, ct);
 
         return
         [
@@ -159,9 +169,48 @@ public sealed class TaskFinder(
                         row.CreatedAt,
                         row.CompletedAt,
                         row.Archived,
-                        found.Distance);
+                        found.Distance,
+                        matches.GetValueOrDefault(found.EmbeddingId));
                 }),
         ];
+    }
+
+    /// <summary>What matched, by the row of task_embeddings that did; nothing for a task's own title and description.</summary>
+    private async Task<Dictionary<Guid, FoundIn>> Matches(IReadOnlyList<TaskDistance> nearest, CancellationToken ct)
+    {
+        var comments = nearest.Where(found => found.Source == EmbeddingSource.Comment).Select(found => found.EmbeddingId).ToList();
+        var chunks = nearest.Where(found => found.Source == EmbeddingSource.File).Select(found => found.EmbeddingId).ToList();
+        var matches = new Dictionary<Guid, FoundIn>();
+        if (comments.Count > 0)
+        {
+            var rows = await (
+                    from row in db.TaskEmbeddings
+                    join comment in db.Comments on row.CommentId equals comment.Id
+                    join user in db.Users.IgnoreQueryFilters() on comment.AuthorId equals user.Id
+                    where comments.Contains(row.Id)
+                    select new { row.Id, comment.Body, user.DisplayName, comment.CreatedAt })
+                .ToListAsync(ct);
+            foreach (var row in rows)
+            {
+                matches[row.Id] = FoundIn.Comment(row.Body, row.DisplayName, row.CreatedAt);
+            }
+        }
+
+        if (chunks.Count > 0)
+        {
+            var rows = await (
+                    from row in db.TaskEmbeddings
+                    join attachment in db.Attachments on row.AttachmentId equals attachment.Id
+                    where chunks.Contains(row.Id)
+                    select new { row.Id, row.Content, attachment.FileName })
+                .ToListAsync(ct);
+            foreach (var row in rows)
+            {
+                matches[row.Id] = FoundIn.File(row.Content, row.FileName);
+            }
+        }
+
+        return matches;
     }
 }
 
@@ -193,7 +242,8 @@ public sealed record FoundTasks(IReadOnlyList<FoundTask> Tasks, int Tokens, deci
 
 /// <summary>
 /// A task found, with its cosine distance to the text: 0 for the same meaning, larger as the texts drift apart.
-/// Archived when the task or its project is. The assignees are names, in alphabetical order.
+/// Archived when the task or its project is. The assignees are names, in alphabetical order. FoundIn is what
+/// matched, null for the task's own title and description.
 /// </summary>
 public sealed record FoundTask(
     Guid Id,
@@ -208,4 +258,17 @@ public sealed record FoundTask(
     DateTimeOffset CreatedAt,
     DateTimeOffset? CompletedAt,
     bool Archived,
-    double Distance);
+    double Distance,
+    FoundIn? FoundIn = null);
+
+/// <summary>
+/// What a task was found by when it wasn't its own title and description (SPEC section 26.6): a comment, with its
+/// author's name and the moment it was written, or a chunk of a file, with the file's name. The text is whole here;
+/// whoever sends it on cuts it.
+/// </summary>
+public sealed record FoundIn(EmbeddingSource Kind, string Text, string? Author, DateTimeOffset? At, string? FileName)
+{
+    public static FoundIn Comment(string text, string author, DateTimeOffset at) => new(EmbeddingSource.Comment, text, author, at, null);
+
+    public static FoundIn File(string text, string fileName) => new(EmbeddingSource.File, text, null, null, fileName);
+}

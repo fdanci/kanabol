@@ -44,6 +44,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<TaskEmbedding> TaskEmbeddings => Set<TaskEmbedding>();
 
+    public DbSet<AttachmentText> AttachmentTexts => Set<AttachmentText>();
+
     public DbSet<EmbeddingCall> EmbeddingCalls => Set<EmbeddingCall>();
 
     public DbSet<ChatCall> ChatCalls => Set<ChatCall>();

@@ -38,11 +38,24 @@ public sealed record ChatAnswerDto(
 
 /// <summary>
 /// A task the answer names and a tool of this question gave back: the application sets the sources, not the
-/// model, so a key the model only wrote is never one.
+/// model, so a key the model only wrote is never one. FoundIn is where the searches of the question found it, its
+/// text nearest to them, null for its own title and description, for a task a search didn't give and for a
+/// question saved before step 6 (SPEC section 26.6).
 /// </summary>
-public sealed record ChatSourceDto(Guid Id, string Key, string Title, Guid ProjectId, string ProjectKey, string ProjectName, bool Archived);
+public sealed record ChatSourceDto(
+    Guid Id,
+    string Key,
+    string Title,
+    Guid ProjectId,
+    string ProjectKey,
+    string ProjectName,
+    bool Archived,
+    FoundInDto? FoundIn = null);
 
-/// <summary>One search the model asked for, with the filters it ran with; the period is whole days, on the date Date names.</summary>
+/// <summary>
+/// One search the model asked for, with the filters it ran with; the period is whole days, on the date Date names.
+/// InComments and InFiles count the tasks found by a comment and by a file, 0 for a question saved before step 6.
+/// </summary>
 public sealed record ChatSearchDto(
     string Query,
     string? Project,
@@ -51,7 +64,9 @@ public sealed record ChatSearchDto(
     DateOnly? To,
     [property: JsonConverter(typeof(JsonStringEnumConverter<SearchDate>))] SearchDate Date,
     bool IncludeArchived,
-    int Found);
+    int Found,
+    int InComments = 0,
+    int InFiles = 0);
 
 /// <summary>
 /// The figures one call of the model got, with the filters they are of: a figure has no source, since a report

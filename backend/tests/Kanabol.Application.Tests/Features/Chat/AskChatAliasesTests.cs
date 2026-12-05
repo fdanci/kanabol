@@ -10,6 +10,7 @@ using Kanabol.Application.Features.Tasks;
 using Kanabol.Application.Tests.Features.Tasks;
 using Kanabol.Domain.Chat;
 using Kanabol.Domain.Projects;
+using Kanabol.Domain.Search;
 using Kanabol.Domain.Settings;
 using Kanabol.Domain.Tasks;
 using Kanabol.Domain.Users;
@@ -146,6 +147,48 @@ public sealed class AskChatAliasesTests(PostgresFixture postgres) : TaskHandlerT
             entry.Message.Contains("Ionescu", StringComparison.OrdinalIgnoreCase)
             || entry.Message.Contains("Marin", StringComparison.OrdinalIgnoreCase)
             || entry.Message.Contains("Om-1", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Handle_ATaskFoundByAComment_SendsTheCommentWithItsAuthorAsAnAlias_AndItsSourceSaysWhereItWasFound()
+    {
+        var (project, owner) = await AProject();
+        var dan = await CreateUserNamed("Dan Ionescu", "dan@example.com");
+        var printer = new TaskItemBuilder().InProject(project).CreatedBy(owner).WithNumber(1).WithTitle("Imprimanta").Build();
+        var monthly = new TaskItemBuilder().InProject(project).CreatedBy(owner).WithNumber(2).WithTitle("Raport lunar").Build();
+        await AddTasks(project, printer, monthly);
+        const string Body = "Raportul lunar l-a scos Dan Ionescu de pe ea.";
+        DateTimeOffset written;
+        await using (var db = Postgres.CreateContext())
+        {
+            var comment = new Comment(printer.Id, dan.Id, Body);
+            db.Comments.Add(comment);
+            await db.SaveChangesAsync();
+            written = comment.CreatedAt;
+        }
+
+        _embeddings.Give("Imprimanta", [0f, 1f]);
+        _embeddings.Give("Raport lunar", _northEast);
+        _embeddings.Give(Body, _east);
+        _embeddings.Give("raport", _east);
+        await Embed();
+        _chat.AskFor((SearchTasksTool.Name, """{"query":"raport"}""")).Answer("L-a scos Om-1, de pe imprimanta din SUP-1; raportul e SUP-2.");
+
+        var answer = await Answer("Cine a scos raportul?");
+
+        var result = _chat.Calls[1].Messages[2].Should().BeOfType<ChatMessage.ToolResults>().Subject.Results.Single().Content;
+        result.Should().Contain("\"found_in\":\"comment\"").And.Contain("\"author\":\"Om-1\"").And.Contain("l-a scos Om-1 de pe ea");
+        Sent(_chat.Calls[1]).Should().NotContainEquivalentOf("Ionescu");
+        answer.Text.Should().Be("L-a scos Dan Ionescu, de pe imprimanta din SUP-1; raportul e SUP-2.");
+        answer.Sources.Select(source => source.Key).Should().Equal("SUP-1", "SUP-2");
+        answer.Sources[0].FoundIn.Should().Be(new FoundInDto(EmbeddingSource.Comment, "Dan Ionescu", written, null), "the person reads the name");
+        answer.Sources[1].FoundIn.Should().BeNull();
+        answer.Searches.Should().ContainSingle().Which.Should().Match<ChatSearchDto>(search => search.Found == 2 && search.InComments == 1 && search.InFiles == 0);
+
+        await using var read = Postgres.CreateContext();
+        var saved = await read.ChatQuestions.SingleAsync();
+        SavedLists.Read<ChatSourceDto>(saved.Sources).Should().Equal(answer.Sources, "a saved question gives back where its sources were found");
+        SavedLists.Read<ChatSearchDto>(saved.Searches).Should().Equal(answer.Searches);
     }
 
     [Fact]

@@ -30,7 +30,8 @@ public sealed record FoundTasksDto(IReadOnlyList<FoundTaskDto> Tasks, int Tokens
 
 /// <summary>
 /// A task found, with enough to open it and its cosine distance to the question: 0 for the same meaning, larger as
-/// the texts drift apart. Archived when the task or its project is.
+/// the texts drift apart, the distance of its text nearest to the question. Archived when the task or its project
+/// is. FoundIn is where that text was, null for the task's own title and description (section 26.6).
 /// </summary>
 public sealed record FoundTaskDto(
     Guid Id,
@@ -40,4 +41,5 @@ public sealed record FoundTaskDto(
     string ProjectKey,
     string ProjectName,
     bool Archived,
-    double Distance);
+    double Distance,
+    FoundInDto? FoundIn);

@@ -274,18 +274,18 @@ task_2() {
     tests_pass Kanabol.Application.Tests 'FullyQualifiedName~EmbeddingsOptionsTests' 21
   check "the chat's settings: off by default, checked only when on, the vectorization needed, never printing a value" \
     tests_pass Kanabol.Application.Tests 'FullyQualifiedName~ChatOptionsTests' 19
-  check "task_embeddings keeps a vector of any length, one row per task and source, gone with the task, with <=> in SQL" \
-    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~TaskEmbeddingPersistenceTests' 5
+  check "task_embeddings keeps a vector of any length, one row per text of its own, comment or file chunk, each source with its own columns, gone with the task, with <=> in SQL" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~TaskEmbeddingPersistenceTests' 11
   check "a call to the model keeps its purpose, model, number of texts and tokens, and refuses wrong counts" \
     tests_pass Kanabol.Domain.Tests 'FullyQualifiedName~EmbeddingCallTests' 6
-  check "the vectorization makes the missing and stale vectors in batches, keeps them when the model fails, cuts long texts, records each call's tokens" \
-    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~EmbedTasks' 15
+  check "the vectorization makes the missing and stale vectors in batches, keeps them when the model fails, cuts long texts, records each call's tokens, the comments after the tasks" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~EmbedTasks' 21
   check "the worker runs the vectorization at start and every interval, logs a failed run and goes on, stops cleanly" \
     tests_pass Kanabol.Application.Tests 'FullyQualifiedName~EmbeddingsWorkerTests' 7
-  check "the search finds the nearest tasks first, with the filters, the configured model only, and records the question's call" \
-    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~SearchTasks' 20
+  check "the search finds the nearest tasks first, with the filters, the configured model only, records the question's call, and says which comment found a task" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~SearchTasks' 24
   check "POST /api/search/tasks: chat.use, 409 when off, 503 when the model fails, 400 without a question, nothing in the logs" \
-    tests_pass Kanabol.Api.Tests 'FullyQualifiedName~SearchEndpointTests' 6
+    tests_pass Kanabol.Api.Tests 'FullyQualifiedName~SearchEndpointTests' 7
   check "the solution builds with warnings as errors" solution_builds
   check "dotnet format is clean" formatting_is_clean
 }

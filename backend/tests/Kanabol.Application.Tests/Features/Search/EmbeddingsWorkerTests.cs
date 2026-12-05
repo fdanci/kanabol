@@ -28,7 +28,7 @@ public sealed class EmbeddingsWorkerTests : IAsyncDisposable
 
     public EmbeddingsWorkerTests()
     {
-        Answer(_ => Task.FromResult<Result<EmbeddedTasks>>(new EmbeddedTasks(3, 1, 42, 0)));
+        Answer(_ => Task.FromResult<Result<EmbeddedTasks>>(new EmbeddedTasks(3, 0, 1, 42, 0)));
 
         var services = new ServiceCollection();
         services.AddLogging(logging => logging.AddProvider(_logs).SetMinimumLevel(LogLevel.Trace));
@@ -106,7 +106,7 @@ public sealed class EmbeddingsWorkerTests : IAsyncDisposable
         var calls = 0;
         Answer(_ => Interlocked.Increment(ref calls) == 1
             ? throw new InvalidOperationException("The database is gone")
-            : Task.FromResult<Result<EmbeddedTasks>>(new EmbeddedTasks(1, 1, 7, 0)));
+            : Task.FromResult<Result<EmbeddedTasks>>(new EmbeddedTasks(1, 0, 1, 7, 0)));
         using var worker = Worker();
 
         await worker.StartAsync(CancellationToken.None);
@@ -162,7 +162,7 @@ public sealed class EmbeddingsWorkerTests : IAsyncDisposable
         Answer(async ct =>
         {
             await Task.Delay(Timeout.Infinite, ct);
-            return new EmbeddedTasks(0, 0, 0, 0);
+            return EmbeddedTasks.Nothing;
         });
         using var worker = Worker(intervalMs: 60_000);
         await worker.StartAsync(CancellationToken.None);

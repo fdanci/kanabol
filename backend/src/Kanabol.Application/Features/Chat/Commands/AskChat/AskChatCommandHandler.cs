@@ -9,6 +9,7 @@ using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Settings;
 using Kanabol.Domain.Authorization;
 using Kanabol.Domain.Chat;
+using Kanabol.Domain.Search;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -279,7 +280,8 @@ public sealed class AskChatCommandHandler(
     /// <summary>
     /// The tasks the text names by key, among those a tool of this question gave back, in the order the text names
     /// them: found by a search, brought by their key, or listed as over their estimate (SPEC section 21.6). A key
-    /// the model wrote without having got it matches nothing here.
+    /// the model wrote without having got it matches nothing here. Each says where the searches found it: by its
+    /// text nearest to them all, which is the task's own when FoundIn is null (section 26.6).
     /// </summary>
     private static List<ChatSourceDto> Sources(string text, IReadOnlyList<ToolRun> runs)
     {
@@ -291,8 +293,9 @@ public sealed class AskChatCommandHandler(
         return
         [
             .. runs.SelectMany(run => run.Tasks)
-                .DistinctBy(task => task.Id)
-                .Select(task => (Task: task, At: Named(text, task.Key)))
+                .GroupBy(task => task.Id)
+                .Select(same => (Task: same.First(), Nearest: same.Where(task => task.Distance is not null).MinBy(task => task.Distance)))
+                .Select(found => (found.Task, found.Nearest, At: Named(text, found.Task.Key)))
                 .Where(found => found.At >= 0)
                 .OrderBy(found => found.At)
                 .Select(found => new ChatSourceDto(
@@ -302,7 +305,8 @@ public sealed class AskChatCommandHandler(
                     found.Task.ProjectId,
                     found.Task.ProjectKey,
                     found.Task.ProjectName,
-                    found.Task.Archived)),
+                    found.Task.Archived,
+                    FoundInDto.From(found.Nearest?.FoundIn))),
         ];
     }
 
@@ -331,6 +335,8 @@ public sealed class AskChatCommandHandler(
                 run.Search.To,
                 run.Search.Date,
                 run.Search.IncludeArchived,
-                run.Tasks.Count)),
+                run.Tasks.Count,
+                run.Tasks.Count(task => task.FoundIn?.Kind == EmbeddingSource.Comment),
+                run.Tasks.Count(task => task.FoundIn?.Kind == EmbeddingSource.File))),
     ];
 }

@@ -11,9 +11,10 @@ using Pgvector.EntityFrameworkCore;
 namespace Kanabol.Application.Tests.Database;
 
 /// <summary>
-/// task_embeddings on a real PostgreSQL with pgvector (SPEC section 19.2): a vector goes in and comes back the
-/// same, whatever its length; one row per task and source; the row goes with its task; and the cosine distance
-/// orders the rows in SQL, with the question given as a Vector.
+/// task_embeddings on a real PostgreSQL with pgvector (SPEC sections 19.2 and 26.5): a vector goes in and comes back
+/// the same, whatever its length; one row for a task's own text and one per comment; a row goes with its task and a
+/// comment's with its comment; each source has only its own columns; and the cosine distance orders the rows in
+/// SQL, with the question given as a Vector.
 /// </summary>
 public sealed class TaskEmbeddingPersistenceTests(PostgresFixture postgres) : PostgresTest(postgres)
 {
@@ -26,8 +27,8 @@ public sealed class TaskEmbeddingPersistenceTests(PostgresFixture postgres) : Po
         var (first, second) = await TwoTasks();
         float[] small = [.. Enumerable.Range(0, 1536).Select(i => i / 1536f)];
         await Save(
-            new TaskEmbedding(first.Id, EmbeddingSource.Task, "Raport lunar", small, "text-embedding-3-small", _now),
-            new TaskEmbedding(second.Id, EmbeddingSource.Task, "Imprimanta", [0.5f, -0.25f, 1f], "another-model", _now));
+            TaskEmbedding.OfTask(first.Id, "Raport lunar", small, "text-embedding-3-small", _now),
+            TaskEmbedding.OfTask(second.Id, "Imprimanta", [0.5f, -0.25f, 1f], "another-model", _now));
 
         await using var read = Postgres.CreateContext();
         var rows = await read.TaskEmbeddings.ToDictionaryAsync(row => row.TaskId);
@@ -41,7 +42,7 @@ public sealed class TaskEmbeddingPersistenceTests(PostgresFixture postgres) : Po
     public async Task Replace_IsSavedOverTheSameRow()
     {
         var (task, _) = await TwoTasks();
-        var row = new TaskEmbedding(task.Id, EmbeddingSource.Task, "Vechi", [1f, 0f], "model-a", _now);
+        var row = TaskEmbedding.OfTask(task.Id, "Vechi", [1f, 0f], "model-a", _now);
         await Save(row);
 
         await using (var db = Postgres.CreateContext())
@@ -58,15 +59,15 @@ public sealed class TaskEmbeddingPersistenceTests(PostgresFixture postgres) : Po
     }
 
     [Fact]
-    public async Task ASecondRow_ForTheSameTaskAndSource_IsRefused()
+    public async Task ASecondRow_ForTheSameTasksOwnText_IsRefused()
     {
         var (task, _) = await TwoTasks();
-        await Save(new TaskEmbedding(task.Id, EmbeddingSource.Task, "Unu", [1f], "model", _now));
+        await Save(TaskEmbedding.OfTask(task.Id, "Unu", [1f], "model", _now));
 
-        var second = () => Save(new TaskEmbedding(task.Id, EmbeddingSource.Task, "Doi", [1f], "model", _now));
+        var second = () => Save(TaskEmbedding.OfTask(task.Id, "Doi", [1f], "model", _now));
 
         (await second.Should().ThrowAsync<DbUpdateException>())
-            .WithInnerException<PostgresException>().Which.ConstraintName.Should().Be("ux_task_embeddings_task_id_source");
+            .WithInnerException<PostgresException>().Which.ConstraintName.Should().Be("ux_task_embeddings_task_id");
     }
 
     [Fact]
@@ -74,8 +75,8 @@ public sealed class TaskEmbeddingPersistenceTests(PostgresFixture postgres) : Po
     {
         var (task, other) = await TwoTasks();
         await Save(
-            new TaskEmbedding(task.Id, EmbeddingSource.Task, "Unu", [1f], "model", _now),
-            new TaskEmbedding(other.Id, EmbeddingSource.Task, "Doi", [1f], "model", _now));
+            TaskEmbedding.OfTask(task.Id, "Unu", [1f], "model", _now),
+            TaskEmbedding.OfTask(other.Id, "Doi", [1f], "model", _now));
 
         // Nothing in the app deletes a task (it's archived, SPEC section 5.1), but the row mustn't outlive one.
         await using (var db = Postgres.CreateContext())
@@ -90,12 +91,68 @@ public sealed class TaskEmbeddingPersistenceTests(PostgresFixture postgres) : Po
     }
 
     [Fact]
+    public async Task ATasksOwnRowAndItsComments_LiveTogether_OneRowPerComment()
+    {
+        var (task, _) = await TwoTasks();
+        var first = await ACommentOn(task);
+        var second = await ACommentOn(task);
+        await Save(
+            TaskEmbedding.OfTask(task.Id, "Titlu", [1f], "model", _now),
+            TaskEmbedding.OfComment(task.Id, first.Id, "Unu", [1f], "model", _now),
+            TaskEmbedding.OfComment(task.Id, second.Id, "Doi", [1f], "model", _now));
+
+        var again = () => Save(TaskEmbedding.OfComment(task.Id, first.Id, "Trei", [1f], "model", _now));
+
+        (await again.Should().ThrowAsync<DbUpdateException>())
+            .WithInnerException<PostgresException>().Which.ConstraintName.Should().Be("ux_task_embeddings_comment_id");
+    }
+
+    [Fact]
+    public async Task ACommentsRow_GoesWithItsComment_AndWithItsTask()
+    {
+        var (task, other) = await TwoTasks();
+        var gone = await ACommentOn(task);
+        var kept = await ACommentOn(other);
+        await Save(
+            TaskEmbedding.OfComment(task.Id, gone.Id, "Unu", [1f], "model", _now),
+            TaskEmbedding.OfComment(other.Id, kept.Id, "Doi", [1f], "model", _now));
+
+        // Nothing in the app deletes a comment (SPEC section 10), but its vector mustn't outlive one.
+        await using (var db = Postgres.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM comments WHERE id = {gone.Id}");
+        }
+
+        await using var read = Postgres.CreateContext();
+        (await read.TaskEmbeddings.Select(row => row.CommentId).ToListAsync()).Should().Equal(kept.Id);
+    }
+
+    [Theory]
+    [InlineData("Task", true, false)]
+    [InlineData("Comment", false, false)]
+    [InlineData("Comment", true, true)]
+    [InlineData("File", true, false)]
+    public async Task ARowWithAnotherSourcesColumns_IsRefused(string source, bool withComment, bool withChunk)
+    {
+        var (task, _) = await TwoTasks();
+        var comment = await ACommentOn(task);
+        Guid? commentId = withComment ? comment.Id : null;
+        int? chunk = withChunk ? 0 : null;
+
+        await using var db = Postgres.CreateContext();
+        var insert = () => db.Database.ExecuteSqlAsync(
+            $"INSERT INTO task_embeddings (id, task_id, source, comment_id, chunk, content, embedding, model, embedded_at) VALUES ({Guid.CreateVersion7()}, {task.Id}, {source}, {commentId}, {chunk}, 'Text', '[1]'::vector, 'model', {_now})");
+
+        (await insert.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("ck_task_embeddings_source");
+    }
+
+    [Fact]
     public async Task CosineDistance_OrdersTheRowsInSql_WithTheQuestionAsAVector()
     {
         var (near, far) = await TwoTasks();
         await Save(
-            new TaskEmbedding(near.Id, EmbeddingSource.Task, "Aproape", [1f, 0.1f], "model", _now),
-            new TaskEmbedding(far.Id, EmbeddingSource.Task, "Departe", [0f, 1f], "model", _now));
+            TaskEmbedding.OfTask(near.Id, "Aproape", [1f, 0.1f], "model", _now),
+            TaskEmbedding.OfTask(far.Id, "Departe", [0f, 1f], "model", _now));
 
         // As a Vector in a local: a float[] would go out as real[], which <=> doesn't take.
         var question = new Vector(_east);
@@ -123,6 +180,15 @@ public sealed class TaskEmbeddingPersistenceTests(PostgresFixture postgres) : Po
         db.AddRange(role, owner, project, first, second);
         await db.SaveChangesAsync();
         return (first, second);
+    }
+
+    private async Task<Comment> ACommentOn(TaskItem task)
+    {
+        await using var db = Postgres.CreateContext();
+        var comment = new Comment(task.Id, await db.Users.Select(user => user.Id).FirstAsync(), "Un comentariu");
+        db.Comments.Add(comment);
+        await db.SaveChangesAsync();
+        return comment;
     }
 
     private async Task Save(params TaskEmbedding[] rows)

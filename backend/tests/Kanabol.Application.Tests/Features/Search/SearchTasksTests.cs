@@ -1,6 +1,8 @@
 using Kanabol.Application.Abstractions;
 using Kanabol.Application.Abstractions.Messaging;
 using Kanabol.Application.Common;
+using Kanabol.Application.Features.Comments;
+using Kanabol.Application.Features.Comments.Commands.AddComment;
 using Kanabol.Application.Features.Projects;
 using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Search.Commands.EmbedTasks;
@@ -128,6 +130,60 @@ public sealed class SearchTasksTests(PostgresFixture postgres) : TaskHandlerTest
 
     private static IEnumerable<string> Titles(FoundTasksDto found) => found.Tasks.Select(task => task.Title);
 
+    private async Task<CommentDto> AComment(TaskItemDto task, string body, float[] vector)
+    {
+        _model.Give(body, vector);
+        var result = await Handle<AddCommentCommand, CommentDto>(new AddCommentCommand(task.Id, body));
+        result.IsSuccess.Should().BeTrue(result.IsFailure ? result.Error.ToString() : "");
+        return result.Value;
+    }
+
+    [Fact]
+    public async Task Handle_FindsATaskByAComment_Once_AtItsNearestText_SayingWhoWroteItAndWhen()
+    {
+        var (project, owner) = await AProject();
+        var printer = await ATask(project, "Imprimanta de la etajul 2", _north);
+        var invoices = await ATask(project, "Situația facturilor pe luna asta", _northEast);
+        var comment = await AComment(printer, "Raportul lunar se scoate de pe imprimanta asta.", _east);
+        await AComment(printer, "Toner nou comandat.", _north);
+        await Embed();
+
+        var found = await Search();
+
+        found.Tasks.Select(task => task.Id).Should().Equal([printer.Id, invoices.Id], "a task found by several texts comes once");
+        var first = found.Tasks[0];
+        first.Distance.Should().BeApproximately(0, 1e-6, "the task's distance is its nearest text's");
+        first.FoundIn.Should().Be(new FoundInDto(EmbeddingSource.Comment, owner.DisplayName, comment.CreatedAt, null));
+        found.Tasks[1].FoundIn.Should().BeNull("a task found by its own title and description needs nothing said");
+    }
+
+    [Fact]
+    public async Task Handle_ATaskWhoseOwnTextIsNearest_IsFoundByIt_ThoughItHasComments()
+    {
+        var (project, _) = await AProject();
+        var monthly = await ATask(project, "Raport lunar pentru client", _east);
+        await AComment(monthly, "Trimis pe 3.", _north);
+        await Embed();
+
+        var found = await Search();
+
+        found.Tasks.Should().ContainSingle().Which.Should().BeEquivalentTo(new { monthly.Id, FoundIn = (FoundInDto?)null });
+    }
+
+    [Fact]
+    public async Task Handle_ACommentOfAnArchivedTask_IsFoundOnlyWithTheArchived()
+    {
+        var (project, _) = await AProject();
+        var old = await ATask(project, "Imprimanta veche", _north);
+        await AComment(old, "Raportul lunar ieșea de aici.", _east);
+        await Embed();
+        await Succeeds<ArchiveTaskCommand, Unit>(new ArchiveTaskCommand(old.Id));
+
+        (await Search()).Tasks.Should().BeEmpty();
+        (await Search(includeArchived: true)).Tasks.Should().ContainSingle()
+            .Which.FoundIn!.Kind.Should().Be(EmbeddingSource.Comment);
+    }
+
     [Fact]
     public async Task Handle_FindsTheNearestFirst_WithTheirDistance()
     {
@@ -243,7 +299,7 @@ public sealed class SearchTasksTests(PostgresFixture postgres) : TaskHandlerTest
         var other = await ATask(project, "Raport cu vectorul altui model", _east);
         await using (var db = Postgres.CreateContext())
         {
-            db.TaskEmbeddings.Add(new TaskEmbedding(other.Id, EmbeddingSource.Task, other.Title, _east, "another-model", Now));
+            db.TaskEmbeddings.Add(TaskEmbedding.OfTask(other.Id, other.Title, _east, "another-model", Now));
             await db.SaveChangesAsync();
         }
 
@@ -347,7 +403,7 @@ public sealed class SearchTasksTests(PostgresFixture postgres) : TaskHandlerTest
         _model.Fail();
         await Run(new SearchTasksCommand(Question));
 
-        Logs.Entries.Should().Contain(entry => entry.Message.StartsWith("The search found 1 tasks", StringComparison.Ordinal));
+        Logs.Entries.Should().Contain(entry => entry.Message.StartsWith("The search found 1 tasks, 0 of them by a comment and 0 by a file", StringComparison.Ordinal));
         Logs.Entries.Should().NotContain(entry => entry.Message.Contains(Question, StringComparison.OrdinalIgnoreCase));
     }
 }

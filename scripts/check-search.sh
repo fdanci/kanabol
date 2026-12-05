@@ -352,9 +352,9 @@ admin_is_ready() {
 # ---- Task 1: the database and the switch.
 
 database_tests_pass() {
-  tests_pass Kanabol.Domain.Tests "$(classes TaskEmbeddingTests EmbeddingCallTests)" 14 || return 1
+  tests_pass Kanabol.Domain.Tests "$(classes TaskEmbeddingTests EmbeddingCallTests)" 17 || return 1
   tests_pass Kanabol.Application.Tests \
-    "$(classes AddVectorExtensionMigrationTests TaskEmbeddingPersistenceTests EmbeddingsOptionsTests)" 28
+    "$(classes AddVectorExtensionMigrationTests TaskEmbeddingPersistenceTests EmbeddingsOptionsTests)" 34
 }
 
 pgvector_is_on() {
@@ -374,7 +374,8 @@ vectors_go_with_their_task() {
 
 no_index_on_the_vectors() {
   is 0 "$(in_db "SELECT count(*) FROM pg_indexes WHERE tablename = 'task_embeddings' AND indexdef ~* '(hnsw|ivfflat)'")" || return 1
-  is 'pk_task_embeddings ux_task_embeddings_task_id_source' \
+  # Step 6's unique ones, a task's own text, a comment and a file's chunk, and the foreign key's (docs/SPEC.md 26.5).
+  is 'ix_task_embeddings_task_id pk_task_embeddings ux_task_embeddings_attachment_id_chunk ux_task_embeddings_comment_id ux_task_embeddings_task_id' \
     "$(in_db "SELECT string_agg(indexname, ' ' ORDER BY indexname) FROM pg_indexes WHERE tablename = 'task_embeddings'")"
 }
 
@@ -436,9 +437,9 @@ task_1() {
 
 search_tests_pass() {
   tests_pass Kanabol.Application.Tests \
-    "$(classes EmbedTasksTests EmbeddingsWorkerTests AzureEmbeddingModelTests FakeEmbeddingModelTests SearchTasksTests SearchTasksTurnedOffTests)" 62 ||
+    "$(classes EmbedTasksTests EmbeddingsWorkerTests AzureEmbeddingModelTests FakeEmbeddingModelTests SearchTasksTests SearchTasksTurnedOffTests)" 71 ||
     return 1
-  tests_pass Kanabol.Api.Tests "$(classes SearchEndpointTests)" 6
+  tests_pass Kanabol.Api.Tests "$(classes SearchEndpointTests)" 7
 }
 
 # Azure's embeddings endpoint, as the SDK calls it: the vectors in base64, the usage, and one line per call

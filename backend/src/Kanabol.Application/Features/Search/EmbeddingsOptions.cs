@@ -21,6 +21,12 @@ public sealed class EmbeddingsOptions
 
     public bool Enabled { get; set; }
 
+    /// <summary>
+    /// Whether the files' text goes into the search too (SPEC section 26.4), off unless set, and only with Enabled:
+    /// off, no file is read, no file's chunk is made again and the search takes none of those it has.
+    /// </summary>
+    public bool FilesEnabled { get; set; }
+
     /// <summary>How often the worker looks for tasks to vectorize.</summary>
     public TimeSpan Interval { get; set; } = TimeSpan.FromMinutes(5);
 

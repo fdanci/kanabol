@@ -668,7 +668,7 @@ same_numbers() { # same_numbers <a|b|c> <a|b|c>: the same numbers, however each 
 chat_tests_pass() {
   tests_pass Kanabol.Domain.Tests "$(classes ChatCallTests)" 6 || return 1
   tests_pass Kanabol.Application.Tests \
-    "$(classes ChatOptionsTests FakeChatModelTests AnthropicChatModelTests SearchTasksToolTests ToolNamesTests ToolPeriodTests ToolDurationsTests ReportToolTests CountTasksToolTests GetTaskToolTests AskChatTests AskChatTurnedOffTests)" 215 || return 1
+    "$(classes ChatOptionsTests FakeChatModelTests AnthropicChatModelTests SearchTasksToolTests ToolNamesTests ToolPeriodTests ToolDurationsTests ReportToolTests CountTasksToolTests GetTaskToolTests AskChatTests AskChatTurnedOffTests)" 216 || return 1
   tests_pass Kanabol.Api.Tests "$(classes ChatEndpointTests)" 8
 }
 
@@ -1116,7 +1116,7 @@ stefan_is_there() {
 }
 
 aliases_tests_pass() {
-  tests_pass Kanabol.Application.Tests "$(classes ChatAliasesTests AskChatAliasesTests)" 55
+  tests_pass Kanabol.Application.Tests "$(classes ChatAliasesTests AskChatAliasesTests)" 56
 }
 
 # A project of its own, so the figures of task 4 stay as they were: GAMA-1, given to Ștefan Pădure, whose

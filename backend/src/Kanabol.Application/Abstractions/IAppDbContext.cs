@@ -42,6 +42,8 @@ public interface IAppDbContext
 
     DbSet<TaskEmbedding> TaskEmbeddings { get; }
 
+    DbSet<AttachmentText> AttachmentTexts { get; }
+
     DbSet<EmbeddingCall> EmbeddingCalls { get; }
 
     DbSet<ChatCall> ChatCalls { get; }

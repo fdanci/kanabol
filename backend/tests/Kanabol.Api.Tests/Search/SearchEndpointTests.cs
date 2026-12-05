@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Kanabol.Api.Tests.Projects;
 using Kanabol.Api.Tests.Support;
 using Kanabol.Application.Abstractions.Messaging;
@@ -82,7 +83,40 @@ public sealed class SearchEndpointTests(ApiFixture api) : ProjectApiTest(api)
         tasks[0].GetProperty("distance").GetDouble().Should().BeApproximately(0, 1e-6);
         tasks[1].GetProperty("distance").GetDouble().Should().BeApproximately(1, 1e-6);
         tasks[0].GetProperty("archived").GetBoolean().Should().BeFalse();
+        tasks[0].GetProperty("foundIn").ValueKind.Should().Be(JsonValueKind.Null, "found by its own title, which needs nothing said");
         json.RootElement.GetProperty("tokens").GetInt32().Should().Be(FakeEmbeddingModel.TokensOf(Question));
+    }
+
+    [Fact]
+    public async Task Search_ATaskFoundByAComment_SaysWhoWroteItAndWhen_WithoutItsText()
+    {
+        var (owner, token) = await SignedIn(Permissions.TasksCreate);
+        var project = await CreateProject(builder => builder.WithKey("COM").OwnedBy(owner));
+        Model.Give("Imprimanta de la etajul 3", 0f, 1f);
+        var created = await Send(HttpMethod.Post, $"{Projects}/{project.Id}/tasks", token, new { title = "Imprimanta de la etajul 3", priority = "Medium" });
+        using var task = await JsonFrom(created);
+        var taskId = task.RootElement.GetProperty("id").GetGuid();
+        const string Body = "Raportul lunar se scoate de aici.";
+        Model.Give(Body, 1f, 0f);
+        (await Send(HttpMethod.Post, $"/api/tasks/{taskId}/comments", token, new { body = Body })).StatusCode.Should().Be(HttpStatusCode.Created);
+        await using (var scope = Api.Searching.Services.CreateAsyncScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<ICommandHandler<EmbedTasksCommand, EmbeddedTasks>>()
+                .Handle(new EmbedTasksCommand(64), CancellationToken.None)).IsSuccess.Should().BeTrue();
+        }
+
+        var response = await Post(_searching, await TokenWith(Permissions.ChatUse), new { question = Question, projectId = project.Id });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await JsonFrom(response);
+        var found = json.RootElement.GetProperty("tasks").EnumerateArray().Single();
+        found.GetProperty("distance").GetDouble().Should().BeApproximately(0, 1e-6, "its comment is the question's meaning");
+        var foundIn = found.GetProperty("foundIn");
+        foundIn.GetProperty("kind").GetString().Should().Be("Comment");
+        foundIn.GetProperty("author").GetString().Should().Be(owner.DisplayName);
+        foundIn.GetProperty("at").GetDateTimeOffset().Should().BeAfter(DateTimeOffset.MinValue);
+        foundIn.GetProperty("fileName").ValueKind.Should().Be(JsonValueKind.Null);
+        json.RootElement.GetRawText().Should().NotContain(Body, "the search says where, not what");
     }
 
     [Fact]

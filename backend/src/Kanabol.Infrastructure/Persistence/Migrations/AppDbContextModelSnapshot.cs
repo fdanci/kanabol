@@ -502,6 +502,43 @@ namespace Kanabol.Infrastructure.Persistence.Migrations
                     b.ToTable("project_members", (string)null);
                 });
 
+            modelBuilder.Entity("Kanabol.Domain.Search.AttachmentText", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attachment_id");
+
+                    b.Property<int>("Chunks")
+                        .HasColumnType("integer")
+                        .HasColumnName("chunks");
+
+                    b.Property<bool>("IsCut")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_cut");
+
+                    b.Property<DateTimeOffset>("ReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("read_at");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("state");
+
+                    b.HasKey("Id")
+                        .HasName("pk_attachment_texts");
+
+                    b.HasIndex("AttachmentId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_attachment_texts_attachment_id");
+
+                    b.ToTable("attachment_texts", (string)null);
+                });
+
             modelBuilder.Entity("Kanabol.Domain.Search.EmbeddingCall", b =>
                 {
                     b.Property<Guid>("Id")
@@ -546,6 +583,18 @@ namespace Kanabol.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("AttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attachment_id");
+
+                    b.Property<int?>("Chunk")
+                        .HasColumnType("integer")
+                        .HasColumnName("chunk");
+
+                    b.Property<Guid?>("CommentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("comment_id");
+
                     b.Property<string>("Content")
                         .IsRequired()
                         .HasColumnType("text")
@@ -577,11 +626,26 @@ namespace Kanabol.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_task_embeddings");
 
-                    b.HasIndex("TaskId", "Source")
+                    b.HasIndex("CommentId")
                         .IsUnique()
-                        .HasDatabaseName("ux_task_embeddings_task_id_source");
+                        .HasDatabaseName("ux_task_embeddings_comment_id");
 
-                    b.ToTable("task_embeddings", (string)null);
+                    b.HasIndex("AttachmentId", "Chunk")
+                        .IsUnique()
+                        .HasDatabaseName("ux_task_embeddings_attachment_id_chunk");
+
+                    b.HasIndex(new[] { "TaskId" }, "Task")
+                        .HasDatabaseName("ix_task_embeddings_task_id");
+
+                    b.HasIndex(new[] { "TaskId" }, "TaskText")
+                        .IsUnique()
+                        .HasDatabaseName("ux_task_embeddings_task_id")
+                        .HasFilter("source = 'Task'");
+
+                    b.ToTable("task_embeddings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_task_embeddings_source", "(source = 'Task' AND comment_id IS NULL AND attachment_id IS NULL AND chunk IS NULL) OR (source = 'Comment' AND comment_id IS NOT NULL AND attachment_id IS NULL AND chunk IS NULL) OR (source = 'File' AND comment_id IS NULL AND attachment_id IS NOT NULL AND chunk >= 0)");
+                        });
                 });
 
             modelBuilder.Entity("Kanabol.Domain.Settings.WorkSchedule", b =>
@@ -1148,8 +1212,30 @@ namespace Kanabol.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_project_members_users_user_id");
                 });
 
+            modelBuilder.Entity("Kanabol.Domain.Search.AttachmentText", b =>
+                {
+                    b.HasOne("Kanabol.Domain.Tasks.Attachment", null)
+                        .WithMany()
+                        .HasForeignKey("AttachmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_attachment_texts_attachments_attachment_id");
+                });
+
             modelBuilder.Entity("Kanabol.Domain.Search.TaskEmbedding", b =>
                 {
+                    b.HasOne("Kanabol.Domain.Tasks.Attachment", null)
+                        .WithMany()
+                        .HasForeignKey("AttachmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_task_embeddings_attachments_attachment_id");
+
+                    b.HasOne("Kanabol.Domain.Tasks.Comment", null)
+                        .WithMany()
+                        .HasForeignKey("CommentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_task_embeddings_comments_comment_id");
+
                     b.HasOne("Kanabol.Domain.Tasks.TaskItem", null)
                         .WithMany()
                         .HasForeignKey("TaskId")

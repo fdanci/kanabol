@@ -56,7 +56,8 @@ public sealed class SearchTasksCommandHandler(
                     task.ProjectKey,
                     task.ProjectName,
                     task.Archived,
-                    task.Distance)),
+                    task.Distance,
+                    FoundInDto.From(task.FoundIn))),
             ],
             found.Value.Tokens);
     }

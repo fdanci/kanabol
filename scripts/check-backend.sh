@@ -1203,11 +1203,11 @@ await database.Run(async db =>
     await db.Database.MigrateAsync();
 
     var tables = await db.Database.SqlQueryRaw<string>("SELECT table_name AS \"Value\" FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1").ToListAsync();
-    string[] expected = ["__EFMigrationsHistory", "attachments", "board_columns", "chat_calls", "chat_conversations", "chat_questions", "chat_settings", "comments", "embedding_calls", "notifications", "permissions", "project_members", "projects", "refresh_tokens", "role_permissions", "roles", "task_assignees", "task_embeddings", "task_history_entries", "task_items", "users", "work_schedules"];
+    string[] expected = ["__EFMigrationsHistory", "attachment_texts", "attachments", "board_columns", "chat_calls", "chat_conversations", "chat_questions", "chat_settings", "comments", "embedding_calls", "notifications", "permissions", "project_members", "projects", "refresh_tokens", "role_permissions", "roles", "task_assignees", "task_embeddings", "task_history_entries", "task_items", "users", "work_schedules"];
     Check.That(tables.SequenceEqual(expected), $"the tables are the expected ones: {string.Join(", ", tables)}");
 
     var booleans = await db.Database.SqlQueryRaw<string>("SELECT DISTINCT column_name AS \"Value\" FROM information_schema.columns WHERE table_schema = 'public' AND data_type = 'boolean' ORDER BY 1").ToListAsync();
-    Check.That(booleans.SequenceEqual(["include_archived", "is_active", "is_system", "must_change_password"]), $"booleans: {string.Join(", ", booleans)}");
+    Check.That(booleans.SequenceEqual(["include_archived", "is_active", "is_cut", "is_system", "must_change_password"]), $"booleans: {string.Join(", ", booleans)}");
 
     var keys = await db.Database.SqlQueryRaw<string>("SELECT DISTINCT data_type AS \"Value\" FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'id'").ToListAsync();
     Check.That(keys.SequenceEqual(["uuid"]), "every id is a uuid");

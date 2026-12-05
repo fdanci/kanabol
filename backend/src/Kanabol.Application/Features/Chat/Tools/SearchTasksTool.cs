@@ -1,8 +1,10 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Kanabol.Application.Abstractions;
 using Kanabol.Application.Common;
 using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Settings;
+using Kanabol.Domain.Search;
 using Microsoft.Extensions.Options;
 
 namespace Kanabol.Application.Features.Chat.Tools;
@@ -14,7 +16,8 @@ namespace Kanabol.Application.Features.Chat.Tools;
 /// back to the model as not found, with the names that exist, and nothing is searched: a search without the filter
 /// asked for would answer another question. Archived tasks come only when the person asked for them in the
 /// request, never by an argument. The search itself is TaskFinder's, the one behind POST /api/search/tasks. The names
-/// and the period are read as for every tool of the chat, by ToolNames and ToolPeriod.
+/// and the period are read as for every tool of the chat, by ToolNames and ToolPeriod. A task found by a comment
+/// or a file comes with that text, cut as a description, and where it was (SPEC section 26.6).
 /// </summary>
 public sealed class SearchTasksTool(ToolNames names, TaskFinder finder, IOptions<ScheduleOptions> schedule) : IChatTool
 {
@@ -25,14 +28,18 @@ public sealed class SearchTasksTool(ToolNames names, TaskFinder finder, IOptions
 
     public const int MaxLimit = 10;
 
-    /// <summary>Longer descriptions are cut: each result is paid as input again in every later round.</summary>
+    /// <summary>
+    /// Longer descriptions are cut, and so are a comment or a file's chunk that matched: each result is paid as input
+    /// again in every later round.
+    /// </summary>
     public const int MaxDescriptionLength = 500;
 
     public static ChatTool Definition { get; } = new(
         Name,
         "Caută task-uri după înțeles, în toate proiectele. Întoarce task-urile cele mai apropiate de textul căutat, cu cheia, "
         + "titlul, descrierea, proiectul, coloana, asignații și datele lor. Poți căuta de mai multe ori, cu texte diferite. "
-        + "Asignații sunt cei cărora le e dat task-ul, nu neapărat cei care au făcut munca.",
+        + "Asignații sunt cei cărora le e dat task-ul, nu neapărat cei care au făcut munca. Un task poate fi găsit și după un comentariu "
+        + "sau un fișier al lui: atunci are found_in (comment sau file) și textul potrivit, în comment, cu autorul și data, sau în file, cu numele fișierului.",
         """
         {
           "type": "object",
@@ -88,18 +95,21 @@ public sealed class SearchTasksTool(ToolNames names, TaskFinder finder, IOptions
         var filters = new SearchFilters(asked.Query, named.Project?.Label, named.Person?.Name, asked.Period.From, asked.Period.To, asked.Date, includeArchived);
         var content = ToolJson.Write(new
         {
-            tasks = found.Value.Tasks.Select(task => new
-            {
+            tasks = found.Value.Tasks.Select(task => new FoundForModel(
                 task.Key,
                 task.Title,
-                description = Cut(task.Description),
-                project = $"{task.ProjectName} ({task.ProjectKey})",
+                Cut(task.Description),
+                $"{task.ProjectName} ({task.ProjectKey})",
                 task.Column,
                 task.Assignees,
-                created = ToolPeriod.Day(task.CreatedAt, zone),
-                completed = task.CompletedAt is { } completed ? ToolPeriod.Day(completed, zone) : null,
+                ToolPeriod.Day(task.CreatedAt, zone),
+                task.CompletedAt is { } completed ? ToolPeriod.Day(completed, zone) : null,
                 task.Archived,
-            }),
+                task.FoundIn?.Kind.ToString().ToLowerInvariant(),
+                task.FoundIn is { Kind: EmbeddingSource.Comment } comment
+                    ? new CommentForModel(comment.Author!, ToolPeriod.Day(comment.At!.Value, zone), Cut(comment.Text)!)
+                    : null,
+                task.FoundIn is { Kind: EmbeddingSource.File } file ? new FileForModel(file.FileName!, Cut(file.Text)!) : null)),
             searched = new
             {
                 query = filters.Query,
@@ -126,15 +136,45 @@ public sealed class SearchTasksTool(ToolNames names, TaskFinder finder, IOptions
 
         return new ToolRun(run.Value.Content, run.Value.Failed)
         {
-            Tasks = [.. run.Value.Tasks.Select(task => new ToolTask(task.Id, task.Key, task.Title, task.ProjectId, task.ProjectKey, task.ProjectName, task.Archived))],
+            Tasks =
+            [
+                .. run.Value.Tasks.Select(task => new ToolTask(task.Id, task.Key, task.Title, task.ProjectId, task.ProjectKey, task.ProjectName, task.Archived)
+                {
+                    Distance = task.Distance,
+                    FoundIn = task.FoundIn,
+                }),
+            ],
             SearchTokens = run.Value.Tokens,
             SearchCostUsd = run.Value.CostUsd,
             Search = run.Value.Filters,
         };
     }
 
-    private static string? Cut(string? description) =>
-        description is null || description.Length <= MaxDescriptionLength ? description : description[..MaxDescriptionLength] + "…";
+    private static string? Cut(string? text) =>
+        text is null || text.Length <= MaxDescriptionLength ? text : text[..MaxDescriptionLength] + "…";
+
+    /// <summary>
+    /// A task as the model reads it, in the order it always had. Where it was found is written only for a comment or a
+    /// file: three nulls on every other task would be paid at every later round.
+    /// </summary>
+    private sealed record FoundForModel(
+        string Key,
+        string Title,
+        string? Description,
+        string Project,
+        string Column,
+        IReadOnlyList<string> Assignees,
+        string Created,
+        string? Completed,
+        bool Archived,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FoundIn,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CommentForModel? Comment,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FileForModel? File);
+
+    /// <summary>The comment that matched, its author a name the loop hides behind an alias like any other.</summary>
+    private sealed record CommentForModel(string Author, string Date, string Text);
+
+    private sealed record FileForModel(string Name, string Text);
 
     private sealed record Arguments(string Query, string? Project, string? Person, ToolPeriod Period, SearchDate Date, int Limit)
     {

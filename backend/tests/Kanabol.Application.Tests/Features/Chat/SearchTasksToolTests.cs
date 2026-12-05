@@ -3,6 +3,8 @@ using Kanabol.Application.Abstractions;
 using Kanabol.Application.Abstractions.Messaging;
 using Kanabol.Application.Common;
 using Kanabol.Application.Features.Chat.Tools;
+using Kanabol.Application.Features.Comments;
+using Kanabol.Application.Features.Comments.Commands.AddComment;
 using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Search.Commands.EmbedTasks;
 using Kanabol.Application.Features.Search.Commands.SearchTasks;
@@ -10,6 +12,7 @@ using Kanabol.Application.Features.Tasks;
 using Kanabol.Application.Features.Tasks.Commands.ArchiveTask;
 using Kanabol.Application.Tests.Features.Tasks;
 using Kanabol.Domain.Projects;
+using Kanabol.Domain.Search;
 using Kanabol.Domain.Users;
 using Kanabol.Tests.Shared.Database;
 using Kanabol.Tests.Shared.Fakes;
@@ -295,6 +298,33 @@ public sealed class SearchTasksToolTests(PostgresFixture postgres) : TaskHandler
         (await Run(Asking())).Tasks.Should().HaveCount(SearchTasksTool.DefaultLimit);
         (await Run(Asking("\"limit\":2"))).Tasks.Should().HaveCount(2);
         (await Run(Asking("\"limit\":50"))).Tasks.Should().HaveCount(SearchTasksTool.MaxLimit);
+    }
+
+    [Fact]
+    public async Task Run_ATaskFoundByAComment_GivesTheModelTheComment_CutAsADescription_WithItsAuthorAndDay()
+    {
+        var project = await AProject("SUP", "Suport");
+        var printer = await ATask(project, "Imprimanta de la etajul 2", _north);
+        var monthly = await ATask(project, "Raport lunar pentru client", _northEast);
+        var body = "Raportul se scoate de aici. " + new string('a', 1200);
+        _model.Give(body, _east);
+        (await Handle<AddCommentCommand, CommentDto>(new AddCommentCommand(printer.Id, body))).IsSuccess.Should().BeTrue();
+        await Embed();
+
+        var run = await Run(Asking());
+
+        Titles(run).Should().Equal("Imprimanta de la etajul 2", "Raport lunar pentru client");
+        var first = Content(run)["tasks"]![0]!;
+        first["found_in"]!.GetValue<string>().Should().Be("comment");
+        first["comment"]!["author"]!.GetValue<string>().Should().Be(_owner!.DisplayName, "the loop hides it behind an alias, as every name");
+        first["comment"]!["date"]!.GetValue<string>().Should().MatchRegex(@"^\d{4}-\d{2}-\d{2}$");
+        first["comment"]!["text"]!.GetValue<string>().Should().StartWith("Raportul se scoate de aici.")
+            .And.HaveLength(SearchTasksTool.MaxDescriptionLength + 1).And.EndWith("…");
+        first.AsObject().Should().NotContainKey("file");
+        Content(run)["tasks"]![1]!.AsObject().Should().NotContainKeys(["found_in", "comment", "file"], "a task found by its own text costs nothing more");
+        run.Tasks[0].FoundIn!.Kind.Should().Be(EmbeddingSource.Comment);
+        run.Tasks[1].FoundIn.Should().BeNull();
+        run.Tasks[1].Id.Should().Be(monthly.Id);
     }
 
     [Fact]

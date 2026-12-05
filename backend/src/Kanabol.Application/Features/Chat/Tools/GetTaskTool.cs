@@ -1,5 +1,6 @@
 using Kanabol.Application.Abstractions;
 using Kanabol.Application.Common;
+using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Settings;
 using Kanabol.Application.Features.Tasks;
 using Microsoft.Extensions.Options;
@@ -115,5 +116,14 @@ public sealed record TaskToolRun(string Content, bool Failed, ToolTask? Task)
     public static TaskToolRun Without(object content) => new(ToolJson.Write(content), Failed: false, null);
 }
 
-/// <summary>A task a tool gave the model, with what a source of the answer shows. Archived when the task or its project is.</summary>
-public sealed record ToolTask(Guid Id, string Key, string Title, Guid ProjectId, string ProjectKey, string ProjectName, bool Archived);
+/// <summary>
+/// A task a tool gave the model, with what a source of the answer shows. Archived when the task or its project is.
+/// A search's also have their distance and what matched, null for the task's own text (SPEC section 26.6); a task
+/// brought by its key or by a report has neither.
+/// </summary>
+public sealed record ToolTask(Guid Id, string Key, string Title, Guid ProjectId, string ProjectKey, string ProjectName, bool Archived)
+{
+    public double? Distance { get; init; }
+
+    public FoundIn? FoundIn { get; init; }
+}

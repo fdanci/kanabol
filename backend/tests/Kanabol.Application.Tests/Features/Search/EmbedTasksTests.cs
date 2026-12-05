@@ -1,6 +1,9 @@
 using Kanabol.Application.Abstractions;
 using Kanabol.Application.Abstractions.Messaging;
 using Kanabol.Application.Common;
+using Kanabol.Application.Features.Comments;
+using Kanabol.Application.Features.Comments.Commands.AddComment;
+using Kanabol.Application.Features.Comments.Commands.EditComment;
 using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Search.Commands.EmbedTasks;
 using Kanabol.Application.Features.Tasks;
@@ -19,8 +22,9 @@ using Microsoft.Extensions.Logging;
 namespace Kanabol.Application.Tests.Features.Search;
 
 /// <summary>
-/// SPEC section 19.5: EmbedTasksCommand makes the vectors of the tasks that have none, whose text changed or that
-/// another model made, archived tasks too, in batches by id with one call and one save each. A failed call keeps the
+/// SPEC sections 19.5 and 26.3: EmbedTasksCommand makes the vectors of the tasks that have none, whose text changed
+/// or that another model made, archived tasks too, then the same for every comment, one vector each, in batches by id
+/// with one call and one save each. A failed call keeps the
 /// batches before it and the next run goes on; a text over the model's limit goes as its start, and the whole text
 /// is kept so it isn't sent again. The logs have numbers and ids, never a text. It runs from the worker, with nobody
 /// signed in, against the fake model.
@@ -110,7 +114,7 @@ public sealed class EmbedTasksTests(PostgresFixture postgres) : TaskHandlerTest(
         string[] texts = ["Backup", "Imprimanta", "Login SSO\n\nSe face cu Entra ID.", "Migrare veche", "Raport lunar"];
         _model.Calls.Select(call => call.Count).Should().Equal(2, 2, 1);
         _model.Calls.SelectMany(call => call).Should().BeEquivalentTo(texts);
-        done.Should().Be(new EmbeddedTasks(5, 3, texts.Sum(FakeEmbeddingModel.TokensOf), 0));
+        done.Should().Be(new EmbeddedTasks(5, 0, 3, texts.Sum(FakeEmbeddingModel.TokensOf), 0));
         var vectors = await Vectors();
         vectors.Select(row => row.Content).Should().Equal(texts);
         vectors.Should().AllSatisfy(row =>
@@ -132,7 +136,7 @@ public sealed class EmbedTasksTests(PostgresFixture postgres) : TaskHandlerTest(
 
         var done = await Embed();
 
-        done.Should().Be(new EmbeddedTasks(0, 0, 0, 0));
+        done.Should().Be(EmbeddedTasks.Nothing);
         _model.Calls.Should().ContainSingle();
     }
 
@@ -181,7 +185,7 @@ public sealed class EmbedTasksTests(PostgresFixture postgres) : TaskHandlerTest(
         var task = await ATask(project, "Login SSO");
         await using (var db = Postgres.CreateContext())
         {
-            db.TaskEmbeddings.Add(new TaskEmbedding(task.Id, EmbeddingSource.Task, "Login SSO", [1f, 2f], "old-model", Now.AddDays(-1)));
+            db.TaskEmbeddings.Add(TaskEmbedding.OfTask(task.Id, "Login SSO", [1f, 2f], "old-model", Now.AddDays(-1)));
             await db.SaveChangesAsync();
         }
 
@@ -230,7 +234,7 @@ public sealed class EmbedTasksTests(PostgresFixture postgres) : TaskHandlerTest(
 
         var done = await Embed();
 
-        done.Should().Be(new EmbeddedTasks(2, 1, TokenLimit + FakeEmbeddingModel.TokensOf("Backup"), 1));
+        done.Should().Be(new EmbeddedTasks(2, 0, 1, TokenLimit + FakeEmbeddingModel.TokensOf("Backup"), 1));
         _model.Calls.Should().ContainSingle().Which.Should().BeEquivalentTo([whole[..(TokenLimit * 4)], "Backup"]);
         var row = (await Vectors()).Single(stored => stored.TaskId == longOne.Id);
         row.Content.Should().Be(whole);
@@ -309,6 +313,138 @@ public sealed class EmbedTasksTests(PostgresFixture postgres) : TaskHandlerTest(
             && entry.Message.Contains("made 1 vectors in 1 batches", StringComparison.Ordinal));
         Logs.Entries.Should().NotContain(entry => entry.Message.Contains("confidențial", StringComparison.Ordinal)
             || entry.Message.Contains("Alfa", StringComparison.Ordinal));
+    }
+
+    private async Task<CommentDto> AComment(Guid taskId, string body)
+    {
+        var result = await Handle<AddCommentCommand, CommentDto>(new AddCommentCommand(taskId, body));
+        result.IsSuccess.Should().BeTrue(result.IsFailure ? result.Error.ToString() : "");
+        return result.Value;
+    }
+
+    [Fact]
+    public async Task Handle_Comments_GetAVectorEach_AfterTheTasks_ArchivedTasksToo()
+    {
+        var project = await AProject();
+        var login = await ATask(project, "Login SSO");
+        var archived = await ATask(project, "Migrare veche");
+        var first = await AComment(login.Id, "Merge doar din rețeaua firmei.");
+        var second = await AComment(login.Id, "Am cerut acces și pentru VPN.");
+        var third = await AComment(archived.Id, "Mutată în martie.");
+        await Succeeds<ArchiveTaskCommand, Unit>(new ArchiveTaskCommand(archived.Id));
+
+        var done = await Embed(batchSize: 2);
+
+        done.Should().Be(new EmbeddedTasks(2, 3, 3, (await CallsRecorded()).Sum(call => call.Tokens), 0));
+        _model.Calls.Select(call => call.Count).Should().Equal(2, 2, 1);
+        _model.Calls[0].Should().BeEquivalentTo(["Login SSO", "Migrare veche"], "the tasks go first");
+        var comments = (await Vectors()).Where(row => row.Source == EmbeddingSource.Comment).ToList();
+        comments.Should().HaveCount(3);
+        comments.Should().AllSatisfy(row =>
+        {
+            row.AttachmentId.Should().BeNull();
+            row.Chunk.Should().BeNull();
+            row.Model.Should().Be(FakeEmbeddingModel.DefaultName);
+            row.Embedding.Should().Equal(_model.VectorOf(row.Content));
+        });
+        comments.Select(row => (row.CommentId, row.TaskId, row.Content)).Should().BeEquivalentTo(
+        [
+            ((Guid?)first.Id, login.Id, "Merge doar din rețeaua firmei."),
+            ((Guid?)second.Id, login.Id, "Am cerut acces și pentru VPN."),
+            ((Guid?)third.Id, archived.Id, "Mutată în martie."),
+        ]);
+        (await Vectors()).Single(row => row.Source == EmbeddingSource.Task && row.TaskId == login.Id)
+            .CommentId.Should().BeNull("a task's own row has no comment");
+    }
+
+    [Fact]
+    public async Task Handle_AnEditedComment_IsMadeAgain_InItsOwnRow_AndNothingElse()
+    {
+        var project = await AProject();
+        var task = await ATask(project, "Login SSO");
+        var comment = await AComment(task.Id, "Merge doar din rețeaua firmei.");
+        await AComment(task.Id, "Am cerut acces și pentru VPN.");
+        await Embed();
+        var before = (await Vectors()).Single(row => row.CommentId == comment.Id);
+
+        (await Handle<EditCommentCommand, CommentDto>(new EditCommentCommand(comment.Id, "Merge și din afară, cu VPN."))).IsSuccess.Should().BeTrue();
+        var done = await Embed();
+
+        done.Should().Be(new EmbeddedTasks(0, 1, 1, FakeEmbeddingModel.TokensOf("Merge și din afară, cu VPN."), 0));
+        _model.Calls[^1].Should().Equal("Merge și din afară, cu VPN.");
+        var after = (await Vectors()).Single(row => row.CommentId == comment.Id);
+        after.Id.Should().Be(before.Id, "the row is made again, not added");
+        after.Content.Should().Be("Merge și din afară, cu VPN.");
+        (await Vectors()).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Handle_ACommentMadeByAnotherModel_IsMadeAgain()
+    {
+        var project = await AProject();
+        var task = await ATask(project, "Login SSO");
+        var comment = await AComment(task.Id, "Merge doar din rețeaua firmei.");
+        await using (var db = Postgres.CreateContext())
+        {
+            db.TaskEmbeddings.Add(TaskEmbedding.OfComment(task.Id, comment.Id, comment.Body, [1f, 2f], "old-model", Now.AddDays(-1)));
+            await db.SaveChangesAsync();
+        }
+
+        var done = await Embed();
+
+        done.Comments.Should().Be(1);
+        var row = (await Vectors()).Single(stored => stored.CommentId == comment.Id);
+        row.Model.Should().Be(FakeEmbeddingModel.DefaultName);
+        row.Embedding.Should().Equal(_model.VectorOf(comment.Body));
+    }
+
+    [Fact]
+    public async Task Handle_ACommentOverTheModelsLimit_GoesAsItsStart_AndTheLogNamesTheComment()
+    {
+        var project = await AProject();
+        var task = await ATask(project, "Migrare");
+        var body = string.Join(' ', Enumerable.Repeat("Pașii au mers, cu o singură oprire.", 10));
+        var comment = await AComment(task.Id, body);
+
+        var done = await Embed();
+
+        done.Shortened.Should().Be(1);
+        _model.Calls[^1].Should().Equal(body[..(TokenLimit * 4)]);
+        (await Vectors()).Single(row => row.CommentId == comment.Id).Content.Should().Be(body);
+        Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning
+            && entry.Message.Contains($"comment {comment.Id}", StringComparison.Ordinal)
+            && entry.Message.Contains("over the model's limit", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Handle_AFailedCallOnTheComments_KeepsTheTasks_AndTheNextRunDoesTheComments()
+    {
+        var project = await AProject();
+        var task = await ATask(project, "Login SSO");
+        await AComment(task.Id, "Merge doar din rețeaua firmei.");
+        _model.Fail(afterCalls: 1);
+
+        var failed = await Run();
+
+        failed.Error.Should().Be(EmbeddingErrors.ModelFailed);
+        (await Vectors()).Should().ContainSingle().Which.Source.Should().Be(EmbeddingSource.Task);
+        _model.Recover();
+        var done = await Embed();
+        done.Should().Be(new EmbeddedTasks(0, 1, 1, FakeEmbeddingModel.TokensOf("Merge doar din rețeaua firmei."), 0));
+    }
+
+    [Fact]
+    public async Task Handle_LogsHowManyCommentsItVectorized_NeverTheirText()
+    {
+        var project = await AProject();
+        var task = await ATask(project, "Login SSO");
+        await AComment(task.Id, "Parola clientului Beta e scrisă pe bilet.");
+
+        await Embed();
+
+        Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Information
+            && entry.Message.Contains("made 2 vectors in 2 batches, 1 of tasks and 1 of comments", StringComparison.Ordinal));
+        Logs.Entries.Should().NotContain(entry => entry.Message.Contains("Beta", StringComparison.Ordinal));
     }
 
     [Theory]
