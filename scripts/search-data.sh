@@ -2,21 +2,25 @@
 # Fills a running Kanabol with the tasks for trying the search by meaning (docs/SPEC.md section 19.6), through
 # its API. It runs scripts/demo-data.sh first, whose colleagues the tasks go to, then adds the projects of five
 # teams of one company and its old site, archived, with the 263 tasks of scripts/search-data.txt: in Romanian,
-# written as people write them, some with a title only, some without diacritics, 8 of them archived. For a
-# machine of one's own or a trial server, not one with the team's real work: the projects' keys are FAC, MAG,
-# RU, INF, SUP and SITE.
+# written as people write them, some with a title only, some without diacritics, 8 of them archived. Then it
+# adds, on tasks it made, the comments of scripts/search-comments.txt, each by its author, and the files of
+# scripts/search-files/, each in the folder of its task's key (docs/SPEC.md section 26.2). For a machine of one's
+# own or a trial server, not one with the team's real work: the projects' keys are FAC, MAG, RU, INF, SUP and SITE.
 #
 # Usage: KANABOL_ADMIN_PASSWORD=... KANABOL_DEMO_PASSWORD=... scripts/search-data.sh [url]
 #   the same as scripts/demo-data.sh, whose header says the rest
 #
 # It never calls the model: the vectors come from the vectorization worker, at most Embeddings:Interval after,
-# when Embeddings:Enabled is true. Running it again makes nothing twice: a project is found by its key, and its
-# tasks by their numbers, which their order in the file gives. It never asks anything, and prints no password.
+# when Embeddings:Enabled is true, and the files' text only with Embeddings:FilesEnabled too. Running it again makes
+# nothing twice: a project is found by its key, its tasks by their numbers, which their order in the file gives, a
+# task's comments by their count and its files by their names. It never asks anything, and prints no password.
 
 set -u
 
 here=$(dirname "$0")
 data="$here/search-data.txt"
+comments="$here/search-comments.txt"
+files="$here/search-files"
 demo_password=${KANABOL_DEMO_PASSWORD:-}
 
 if [ -z "${KANABOL_ADMIN_PASSWORD:-}" ] || [ "${#demo_password}" -lt 10 ]; then
@@ -267,6 +271,73 @@ project RU "Resurse umane" "Intranetul angajaților: concedii, pontaj, angajări
 project INF "Infrastructură" "Serverele, rețeaua, copiile de siguranță și securitatea firmei."
 project SUP "Suport clienți" "Tichetele, telefoanele și răspunsurile pentru clienți."
 project SITE "Site de prezentare" "Site-ul vechi al firmei, înlocuit de magazinul online." archived
+
+# ---- Comments and files, on tasks made above.
+
+task_id_of() { # task_id_of <key>: the id of an open task in task_id
+  status=$(as "$admin" GET "/api/tasks/by-key/$1")
+  expect 200 -- "the task $1"
+  task_id=$(field id)
+}
+
+token_of() { # token_of <author>: the author's session in token
+  case $1 in
+    admin) token=$admin ;;
+    ana) token=$ana_token ;;
+    dan) token=$dan_token ;;
+    *) stop "$comments: no author named $1" ;;
+  esac
+}
+
+say "Comments"
+for who in ana dan; do
+  case $who in
+    ana) email=ana.popescu@kanabol.local ;;
+    dan) email=dan.ionescu@kanabol.local ;;
+  esac
+  status=$(login "$email" "$demo_password")
+  expect 200 -- "the login of $email"
+  eval "${who}_token=$(field accessToken)"
+done
+
+new_comments=0
+grep -v '^#' "$comments" | grep -v '^$' | cut -d'|' -f1 | uniq >"$work/commented"
+while read -r key <&3; do
+  task_id_of "$key"
+  status=$(as "$admin" GET "/api/tasks/$task_id/comments")
+  expect 200 -- "the comments of $key"
+  # Comments are never deleted, so a task with n comments has the first n of its lines in the file.
+  there=$(grep -o '"body":' "$body" | wc -l)
+  grep "^$key|" "$comments" >"$work/lines"
+  number=0
+  while IFS='|' read -r _ author text <&4; do
+    number=$((number + 1))
+    [ "$number" -le "$there" ] && continue
+    token_of "$author"
+    status=$(as "$token" POST "/api/tasks/$task_id/comments" "{\"body\":$(json_text "$text")}")
+    expect 201 -- "a comment on $key"
+    created=$((created + 1))
+    new_comments=$((new_comments + 1))
+  done 4<"$work/lines"
+done 3<"$work/commented"
+say "  $(grep -v '^#' "$comments" | grep -c '|') comments, $new_comments of them new"
+
+say "Files"
+new_files=0
+for folder in "$files"/*/; do
+  key=$(basename "$folder")
+  task_id_of "$key"
+  cp "$body" "$work/task"
+  for file in "$folder"*; do
+    name=$(basename "$file")
+    grep -qF "\"fileName\":\"$name\"" "$work/task" && continue
+    status=$(call POST "/api/tasks/$task_id/attachments" -H "Authorization: Bearer $admin" -F "file=@$(native "$file");filename=$name")
+    expect 201 -- "the file $name on $key"
+    created=$((created + 1))
+    new_files=$((new_files + 1))
+  done
+done
+say "  $(find "$files" -mindepth 2 -type f | wc -l | tr -d ' ') files, $new_files of them new"
 
 if [ "$created" -eq 0 ]; then
   say "Nothing new: the search data was already there."
