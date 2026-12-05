@@ -26,6 +26,7 @@
             <kb-skeleton height="96px" />
           }
         </div>
+        <kb-skeleton class="block" height="200px" />
         <kb-skeleton class="block" height="300px" />
         <kb-skeleton class="block" height="240px" />
       </div>
@@ -66,6 +67,87 @@
         </section>
       }
 
+      <section class="card" aria-labelledby="kb-costs-models">
+        <h2 id="kb-costs-models" class="kb-title">{{ modelsTitle() }}</h2>
+        <div class="scroll">
+          <table
+            mat-table
+            class="kb-table models"
+            [dataSource]="models()"
+            aria-labelledby="kb-costs-models"
+          >
+            <ng-container matColumnDef="model">
+              <th mat-header-cell *matHeaderCellDef i18n>Model</th>
+              <td mat-cell *matCellDef="let model">
+                @if (model.name) {
+                  {{ model.name }}
+                } @else {
+                  <!-- A model that left the server's list, by its id (docs/UI_UX_SPEC.md §7.11). -->
+                  <span class="kb-mono">{{ model.id }}</span>
+                }
+              </td>
+              <td mat-footer-cell *matFooterCellDef i18n>Total chat</td>
+            </ng-container>
+            <ng-container matColumnDef="calls">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Apeluri</th>
+              <td mat-cell *matCellDef="let model" class="number">{{ count(model.calls) }}</td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.calls ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="input">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Intrare</th>
+              <td mat-cell *matCellDef="let model" class="number">
+                {{ count(model.inputTokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.inputTokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="output">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Ieșire</th>
+              <td mat-cell *matCellDef="let model" class="number">
+                {{ count(model.outputTokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.outputTokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="cacheWrite">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Scriși în cache</th>
+              <td mat-cell *matCellDef="let model" class="number">
+                {{ count(model.cacheWriteTokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.cacheWriteTokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="cacheRead">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Citiți din cache</th>
+              <td mat-cell *matCellDef="let model" class="number">
+                {{ count(model.cacheReadTokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.cacheReadTokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="cost">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Cost</th>
+              <td mat-cell *matCellDef="let model" class="number">{{ money(model.costUsd) }}</td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ money(total()?.chat?.costUsd ?? 0) }}
+              </td>
+            </ng-container>
+            <tr mat-header-row *matHeaderRowDef="modelColumns"></tr>
+            <tr mat-row *matRowDef="let model; columns: modelColumns" class="kb-table-row"></tr>
+            <tr mat-footer-row *matFooterRowDef="modelColumns" class="total"></tr>
+          </table>
+        </div>
+        <p class="kb-caption note models-note" i18n>
+          Căutarea și vectorizarea folosesc alt model și nu intră aici.
+        </p>
+      </section>
+
       <section class="card" aria-labelledby="kb-costs-chart">
         <h2 id="kb-costs-chart" class="kb-title">{{ chartTitle() }}</h2>
         @if (noCalls()) {
@@ -89,7 +171,12 @@
       <section class="card" aria-labelledby="kb-costs-table">
         <h2 id="kb-costs-table" class="kb-title">{{ tableTitle() }}</h2>
         <div class="scroll">
-          <table mat-table class="kb-table" [dataSource]="rows()" aria-labelledby="kb-costs-table">
+          <table
+            mat-table
+            class="kb-table periods"
+            [dataSource]="rows()"
+            aria-labelledby="kb-costs-table"
+          >
             <ng-container matColumnDef="period">
               <th mat-header-cell *matHeaderCellDef i18n>Perioada</th>
               <td mat-cell *matCellDef="let period">{{ periodName(period) }}</td>
@@ -173,7 +260,7 @@
           </table>
         </div>
         @if (withoutCost(); as note) {
-          <p class="kb-caption note">{{ note }}</p>
+          <p class="kb-caption note without-cost">{{ note }}</p>
         }
       </section>
     }

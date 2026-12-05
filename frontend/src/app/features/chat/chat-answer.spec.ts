@@ -145,11 +145,24 @@ describe('ChatAnswer', () => {
         '„raport lunar” · 5 găsite',
         'Task-uri finalizate · Kanabol · între 01.11.2026 și 30.11.2026 · pe săptămâni',
       ]);
+      expect(shownDetails.querySelector('.model')?.textContent.trim()).toBe('Model: Sonnet 5.5.');
       expect(shownDetails.querySelector('.tokens')?.textContent.trim()).toBe(
         'Tokeni: 12 la căutare, 8.240 citiți, 312 scriși.',
       );
       expect(element.textContent).not.toContain('USD');
       expect(element.textContent).not.toContain('$');
+    });
+
+    // Group 33: the model that answered, for anyone who sees the answer; questions from before have none.
+    it('names a model that left the list by its id, and none before group 33', async () => {
+      const gone = await shown(aQuestion({ model: { id: 'claude-opus-4-8', name: null } }));
+      expect(details(gone).querySelector('.model')?.textContent.trim()).toBe(
+        'Model: claude-opus-4-8.',
+      );
+
+      const before = await shown(aQuestion({ model: null }));
+      expect(details(before).querySelector('.model')).toBeNull();
+      expect(details(before).querySelector('.tokens')).not.toBeNull();
     });
 
     it('leaves out the titles of what it did not do', async () => {

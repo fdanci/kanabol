@@ -25,6 +25,7 @@ import { Crumb, PageHeader } from '../../shared/ui/page-header';
 import { Skeleton } from '../../shared/ui/skeleton';
 import { Snackbar } from '../../shared/ui/snackbar';
 import { ChatAnswer } from './chat-answer';
+import { modelName } from './chat-details';
 import { ChatStore } from './chat-store';
 import { ChatConversationSummaryDto } from './models';
 
@@ -39,7 +40,9 @@ const FIELD_MAX_HEIGHT = 8 * 20 + 12 + 2;
  * "Chat" (docs/UI_UX_SPEC.md §7.10, docs/SPEC.md §24), for chat.use: /chat is a new conversation and /chat/:id
  * a saved one, one route, so the page stays from one to the other. It reads the chat's status on entry; a chat
  * that is off or past its monthly limit has its banner and takes no question. A question shows in its bubble at
- * once, with "Caută în task-uri…" until its whole answer comes; if it fails, it goes back into the field.
+ * once, with "Caută în task-uri…" until its whole answer comes; if it fails, it goes back into the field. With
+ * chat.choose_model, a new conversation's model is chosen before its first question, and a started one shows its
+ * own (group 33, docs/SPEC.md §25.5).
  */
 @Component({
   selector: 'kb-chat-page',
@@ -85,7 +88,9 @@ export class ChatPage {
   protected readonly notFoundTitle = $localize`Conversația nu există`;
   protected readonly loadFailed = $localize`Nu am putut încărca conversația.`;
   protected readonly fullDate = fullDate;
+  protected readonly modelName = modelName;
   protected readonly max = QUESTION_MAX;
+  protected readonly modelHint = $localize`Modelul se alege înainte de prima întrebare.`;
 
   /** The address's conversation id, null on /chat. */
   private routeId: string | null = null;
@@ -104,6 +109,25 @@ export class ChatPage {
       !this.fieldOff() &&
       (this.store.state() === 'new' || this.store.state() === 'ready'),
   );
+  /** The selector, with chat.choose_model, on /chat before the first answer, while the status lists models. */
+  protected readonly choosingModel = computed(
+    () =>
+      this.store.canChooseModel() &&
+      this.store.state() === 'new' &&
+      this.store.conversationId() === null &&
+      this.store.model() !== null,
+  );
+  protected readonly modelLabel = computed(() => {
+    const model = this.store.model();
+    return model ? $localize`Modelul de chat: ${modelName(model)}:model:` : '';
+  });
+  /** Once the conversation has its model, the person who could choose it reads it instead. */
+  protected readonly modelNote = computed(() => {
+    const model = this.store.conversationModel();
+    return this.store.canChooseModel() && !this.choosingModel() && model !== null
+      ? $localize`Model: ${modelName(model)}:model:`
+      : null;
+  });
   protected readonly describedBy = computed(() =>
     this.fieldError() === null ? 'kb-chat-hints' : 'kb-chat-question-error kb-chat-hints',
   );
@@ -205,6 +229,8 @@ export class ChatPage {
           this.fieldError.set(
             $localize`Întrebarea are caractere care nu se văd. Scoate-le și trimite din nou.`,
           );
+        } else if (outcome.kind === 'modelGone') {
+          this.fieldError.set($localize`Modelul ales nu mai e disponibil. Alege altul.`);
         } else if (outcome.kind === 'failed') {
           this.snackbar.error(outcome.message, outcome.correlationId);
         }

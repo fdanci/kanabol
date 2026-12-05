@@ -225,6 +225,21 @@
           >
             Și arhivatele
           </button>
+          @if (choosingModel()) {
+            <button
+              matButton="outlined"
+              class="kb-bezel kb-sm model"
+              type="button"
+              [matMenuTriggerFor]="modelMenu"
+              [disabled]="fieldOff()"
+              [attr.aria-label]="modelLabel()"
+            >
+              {{ modelName(store.model()!) }}
+              <mat-icon iconPositionEnd>expand_more</mat-icon>
+            </button>
+          } @else if (modelNote(); as note) {
+            <span class="kb-caption model-note" [matTooltip]="modelHint">{{ note }}</span>
+          }
         </span>
         @if (counted()) {
           <span class="kb-caption count">{{ draft().length }}/{{ max }}</span>
@@ -253,6 +268,28 @@
     </div>
   </section>
 </div>
+
+<!-- The models in the server's order; the chosen one checked, the default one said (docs/UI_UX_SPEC.md §7.10). -->
+<mat-menu #modelMenu="matMenu" class="kb-menu">
+  @for (model of store.models(); track model.id) {
+    <button
+      mat-menu-item
+      role="menuitemradio"
+      type="button"
+      [attr.aria-checked]="model.id === store.model()?.id"
+      (click)="store.chooseModel(model.id)"
+    >
+      <!-- Its place kept on the others, so the names line up. -->
+      <mat-icon [class.hidden]="model.id !== store.model()?.id">check</mat-icon>
+      <span
+        >{{ modelName(model) }}
+        @if (model.id === store.defaultModel()) {
+          <span class="kb-caption default-model" i18n>prestabilit</span>
+        }
+      </span>
+    </button>
+  }
+</mat-menu>
 
 <mat-menu #rowActions="matMenu" class="kb-menu" xPosition="before">
   <ng-template matMenuContent let-summary="summary">

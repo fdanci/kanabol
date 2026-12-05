@@ -1,10 +1,14 @@
 import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Location } from '@angular/common';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { MatTooltip } from '@angular/material/tooltip';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Observable, Subject, of, throwError } from 'rxjs';
+import { AuthStore } from '../../core/auth/auth-store';
+import { PERMISSIONS } from '../../core/auth/permissions';
 import { Page } from '../../shared/models/page';
 import { Confirmation } from '../../shared/ui/confirm-dialog';
 import { Snackbar } from '../../shared/ui/snackbar';
@@ -13,7 +17,10 @@ import { ChatPage } from './chat-page';
 import { CHAT_ROUTES } from './chat.routes';
 import {
   CONVERSATION_ID,
+  HAIKU,
+  OPUS,
   OTHER_CONVERSATION_ID,
+  SONNET,
   aConversation,
   aQuestion,
   aSummary,
@@ -27,7 +34,18 @@ import {
   ChatStatusDto,
 } from './models';
 
-const OPEN: ChatStatusDto = { enabled: true, monthlyLimitReached: false };
+const OPEN: ChatStatusDto = {
+  enabled: true,
+  monthlyLimitReached: false,
+  models: [HAIKU, SONNET, OPUS],
+  defaultModel: SONNET.id,
+};
+const OFF: ChatStatusDto = {
+  enabled: false,
+  monthlyLimitReached: false,
+  models: [],
+  defaultModel: null,
+};
 const LATE = 'N-am primit răspunsul la timp. Întrebarea e tot în câmp: încearcă din nou.';
 
 function aPage(
@@ -57,6 +75,7 @@ describe('ChatPage', () => {
   };
   let confirmation: { ask: ReturnType<typeof vi.fn> };
   let snackbar: { show: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
+  let held: Set<string>;
   let harness: RouterTestingHarness;
 
   beforeEach(() => {
@@ -71,12 +90,14 @@ describe('ChatPage', () => {
     };
     confirmation = { ask: vi.fn(() => Promise.resolve(true)) };
     snackbar = { show: vi.fn(), error: vi.fn() };
+    held = new Set([PERMISSIONS.chatUse]);
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'chat', children: CHAT_ROUTES }]),
         { provide: ChatApi, useValue: api },
         { provide: Snackbar, useValue: snackbar },
         { provide: Confirmation, useValue: confirmation },
+        { provide: AuthStore, useValue: { has: (permission: string) => held.has(permission) } },
         { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
       ],
     });
@@ -174,7 +195,7 @@ describe('ChatPage', () => {
     });
 
     it('says when the chat is off, and the field takes no question', async () => {
-      api.status.mockReturnValue(of({ enabled: false, monthlyLimitReached: false }));
+      api.status.mockReturnValue(of(OFF));
 
       await shown();
       await type('Ce e cu raportul?');
@@ -188,7 +209,7 @@ describe('ChatPage', () => {
     });
 
     it('says when the month reached its limit', async () => {
-      api.status.mockReturnValue(of({ enabled: true, monthlyLimitReached: true }));
+      api.status.mockReturnValue(of({ ...OPEN, monthlyLimitReached: true }));
 
       await shown();
 
@@ -201,7 +222,7 @@ describe('ChatPage', () => {
 
     // docs/SPEC.md §24.2: the old conversations still read.
     it('leaves a saved conversation to read when the chat is off', async () => {
-      api.status.mockReturnValue(of({ enabled: false, monthlyLimitReached: false }));
+      api.status.mockReturnValue(of(OFF));
 
       await shown(`/chat/${CONVERSATION_ID}`);
 
@@ -527,9 +548,7 @@ describe('ChatPage', () => {
 
     // docs/SPEC.md §24.2: the banner, and the status read again.
     it('brings the banner when the chat was turned off meanwhile', async () => {
-      api.status
-        .mockReturnValueOnce(of(OPEN))
-        .mockReturnValue(of({ enabled: false, monthlyLimitReached: false }));
+      api.status.mockReturnValueOnce(of(OPEN)).mockReturnValue(of(OFF));
 
       await failed(failure(409, 'Chat.TurnedOff'));
 
@@ -618,7 +637,7 @@ describe('ChatPage', () => {
     });
 
     it('takes nothing while the chat takes no question', async () => {
-      api.status.mockReturnValue(of({ enabled: false, monthlyLimitReached: false }));
+      api.status.mockReturnValue(of(OFF));
 
       await shown();
 
@@ -640,6 +659,193 @@ describe('ChatPage', () => {
       expect(whens[0].querySelector('kb-chip')?.textContent.trim()).toBe('cu arhivate');
       expect(whens[0].querySelector('kb-chip')?.classList).toContain('archived');
       expect(whens[1].querySelector('kb-chip')).toBeNull();
+    });
+  });
+
+  // docs/SPEC.md §25.5 and docs/UI_UX_SPEC.md §7.10 (group 33): the model is chosen before the first question.
+  describe('the model', () => {
+    function selector(): HTMLButtonElement | null {
+      return page().querySelector<HTMLButtonElement>('.options button.model');
+    }
+
+    function note(): HTMLElement | null {
+      return page().querySelector<HTMLElement>('.model-note');
+    }
+
+    function choices(): HTMLButtonElement[] {
+      return Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+    }
+
+    async function choose(name: string): Promise<void> {
+      selector()!.click();
+      await settle();
+      choices()
+        .find((choice) => choice.textContent.includes(name))!
+        .click();
+      await settle();
+    }
+
+    async function ask(question = 'Ce e cu raportul?'): Promise<void> {
+      await type(question);
+      send().click();
+      await settle();
+    }
+
+    beforeEach(() => {
+      held.add(PERMISSIONS.chatChooseModel);
+    });
+
+    it('is not offered without chat.choose_model, and the question goes to the default', async () => {
+      held.delete(PERMISSIONS.chatChooseModel);
+      await shown();
+
+      expect(selector()).toBeNull();
+      await ask();
+
+      expect(sent().model).toBeUndefined();
+      expect(note()).toBeNull();
+      expect(page().querySelector('.answer .model')?.textContent.trim()).toBe('Model: Sonnet 5.5.');
+    });
+
+    it("starts on the default, named in its label, with the models in the server's order", async () => {
+      await shown();
+
+      expect(selector()!.textContent).toContain('Sonnet 5.5');
+      expect(selector()!.getAttribute('aria-label')).toBe('Modelul de chat: Sonnet 5.5');
+      selector()!.click();
+      await settle();
+
+      // Each starts with its check icon, hidden but for the chosen one.
+      expect(
+        choices().map((choice) =>
+          choice.textContent
+            .replace(/^\s*check/, '')
+            .replace(/\s+/g, ' ')
+            .trim(),
+        ),
+      ).toEqual(['Haiku 5.5', 'Sonnet 5.5 prestabilit', 'Opus 5.5']);
+      expect(choices().map((choice) => choice.getAttribute('aria-checked'))).toEqual([
+        'false',
+        'true',
+        'false',
+      ]);
+      expect(choices()[1].querySelector('mat-icon')?.classList.contains('hidden')).toBe(false);
+      expect(choices()[0].querySelector('mat-icon')?.classList.contains('hidden')).toBe(true);
+    });
+
+    it('sends the one chosen with the first question, then shows it as text', async () => {
+      api.ask.mockReturnValue(of(anAnswer({ model: OPUS })));
+      await shown();
+
+      await choose('Opus 5.5');
+      expect(selector()!.getAttribute('aria-label')).toBe('Modelul de chat: Opus 5.5');
+      await ask();
+
+      expect(sent().model).toBe(OPUS.id);
+      expect(selector()).toBeNull();
+      expect(note()?.textContent.trim()).toBe('Model: Opus 5.5');
+      const tooltip = harness.fixture.debugElement
+        .query(By.css('.model-note'))
+        .injector.get(MatTooltip);
+      expect(tooltip.message).toBe('Modelul se alege înainte de prima întrebare.');
+    });
+
+    it("sends no model with a later question, which goes to the conversation's", async () => {
+      await shown();
+      await ask();
+      await ask('Și mai departe?');
+
+      expect(sent().conversationId).toBe(CONVERSATION_ID);
+      expect(sent().model).toBeUndefined();
+    });
+
+    it('stays chosen from one new conversation to another, outside the address and the storage', async () => {
+      await shown();
+      await choose('Haiku 5.5');
+
+      await harness.navigateByUrl(`/chat/${CONVERSATION_ID}`);
+      await settle();
+      await harness.navigateByUrl('/chat');
+      await settle();
+
+      expect(selector()!.textContent).toContain('Haiku 5.5');
+      expect(TestBed.inject(Location).path()).toBe('/chat');
+      expect(localStorage.length).toBe(0);
+      expect(sessionStorage.length).toBe(0);
+    });
+
+    it("shows a saved conversation's model as text, and nothing for one from before", async () => {
+      await shown(`/chat/${CONVERSATION_ID}`);
+
+      expect(selector()).toBeNull();
+      expect(note()?.textContent.trim()).toBe('Model: Sonnet 5.5');
+
+      api.conversation.mockReturnValue(
+        of(
+          aConversation({
+            id: OTHER_CONVERSATION_ID,
+            model: null,
+            questions: [aQuestion({ model: null })],
+          }),
+        ),
+      );
+      await harness.navigateByUrl(`/chat/${OTHER_CONVERSATION_ID}`);
+      await settle();
+
+      expect(note()).toBeNull();
+      expect(page().querySelector('.answer .model')).toBeNull();
+    });
+
+    it('names a model that left the list by its id', async () => {
+      api.conversation.mockReturnValue(
+        of(aConversation({ model: { id: 'claude-opus-4-8', name: null } })),
+      );
+
+      await shown(`/chat/${CONVERSATION_ID}`);
+
+      expect(note()?.textContent.trim()).toBe('Model: claude-opus-4-8');
+    });
+
+    it('is disabled with the rest of the row when the month reached its limit', async () => {
+      api.status.mockReturnValue(of({ ...OPEN, monthlyLimitReached: true }));
+
+      await shown();
+
+      expect(selector()!.disabled).toBe(true);
+    });
+
+    it('is not there with the chat off, which lists no model', async () => {
+      api.status.mockReturnValue(of(OFF));
+
+      await shown();
+
+      expect(selector()).toBeNull();
+    });
+
+    // A 400 on model: the model left the server's list since the status was read.
+    it('says when the one chosen is no longer there, keeps the question and reads the list again', async () => {
+      api.ask.mockReturnValue(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 400,
+              error: { errors: { model: ['Not in the list.'] } },
+            }),
+        ),
+      );
+      await shown();
+      await choose('Opus 5.5');
+      api.status.mockReturnValue(of({ ...OPEN, models: [HAIKU, SONNET] }));
+
+      await ask();
+
+      expect(field().value).toBe('Ce e cu raportul?');
+      expect(page().querySelector('#kb-chat-question-error')?.textContent.trim()).toBe(
+        'Modelul ales nu mai e disponibil. Alege altul.',
+      );
+      expect(snackbar.error).not.toHaveBeenCalled();
+      expect(api.status).toHaveBeenCalledTimes(2);
+      expect(selector()!.textContent).toContain('Sonnet 5.5');
     });
   });
 

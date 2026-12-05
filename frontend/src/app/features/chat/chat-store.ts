@@ -2,12 +2,15 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { correlationIdOf, errorMessage } from '../../core/api/error-interceptor';
+import { AuthStore } from '../../core/auth/auth-store';
+import { PERMISSIONS } from '../../core/auth/permissions';
 import { problemIn } from '../../shared/models/problem-details';
 import { ChatApi } from './chat-api';
 import {
   AskChatRequest,
   ChatAnswerDto,
   ChatConversationSummaryDto,
+  ChatModelDto,
   ChatQuestionDto,
   ChatStatusDto,
 } from './models';
@@ -36,14 +39,15 @@ export interface PendingQuestion {
 
 /**
  * How a question ended, for the page: answered; refused for a reason the page already shows, the banner (409),
- * the missing conversation (404) or the field's error (400); failed, with what the snackbar says; or left behind,
- * when the person opened another conversation while waiting.
+ * the missing conversation (404) or the field's error (400), the model chosen no longer there among them; failed,
+ * with what the snackbar says; or left behind, when the person opened another conversation while waiting.
  */
 export type AskOutcome =
   | { kind: 'answered'; conversationId: string }
   | { kind: 'blocked' }
   | { kind: 'notFound' }
   | { kind: 'invalid' }
+  | { kind: 'modelGone' }
   | { kind: 'failed'; message: string; correlationId: string | null }
   | { kind: 'left' };
 
@@ -61,7 +65,7 @@ const MODEL_FAILED: Partial<Record<string, () => string>> = {
 };
 
 /** The status a 409 to a question says, until the status is read again. */
-const REFUSED: Partial<Record<string, ChatStatusDto>> = {
+const REFUSED: Partial<Record<string, Pick<ChatStatusDto, 'enabled' | 'monthlyLimitReached'>>> = {
   'Chat.TurnedOff': { enabled: false, monthlyLimitReached: false },
   'Chat.MonthlyLimitReached': { enabled: true, monthlyLimitReached: true },
 };
@@ -79,6 +83,7 @@ function saved(pending: PendingQuestion, answer: ChatAnswerDto): ChatQuestionDto
     figures: answer.figures,
     tokens: answer.tokens,
     askedAt: pending.askedAt,
+    model: answer.model,
   };
 }
 
@@ -93,6 +98,7 @@ function isNotFound(error: unknown): boolean {
 @Injectable()
 export class ChatStore {
   private readonly api = inject(ChatApi);
+  private readonly auth = inject(AuthStore);
   /** Counts the conversations opened, so an answer or a read lands only on the one still open. */
   private opened = 0;
   /** Counts the reads of the list's first page, so a page more lands only on the list it continues. */
@@ -101,6 +107,9 @@ export class ChatStore {
   private readonly status = signal<ChatStatusDto | null>(null);
   private readonly openId = signal<string | null>(null);
   private readonly openTitle = signal<string | null>(null);
+  private readonly openModel = signal<ChatModelDto | null>(null);
+  /** The model the person picked in the selector, while on the page; null for the default. */
+  private readonly chosenModel = signal<string | null>(null);
   private readonly questionList = signal<ChatQuestionDto[]>([]);
   private readonly loadState = signal<ConversationState>('new');
   private readonly waiting = signal<PendingQuestion | null>(null);
@@ -127,6 +136,8 @@ export class ChatStore {
 
   readonly conversationId = this.openId.asReadonly();
   readonly title = this.openTitle.asReadonly();
+  /** The open conversation's model, which it keeps (docs/SPEC.md §25.4); none on /chat and before group 33. */
+  readonly conversationModel = this.openModel.asReadonly();
   readonly questions = this.questionList.asReadonly();
   readonly state = this.loadState.asReadonly();
   readonly pending = this.waiting.asReadonly();
@@ -141,6 +152,30 @@ export class ChatStore {
    * conversation to another, and goes in neither the address nor the browser's storage.
    */
   readonly includeArchived = signal(false);
+
+  /** chat.choose_model, from the token: without it, the page neither shows the selector nor sends a model. */
+  readonly canChooseModel = computed(() => this.auth.has(PERMISSIONS.chatChooseModel));
+  /** The models a new conversation can take, from the status, in the server's order; none with the chat off. */
+  readonly models = computed(() => this.status()?.models ?? []);
+  readonly defaultModel = computed(() => this.status()?.defaultModel ?? null);
+  /**
+   * The selector's model (docs/SPEC.md §25.5): the default at first, then the one the person picked, kept from one
+   * new conversation to another while on the page, in neither the address nor the browser's storage. A pick no
+   * longer in the list, read again after a 400, gives way to the default.
+   */
+  readonly model = computed<ChatModelDto | null>(() => {
+    const models = this.models();
+    return (
+      models.find((model) => model.id === this.chosenModel()) ??
+      models.find((model) => model.id === this.defaultModel()) ??
+      models.at(0) ??
+      null
+    );
+  });
+
+  chooseModel(id: string): void {
+    this.chosenModel.set(id);
+  }
 
   /** Read on entry. Not listened to: it changes only when the API restarts or the month reaches the limit. */
   async readStatus(): Promise<void> {
@@ -162,6 +197,7 @@ export class ChatStore {
     const opened = ++this.opened;
     this.openId.set(id);
     this.openTitle.set(null);
+    this.openModel.set(null);
     this.questionList.set([]);
     this.waiting.set(null);
     if (id === null) {
@@ -269,8 +305,12 @@ export class ChatStore {
     };
     const id = this.openId();
     const request: AskChatRequest = { question, includeArchived: pending.includeArchived };
+    const model = this.model();
     if (id !== null) {
       request.conversationId = id;
+    } else if (this.canChooseModel() && model !== null) {
+      // Only a new conversation takes a model; a started one keeps its own (docs/SPEC.md §25.4).
+      request.model = model.id;
     }
     this.waiting.set(pending);
     try {
@@ -282,6 +322,7 @@ export class ChatStore {
       }
       this.waiting.set(null);
       this.openId.set(answer.conversationId);
+      this.openModel.set(answer.model);
       this.questionList.update((questions) => [...questions, saved(pending, answer)]);
       this.loadState.set('ready');
       void this.readConversations();
@@ -301,6 +342,7 @@ export class ChatStore {
       const conversation = await firstValueFrom(this.api.conversation(id));
       if (opened === this.opened) {
         this.openTitle.set(conversation.title);
+        this.openModel.set(conversation.model ?? null);
         this.questionList.set(conversation.questions);
         this.loadState.set('ready');
       }
@@ -333,17 +375,23 @@ export class ChatStore {
     if (!(error instanceof HttpErrorResponse) || error.status === 0 || error.status === 504) {
       return { kind: 'failed', message: TIMEOUT(), correlationId: null };
     }
-    const code = problemIn(error)?.code ?? '';
+    const problem = problemIn(error);
+    const code = problem?.code ?? '';
     const refused = REFUSED[code];
     if (error.status === 409 && refused) {
       // The banner at once, then the status as the API reads it now.
-      this.status.set(refused);
+      this.status.update((status) => ({ models: [], defaultModel: null, ...status, ...refused }));
       void this.readStatus();
       return { kind: 'blocked' };
     }
     if (error.status === 404) {
       this.notFound();
       return { kind: 'notFound' };
+    }
+    if (error.status === 400 && problem?.errors?.['model'] !== undefined) {
+      // The model chosen left the server's list: the list as it is now, and the selector on the default.
+      void this.readStatus();
+      return { kind: 'modelGone' };
     }
     if (error.status === 400) {
       return { kind: 'invalid' };

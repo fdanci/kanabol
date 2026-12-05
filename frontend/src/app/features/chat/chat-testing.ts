@@ -4,6 +4,8 @@ import {
   ChatConversationSummaryDto,
   ChatCostPeriodDto,
   ChatCostsDto,
+  ChatModelCostsDto,
+  ChatModelDto,
   ChatQuestionDto,
   ChatSourceDto,
 } from './models';
@@ -12,6 +14,11 @@ import {
 
 export const CONVERSATION_ID = '0193a3c0-0000-7000-8000-000000000001';
 export const OTHER_CONVERSATION_ID = '0193a3c0-0000-7000-8000-000000000002';
+
+/** The server's three models, Sonnet the default (docs/SPEC.md §25.1). */
+export const HAIKU: ChatModelDto = { id: 'claude-haiku-5-5', name: 'Haiku 5.5' };
+export const SONNET: ChatModelDto = { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' };
+export const OPUS: ChatModelDto = { id: 'claude-opus-5-5', name: 'Opus 5.5' };
 
 export function aSource(changes: Partial<ChatSourceDto> = {}): ChatSourceDto {
   return {
@@ -46,6 +53,7 @@ export function anAnswer(changes: Partial<ChatAnswerDto> = {}): ChatAnswerDto {
     figures: [],
     tokens: { search: 12, input: 8240, output: 312 },
     conversationId: CONVERSATION_ID,
+    model: SONNET,
     ...changes,
   };
 }
@@ -63,6 +71,7 @@ export function aQuestion(changes: Partial<ChatQuestionDto> = {}): ChatQuestionD
     figures: answer.figures,
     tokens: answer.tokens,
     askedAt: '2026-12-05T09:30:00Z',
+    model: answer.model,
     ...changes,
   };
 }
@@ -74,6 +83,7 @@ export function aConversation(changes: Partial<ChatConversationDto> = {}): ChatC
     startedAt: '2026-12-05T09:30:00Z',
     lastAskedAt: '2026-12-05T09:30:00Z',
     questions: [aQuestion()],
+    model: SONNET,
     ...changes,
   };
 }
@@ -112,6 +122,21 @@ export function aCostPeriod(changes: Partial<ChatCostPeriodDto> = {}): ChatCostP
   };
 }
 
+export function aModelCosts(changes: Partial<ChatModelCostsDto> = {}): ChatModelCostsDto {
+  return {
+    id: OPUS.id,
+    name: OPUS.name,
+    calls: 40,
+    inputTokens: 120_000,
+    outputTokens: 9_000,
+    cacheWriteTokens: 4_000,
+    cacheReadTokens: 80_000,
+    costUsd: 3.4,
+    callsWithoutCost: 0,
+    ...changes,
+  };
+}
+
 export function someCosts(changes: Partial<ChatCostsDto> = {}): ChatCostsDto {
   const december = aCostPeriod();
   return {
@@ -128,6 +153,27 @@ export function someCosts(changes: Partial<ChatCostsDto> = {}): ChatCostsDto {
       limitUsd: 10,
       reached: false,
     },
+    models: [
+      aModelCosts(),
+      aModelCosts({
+        ...SONNET,
+        calls: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheWriteTokens: 0,
+        cacheReadTokens: 0,
+        costUsd: 0,
+      }),
+      aModelCosts({
+        ...HAIKU,
+        calls: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheWriteTokens: 0,
+        cacheReadTokens: 0,
+        costUsd: 0,
+      }),
+    ],
     ...changes,
   };
 }

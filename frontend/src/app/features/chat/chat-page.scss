@@ -76,12 +76,17 @@ kb-page-header {
   }
 }
 
-.link {
+// A row, and its skeleton while the list loads.
+.link,
+.placeholder {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  box-sizing: border-box;
   height: 48px;
+}
+
+.link {
+  box-sizing: border-box;
   padding: 0 40px 0 var(--kb-space-3);
   border-radius: inherit;
   color: inherit;
@@ -105,11 +110,7 @@ kb-page-header {
 }
 
 .placeholder {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
   gap: 6px;
-  height: 48px;
   padding: 0 var(--kb-space-3);
 }
 
@@ -124,10 +125,6 @@ kb-page-header {
   p {
     margin: 0;
   }
-}
-
-.empty {
-  color: var(--kb-text-500);
 }
 
 .more {
@@ -200,7 +197,6 @@ kb-page-header {
   align-items: center;
   gap: var(--kb-space-2);
   margin: 0;
-  color: var(--kb-text-500);
 }
 
 // The answer on the left, the whole width, without a bubble.
@@ -254,10 +250,21 @@ textarea.question-field {
 }
 
 .options {
+  display: flex;
   flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--kb-space-2);
 }
 
-.count {
+// The captions in text-500: the empty list, a question's time, the conversation's model once chosen (where the
+// selector was, docs/UI_UX_SPEC.md §7.10), "prestabilit" in the models' menu, the count and the hints.
+.empty,
+.when,
+.model-note,
+.default-model,
+.count,
+.hints {
   color: var(--kb-text-500);
 }
 
@@ -289,8 +296,6 @@ textarea.question-field {
 }
 
 .hints {
-  color: var(--kb-text-500);
-
   p {
     margin: 0;
   }

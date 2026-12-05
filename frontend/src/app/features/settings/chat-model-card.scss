@@ -1,0 +1,41 @@
+:host {
+  display: block;
+}
+
+// One flat card (6.0.10), as wide as the schedule's.
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-space-2);
+  box-sizing: border-box;
+  max-width: 640px;
+  padding: var(--kb-space-6);
+  background: var(--kb-surface-0);
+  border: 1px solid var(--kb-border-200);
+  border-radius: var(--kb-radius-md);
+}
+
+h2 {
+  margin: 0;
+}
+
+.lead {
+  margin: 0;
+  color: var(--kb-text-600);
+}
+
+.kb-form-group {
+  margin-top: var(--kb-space-2);
+}
+
+// The chosen model's list prices, under the field (docs/UI_UX_SPEC.md §7.9).
+.prices {
+  margin: 6px 0 0;
+  color: var(--kb-text-600);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--kb-space-4);
+}

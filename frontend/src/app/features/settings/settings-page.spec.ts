@@ -4,7 +4,12 @@ import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { provideRouter } from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
 import { Snackbar } from '../../shared/ui/snackbar';
-import { SettingsApi, WorkScheduleChange, WorkScheduleDto } from './settings-api';
+import {
+  ChatModelSettingsDto,
+  SettingsApi,
+  WorkScheduleChange,
+  WorkScheduleDto,
+} from './settings-api';
 import { SettingsPage } from './settings-page';
 
 const WEEKDAYS: WorkScheduleDto = {
@@ -14,9 +19,13 @@ const WEEKDAYS: WorkScheduleDto = {
   timeZone: 'Europe/Bucharest',
 };
 
-/** docs/UI_UX_SPEC.md §7.9 (group 22): the page "Setări generale", its card "Program de lucru". */
+/** docs/UI_UX_SPEC.md §7.9 (group 22): the page "Setări generale", its card "Program de lucru", then "Model de chat". */
 describe('SettingsPage', () => {
-  let api: { workSchedule: ReturnType<typeof vi.fn>; saveWorkSchedule: ReturnType<typeof vi.fn> };
+  let api: {
+    workSchedule: ReturnType<typeof vi.fn>;
+    saveWorkSchedule: ReturnType<typeof vi.fn>;
+    chatModel: ReturnType<typeof vi.fn>;
+  };
   let snackbar: { show: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
   let fixture: ComponentFixture<SettingsPage>;
 
@@ -25,6 +34,10 @@ describe('SettingsPage', () => {
       workSchedule: vi.fn((): Observable<WorkScheduleDto> => of(WEEKDAYS)),
       saveWorkSchedule: vi.fn((change: WorkScheduleChange) =>
         of({ ...change, timeZone: 'Europe/Bucharest' }),
+      ),
+      // The card "Model de chat" has its own spec; here the chat is off.
+      chatModel: vi.fn((): Observable<ChatModelSettingsDto> =>
+        of({ enabled: false, models: [], defaultModel: null }),
       ),
     };
     snackbar = { show: vi.fn(), error: vi.fn() };
@@ -72,6 +85,17 @@ describe('SettingsPage', () => {
     input.dispatchEvent(new Event('input'));
     await settle();
   }
+
+  // docs/UI_UX_SPEC.md §7.9 (group 33): a second card, which reads on its own.
+  it('shows the card "Model de chat" under the schedule', async () => {
+    await shown();
+
+    expect([...page().querySelectorAll('h2')].map((title) => title.textContent.trim())).toEqual([
+      'Program de lucru',
+      'Model de chat',
+    ]);
+    expect(api.chatModel).toHaveBeenCalledTimes(1);
+  });
 
   it('shows the card with its days, its hours, the time zone to read and Salvează off', async () => {
     await shown();

@@ -1,4 +1,4 @@
-import { day, figuresLine, searchLine, tokensLine } from './chat-details';
+import { day, figuresLine, modelLine, modelName, searchLine, tokensLine } from './chat-details';
 import { ChatFiguresDto, ChatSearchDto } from './models';
 
 function aSearch(changes: Partial<ChatSearchDto> = {}): ChatSearchDto {
@@ -96,6 +96,12 @@ describe('chat details', () => {
         'Lead time și cycle time · pe luni',
       );
     });
+  });
+
+  it('names a model by its name, or by its id once it left the list', () => {
+    expect(modelName({ id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' })).toBe('Sonnet 5.5');
+    expect(modelName({ id: 'claude-opus-4-8', name: null })).toBe('claude-opus-4-8');
+    expect(modelLine({ id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' })).toBe('Model: Sonnet 5.5.');
   });
 
   it('writes the tokens with the thousands apart', () => {

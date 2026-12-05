@@ -46,11 +46,14 @@ const COLUMNS = [
   'cost',
 ];
 
+/** The models' table: the chat model's calls and tokens apart by price, and the cost (docs/SPEC.md §25.6). */
+const MODEL_COLUMNS = ['model', 'calls', 'input', 'output', 'cacheWrite', 'cacheRead', 'cost'];
+
 /**
  * "Costuri chat" (docs/UI_UX_SPEC.md §7.11, docs/SPEC.md §24.7), for chat.costs, at /chat/costs: what the calls
  * to the models cost, from GET /api/chat/costs, in the API's own period, by month or, with ?by=day, by day. Three
- * tiles of this month against the limit, the chart of each period's cost, chat and vectors stacked, and the
- * table of the periods, the newest first, with their total. An estimate from the tokens, not the bill; no CSV,
+ * tiles of this month against the limit, the chat's cost by model over the whole period (group 33), the chart of
+ * each period's cost, chat and vectors stacked, and the table of the periods, the newest first, with their total. An estimate from the tokens, not the bill; no CSV,
  * no cost by person. It works with the chat off.
  */
 @Component({
@@ -85,6 +88,7 @@ export class ChatCostsPage {
   protected readonly stepLabel = $localize`Perioada`;
   protected readonly loadFailed = $localize`Nu am putut încărca costurile.`;
   protected readonly columns = COLUMNS;
+  protected readonly modelColumns = MODEL_COLUMNS;
   protected readonly money = money;
   protected readonly count = count;
 
@@ -95,6 +99,13 @@ export class ChatCostsPage {
   protected readonly chartTitle = computed(() =>
     this.by() === 'Day' ? $localize`Cost pe zile` : $localize`Cost pe luni`,
   );
+  protected readonly modelsTitle = computed(() =>
+    this.by() === 'Day'
+      ? $localize`Pe modele, luna aceasta`
+      : $localize`Pe modele, în ultimele 12 luni`,
+  );
+  /** As the API orders them: the most expensive first, then the server's order, then those outside it. */
+  protected readonly models = computed(() => this.costs()?.models ?? []);
   protected readonly tableTitle = computed(() =>
     this.by() === 'Day' ? $localize`Pe zile` : $localize`Pe luni`,
   );

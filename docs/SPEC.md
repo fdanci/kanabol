@@ -1464,15 +1464,15 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 - **Câmpul** ia 1–1000 de caractere (§20.1). `Enter` trimite, iar `Shift+Enter` face rând nou (decis 2026-12-04), deși comentariile trimit cu `Ctrl+Enter`. Un text doar cu spații nu se trimite. Sub câmp stă mereu „Fiecare întrebare e de sine stătătoare: chat-ul nu ține minte ce ai întrebat înainte.” (decis 2026-12-04), pentru că la model nu pleacă istoricul (§23.1).
 - **Răspunsul nu curge pe ecran** (decis 2026-12-04): cât se așteaptă, „Caută în task-uri…”, apoi răspunsul întreg. Curgerea e în grupul 30. Cât se așteaptă, nu se poate trimite altă întrebare.
-- **Conversația:** pe `/chat` întrebarea pleacă fără `conversationId`, iar după răspuns adresa devine `/chat/:id`, cu id-ul din răspuns, fără o intrare nouă în istoricul browserului. Pe `/chat/:id` pleacă cu id-ul ei. Lista conversațiilor se recitește după fiecare răspuns, pentru că ordinea ei e a ultimei întrebări (§23.1).
+- **Conversația:** pe `/chat` întrebarea pleacă fără `conversationId`, cu modelul din selector pentru cine are `chat.choose_model` (§25.5), iar după răspuns adresa devine `/chat/:id`, cu id-ul din răspuns, fără o intrare nouă în istoricul browserului. Pe `/chat/:id` pleacă cu id-ul ei. Lista conversațiilor se recitește după fiecare răspuns, pentru că ordinea ei e a ultimei întrebări (§23.1).
 - **Cele patru rezultate** (`outcome`, §20.4): `Answered`, cu textul; `CutShort`, cu începutul lui și o notă că a fost tăiat; `RoundLimit` și `Refused`, fără text, fiecare cu nota lui. O întrebare salvată se arată la fel, din conversația citită.
 - **Textul răspunsului e Markdown de bază**, randat prin `kb-markdown`, ca descrierile (§16): modelul scrie din texte puse de oameni, deci nimic din răspuns nu ajunge în pagină ca HTML.
-- **Erorile:** 409 `Chat.TurnedOff` și `Chat.MonthlyLimitReached` aduc banner-ul (§24.2); 404 `Chat.ConversationNotFound` arată conversația negăsită (§24.6); 400 arată mesajul validării la câmp; 503 (`Chat.ModelFailed`, `Search.ModelFailed`), 504 de la nginx (§24.8) și o rețea căzută dau un mesaj cu „Încearcă din nou”. **La orice eroare întrebarea rămâne în câmp**, ca omul să n-o scrie din nou, iar conversația nu primește nimic, pentru că API-ul n-a salvat nimic (§23.1).
+- **Erorile:** 409 `Chat.TurnedOff` și `Chat.MonthlyLimitReached` aduc banner-ul (§24.2); 404 `Chat.ConversationNotFound` arată conversația negăsită (§24.6); 400 arată mesajul validării la câmp, iar unul pe `model` spune că modelul ales nu mai e disponibil și citește din nou starea (§25.5); 503 (`Chat.ModelFailed`, `Search.ModelFailed`), 504 de la nginx (§24.8) și o rețea căzută dau un mesaj cu „Încearcă din nou”. **La orice eroare întrebarea rămâne în câmp**, ca omul să n-o scrie din nou, iar conversația nu primește nimic, pentru că API-ul n-a salvat nimic (§23.1).
 
 ### 24.4 Sub răspuns
 
 - **Sursele, mereu** (decis 2026-12-04): fiecare cu cheia și titlul, cum au fost date (§23.1). Click pe una deschide panoul task-ului (`openTaskPanel`), ca în rapoarte. Panoul citește task-ul prin API-ul task-urilor, cu accesul lui (§4.4): `chat.use` citește prin chat peste toate proiectele (§21.3), dar nu deschide un task pe care omul nu-l vede altfel; panoul spune atunci ce spune oriunde.
-- **„Cum a căutat”**, închis la început (decis 2026-12-04): căutările (`searches`), cu textul și filtrele fiecăreia, cifrele cerute (`figures`), cu filtrele lor, și tokenii (`tokens`). **Fără bani**: costul nu e în răspuns și nici în conversația citită (§23.2).
+- **„Cum a căutat”**, închis la început (decis 2026-12-04): căutările (`searches`), cu textul și filtrele fiecăreia, cifrele cerute (`figures`), cu filtrele lor, modelul care a răspuns (`model`, din grupul 33, §25.5) și tokenii (`tokens`). **Fără bani**: costul nu e în răspuns și nici în conversația citită (§23.2).
 
 ### 24.5 „Și arhivatele”
 
@@ -1492,7 +1492,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 ### 24.7 Pagina de costuri
 
 - **Citește `GET /api/chat/costs`** (§23.4), cu `chat.costs`. Merge și cu chat-ul oprit.
-- **Ce arată** (decis 2026-12-04): sus, trei cifre ale lunii curente, din `currentMonth`: cât a costat, limita și cât a rămas până la ea, niciodată sub zero; fără limită pusă, limita și restul nu au valoare. Apoi un grafic cu bare pe perioade (`kb-chart`, în `@defer`, ca la rapoarte), tabelul perioadelor, cu chat-ul, căutarea și vectorizarea, apelurile, tokenii și dolarii lor, și nota „estimare din tokeni, nu factura” (§23.3). Apelurile fără cost (`callsWithoutCost`) se spun, ca dolarii să nu pară întregi.
+- **Ce arată** (decis 2026-12-04): sus, trei cifre ale lunii curente, din `currentMonth`: cât a costat, limita și cât a rămas până la ea, niciodată sub zero; fără limită pusă, limita și restul nu au valoare. Apoi un grafic cu bare pe perioade (`kb-chart`, în `@defer`, ca la rapoarte), tabelul perioadelor, cu chat-ul, căutarea și vectorizarea, apelurile, tokenii și dolarii lor, și nota „estimare din tokeni, nu factura” (§23.3). Din grupul 33, între note și grafic, chat-ul pe modele, pe toată perioada (`models`, §25.6). Apelurile fără cost (`callsWithoutCost`) se spun, ca dolarii să nu pară întregi.
 - **Comutatorul luni/zile** trimite `by` și stă în adresă (`?by=day`); pe luni, implicit, adresa rămâne fără el. Perioada e cea implicită a API-ului: ultimele 12 luni, sau luna curentă pe zile.
 - **Fără export CSV** (decis 2026-12-04) și fără costul pe om (§23.4).
 
@@ -1504,7 +1504,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 ### 24.9 Ce nu face
 
-- **Nu trimite istoricul** și nu spune cine întreabă (§23.1): pagina trimite doar întrebarea, „și arhivatele” și conversația.
+- **Nu trimite istoricul** și nu spune cine întreabă (§23.1): pagina trimite doar întrebarea, „și arhivatele”, conversația și, la una nouă, modelul ales (§25.5).
 - **Nu arată bani pe pagina de chat** (§23.2) și nu arată costul pe om (§23.4).
 - **Nu curge răspunsul** și nu are întrebări de exemplu (§24.3, §24.6).
 - **Nu ascultă hub-ul** (§24.6).

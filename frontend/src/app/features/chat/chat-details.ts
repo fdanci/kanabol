@@ -1,4 +1,10 @@
-import { ChatFiguresDto, ChatFiguresKind, ChatSearchDto, ChatTokensDto } from './models';
+import {
+  ChatFiguresDto,
+  ChatFiguresKind,
+  ChatModelDto,
+  ChatSearchDto,
+  ChatTokensDto,
+} from './models';
 
 /** "Cum a căutat" (docs/UI_UX_SPEC.md §7.10): each search and each report in one line, and the tokens. No money. */
 
@@ -79,6 +85,16 @@ export function figuresLine(figures: ChatFiguresDto): string {
     parts.push($localize`pe luni`);
   }
   return parts.join(' · ');
+}
+
+/** A model's name, or its id once it left the server's list (docs/SPEC.md §25.4). */
+export function modelName(model: Pick<ChatModelDto, 'id' | 'name'>): string {
+  return model.name ?? model.id;
+}
+
+/** Model: Sonnet 5.5., the model that answered the question (group 33). */
+export function modelLine(model: ChatModelDto): string {
+  return $localize`Model: ${modelName(model)}:model:.`;
 }
 
 /** Tokeni: 12 la căutare, 8.240 citiți, 312 scriși. */

@@ -134,10 +134,13 @@ ul {
   }
 }
 
+// The model and the tokens, one line each, apart from the lists above them.
+.model,
 .tokens {
   margin: var(--kb-space-2) 0 0;
 }
 
-.details > .tokens:first-child {
+.model + .tokens,
+.details > :is(.model, .tokens):first-child {
   margin-top: 0;
 }

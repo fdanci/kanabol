@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { openTaskPanel } from '../../shared/task-panel';
 import { Chip } from '../../shared/ui/chip';
 import { Markdown } from '../../shared/ui/markdown';
-import { figuresLine, searchLine, tokensLine } from './chat-details';
+import { figuresLine, modelLine, searchLine, tokensLine } from './chat-details';
 import { ChatQuestionDto } from './models';
 
 let nextId = 0;
@@ -12,7 +12,7 @@ let nextId = 0;
 /**
  * An answer (docs/UI_UX_SPEC.md §7.10, docs/SPEC.md §24.3 and §24.4): its text through kb-markdown, the note of an
  * answer that isn't whole, its sources, always, each opening the task's panel, and "Cum a căutat", closed at
- * first, with the searches, the figures and the tokens. No money.
+ * first, with the searches, the figures, the model that answered (group 33) and the tokens. No money.
  */
 @Component({
   selector: 'kb-chat-answer',
@@ -98,6 +98,9 @@ let nextId = 0;
           }
         </ul>
       }
+      @if (model(); as model) {
+        <p class="model">{{ model }}</p>
+      }
       <p class="tokens">{{ tokens() }}</p>
     </div>
   `,
@@ -117,6 +120,11 @@ export class ChatAnswer {
   );
   protected readonly searches = computed(() => this.question().searches.map(searchLine));
   protected readonly figures = computed(() => this.question().figures.map(figuresLine));
+  /** The model that answered, which anyone who sees the answer sees; none before group 33. */
+  protected readonly model = computed(() => {
+    const model = this.question().model;
+    return model ? modelLine(model) : null;
+  });
   protected readonly tokens = computed(() => tokensLine(this.question().tokens));
 
   /** The task's panel, which reads it with the person's own access (docs/SPEC.md §24.4). */

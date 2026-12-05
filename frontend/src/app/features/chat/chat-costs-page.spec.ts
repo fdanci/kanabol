@@ -8,7 +8,7 @@ import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
 import { CHART_RENDERER, ChartHandle } from '../../shared/ui/chart';
 import { ChatApi } from './chat-api';
 import { ChatCostsPage } from './chat-costs-page';
-import { aCostPeriod, someCosts } from './chat-testing';
+import { HAIKU, SONNET, aCostPeriod, aModelCosts, someCosts } from './chat-testing';
 import { ChatCostStep, ChatCostsDto } from './models';
 
 @Component({ changeDetection: ChangeDetectionStrategy.OnPush, template: `` })
@@ -55,7 +55,7 @@ function twoMonths(changes: Partial<ChatCostsDto> = {}): ChatCostsDto {
   });
 }
 
-/** docs/UI_UX_SPEC.md §7.11: the tiles of this month, the chart and the table, by month or by day. */
+/** docs/UI_UX_SPEC.md §7.11: the tiles of this month, the models, the chart and the table, by month or by day. */
 describe('ChatCostsPage', () => {
   let api: { costs: ReturnType<typeof vi.fn<(by: ChatCostStep) => Observable<ChatCostsDto>>> };
   let charts: ChartConfiguration<'bar'>[];
@@ -109,8 +109,13 @@ describe('ChatCostsPage', () => {
     );
   }
 
+  /** The periods' table, each row's cells joined. */
   function rows(page: HTMLElement): string[] {
-    return [...page.querySelectorAll('table tr')].map((row) =>
+    return table(page, 'periods');
+  }
+
+  function table(page: HTMLElement, name: 'periods' | 'models'): string[] {
+    return [...page.querySelectorAll(`table.${name} tr`)].map((row) =>
       [...row.querySelectorAll('th, td')].map((cell) => text(cell)).join(' | '),
     );
   }
@@ -137,7 +142,7 @@ describe('ChatCostsPage', () => {
 
     expect(api.costs).toHaveBeenCalledExactlyOnceWith('Month');
     expect(current(page)).toBe('Pe luni');
-    expect(titles(page)).toEqual(['Cost pe luni', 'Pe luni']);
+    expect(titles(page)).toEqual(['Pe modele, în ultimele 12 luni', 'Cost pe luni', 'Pe luni']);
   });
 
   it('reads them by day with ?by=day', async () => {
@@ -153,7 +158,7 @@ describe('ChatCostsPage', () => {
 
     expect(api.costs).toHaveBeenCalledExactlyOnceWith('Day');
     expect(current(page)).toBe('Pe zile');
-    expect(titles(page)).toEqual(['Cost pe zile', 'Pe zile']);
+    expect(titles(page)).toEqual(['Pe modele, luna aceasta', 'Cost pe zile', 'Pe zile']);
     expect(rows(page)[1]).toMatch(/^5 dec\. 2026 \| /);
     expect(charts.at(-1)?.data.labels).toEqual(['5 dec.']);
   });
@@ -257,7 +262,60 @@ describe('ChatCostsPage', () => {
       'noiembrie 2026 | 10 | 30.000 | 2.000 | 1.000 | 20.000 | 100 | 500 | 1,70 USD',
       'Total | 50 | 150.000 | 11.000 | 5.000 | 100.000 | 1.000 | 15.500 | 5,12 USD',
     ]);
-    expect(page.querySelector('.note')).toBeNull();
+    expect(page.querySelector('.without-cost')).toBeNull();
+  });
+
+  // docs/UI_UX_SPEC.md §7.11 (group 33): the chat by model over the whole period, as the API orders them.
+  it('lists the chat by model, as the API orders them, with the total of the chat', async () => {
+    api.costs.mockReturnValue(
+      of(
+        twoMonths({
+          models: [
+            aModelCosts(),
+            aModelCosts({
+              ...SONNET,
+              calls: 10,
+              inputTokens: 30_000,
+              outputTokens: 2_000,
+              cacheWriteTokens: 1_000,
+              cacheReadTokens: 20_000,
+              costUsd: 1.2,
+            }),
+            aModelCosts({
+              ...HAIKU,
+              calls: 0,
+              inputTokens: 0,
+              outputTokens: 0,
+              cacheWriteTokens: 0,
+              cacheReadTokens: 0,
+              costUsd: 0,
+            }),
+          ],
+        }),
+      ),
+    );
+    const page = await open();
+
+    expect(table(page, 'models')).toEqual([
+      'Model | Apeluri | Intrare | Ieșire | Scriși în cache | Citiți din cache | Cost',
+      'Opus 5.5 | 40 | 120.000 | 9.000 | 4.000 | 80.000 | 3,40 USD',
+      'Sonnet 5.5 | 10 | 30.000 | 2.000 | 1.000 | 20.000 | 1,20 USD',
+      'Haiku 5.5 | 0 | 0 | 0 | 0 | 0 | 0,00 USD',
+      'Total chat | 50 | 150.000 | 11.000 | 5.000 | 100.000 | 4,60 USD',
+    ]);
+    expect(text(page.querySelector('.models-note'))).toBe(
+      'Căutarea și vectorizarea folosesc alt model și nu intră aici.',
+    );
+  });
+
+  it('names a model that left the list by its id, in the mono font', async () => {
+    api.costs.mockReturnValue(
+      of(twoMonths({ models: [aModelCosts({ id: 'claude-opus-4-8', name: null })] })),
+    );
+    const page = await open();
+
+    const cell = page.querySelector('table.models td .kb-mono');
+    expect(text(cell)).toBe('claude-opus-4-8');
   });
 
   it('says how many calls from before the prices have no cost', async () => {
@@ -265,7 +323,7 @@ describe('ChatCostsPage', () => {
     api.costs.mockReturnValue(of({ ...costs, total: { ...costs.total, callsWithoutCost: 3 } }));
     const page = await open();
 
-    expect(text(page.querySelector('.note'))).toBe(
+    expect(text(page.querySelector('.without-cost'))).toBe(
       '3 apeluri de dinainte de prețuri au tokeni, dar n-au cost.',
     );
   });
@@ -292,6 +350,7 @@ describe('ChatCostsPage', () => {
     expect(page.querySelector('kb-chart')).toBeNull();
     expect(charts).toEqual([]);
     expect(rows(page)[1]).toBe('decembrie 2026 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0,00 USD');
+    expect(table(page, 'models').at(-1)).toBe('Total chat | 0 | 0 | 0 | 0 | 0 | 0,00 USD');
   });
 
   it('shows the skeleton while it reads', async () => {
@@ -333,7 +392,7 @@ describe('ChatCostsPage', () => {
     months.complete();
     await settle();
 
-    expect(titles(page)).toEqual(['Cost pe zile', 'Pe zile']);
+    expect(titles(page)).toEqual(['Pe modele, luna aceasta', 'Cost pe zile', 'Pe zile']);
     expect(rows(page)).toHaveLength(3);
     expect(rows(page)[1]).toMatch(/^5 dec\. 2026 \| /);
   });
