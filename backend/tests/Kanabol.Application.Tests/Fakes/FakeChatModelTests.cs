@@ -19,7 +19,7 @@ public sealed class FakeChatModelTests
     private static ChatRequest Asking(params ChatMessage[] messages) => AskingModel(FakeChatModel.DefaultId, messages);
 
     private static ChatRequest AskingModel(string model, params ChatMessage[] messages) =>
-        new(model, FakeChatModel.DefaultEffort, "Răspunzi doar din ce întorc uneltele.", messages, [_searchTool]);
+        new(model, FakeChatModel.DefaultEffort, "Răspunzi doar din ce întorc uneltele.", [], messages, [_searchTool]);
 
     private static ChatMessage.FromPerson Question(string text = "Avem un task despre parole?") => new(text);
 
@@ -140,17 +140,59 @@ public sealed class FakeChatModelTests
         again.Should().BeEquivalentTo(new { CacheWriteTokens = 0, CacheReadTokens = prefix });
     }
 
+    // SPEC section 26.7: the history is read like the rest of what the model reads, so it costs at the input price.
+    [Fact]
+    public async Task Ask_CountsTheHistoryAsInput()
+    {
+        var model = new FakeChatModel().Answer("Unu.").Answer("Doi.");
+        var alone = Asking(Question());
+        var withHistory = Asking(Question()) with { History = [new ChatTurn("Avem un task despre conturi?", "Da, DEMO-30.")] };
+
+        var first = await model.AskAsync(alone, CancellationToken.None);
+        var second = await model.AskAsync(withHistory, CancellationToken.None);
+
+        FakeChatModel.HistoryTokensOf(withHistory).Should().Be(FakeChatModel.TokensOf("Avem un task despre conturi?") + FakeChatModel.TokensOf("Da, DEMO-30."));
+        second.InputTokens.Should().Be(first.InputTokens + FakeChatModel.HistoryTokensOf(withHistory));
+    }
+
+    // As the provider does with the second mark AnthropicChatModel puts at the end of the history: the question's next
+    // rounds read the whole history, and the conversation's next question reads the turns it starts with and writes
+    // its new one; a request without history makes no entry of its own.
+    [Fact]
+    public async Task Caching_TheHistoryIsWrittenAfterTheInstructions_ThenReadUpToWhereTheNextRequestDiffers()
+    {
+        var model = new FakeChatModel().Caching().Answer("Unu.").Answer("Doi.").Answer("Trei.").Answer("Patru.");
+        await model.AskAsync(Asking(Question()), CancellationToken.None);
+        ChatTurn[] turns = [new("Avem un task despre parole?", "Da, DEMO-11."), new("Și despre conturi?", "Da, DEMO-30.")];
+        var second = Asking(Question("Și despre conturi?")) with { History = turns[..1] };
+        var third = Asking(Question("Care e mai vechi?")) with { History = turns };
+        var prefix = FakeChatModel.PrefixTokensOf(second);
+        var firstTurn = FakeChatModel.HistoryTokensOf(second);
+
+        var written = await model.AskAsync(second, CancellationToken.None);
+        var read = await model.AskAsync(second, CancellationToken.None);
+        var grown = await model.AskAsync(third, CancellationToken.None);
+
+        written.Should().BeEquivalentTo(new { CacheReadTokens = prefix, CacheWriteTokens = firstTurn });
+        read.Should().BeEquivalentTo(new { CacheReadTokens = prefix + firstTurn, CacheWriteTokens = 0 });
+        grown.Should().BeEquivalentTo(new { CacheReadTokens = prefix + firstTurn, CacheWriteTokens = FakeChatModel.HistoryTokensOf(third) - firstTurn });
+        grown.InputTokens.Should().Be(FakeChatModel.TokensOf("Care e mai vechi?"), "only the question is read at the input price");
+    }
+
     [Fact]
     public async Task Ask_KeepsEachRequestAsItCame_EvenIfItsListChangesLater()
     {
         var model = new FakeChatModel().Answer("Nu am găsit nimic.");
         List<ChatMessage> messages = [Question("Prima întrebare")];
+        List<ChatTurn> history = [new("Întrebarea de dinainte", "Răspunsul de dinainte.")];
 
-        await model.AskAsync(new ChatRequest(FakeChatModel.DefaultId, "high", "Instrucțiuni", messages, [_searchTool]), CancellationToken.None);
+        await model.AskAsync(new ChatRequest(FakeChatModel.DefaultId, "high", "Instrucțiuni", history, messages, [_searchTool]), CancellationToken.None);
         messages.Add(Question("Adăugat după apel"));
+        history.Add(new("Adăugată după apel", "Și ea."));
 
         var kept = model.Calls.Should().ContainSingle().Subject;
         kept.Should().BeEquivalentTo(new { Model = FakeChatModel.DefaultId, Effort = "high", Instructions = "Instrucțiuni" });
+        kept.History.Should().Equal(new ChatTurn("Întrebarea de dinainte", "Răspunsul de dinainte."));
         kept.Messages.Should().ContainSingle().Which.Should().Be(Question("Prima întrebare"));
         kept.Tools.Should().Equal(_searchTool);
     }

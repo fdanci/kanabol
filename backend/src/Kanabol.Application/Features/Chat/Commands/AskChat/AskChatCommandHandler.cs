@@ -27,7 +27,9 @@ namespace Kanabol.Application.Features.Chat.Commands.AskChat;
 /// don't reach the model (SPEC section 22): the question and every tool's result go to it with aliases, and the
 /// arguments of its calls and its answer come back with the names. The logs hold numbers and the tools' own names,
 /// never a text. An answered question is saved with what its asker got, however it ended, in the conversation named
-/// or in a new one (SPEC section 23.1); each question still goes to the model alone, and a failure saves nothing.
+/// or in a new one (SPEC section 23.1), and a failure saves nothing. A question in a started conversation goes to the
+/// model after the conversation's last HistoryQuestions questions with their answers, as context, under the same
+/// aliases (section 26.7); the sources and the figures still come only from this question's tools.
 /// The saved question keeps the sum of what its calls cost (section 23.2); the calls' rows don't point to it. Once
 /// this month's calls reach Chat:MonthlyLimitUsd, a question is refused before anything (section 23.5). Every round
 /// goes to one model of Chat:Models (section 25.3): the one chosen for a new conversation, with chat.choose_model, or
@@ -45,6 +47,9 @@ public sealed class AskChatCommandHandler(
     ICurrentUser currentUser,
     ILogger<AskChatCommandHandler> logger) : ICommandHandler<AskChatCommand, ChatAnswerDto>
 {
+    /// <summary>How many of a conversation's last questions go to the model before a new one (SPEC section 26.7).</summary>
+    public const int HistoryQuestions = 5;
+
     private const string UnknownTool = "unknown";
 
     public async Task<Result<ChatAnswerDto>> Handle(AskChatCommand command, CancellationToken ct)
@@ -111,9 +116,12 @@ public sealed class AskChatCommandHandler(
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.UtcNow, schedule.Value.Zone()).DateTime);
         var instructions = ChatInstructions.For(today);
 
-        // People's names stay here (SPEC section 22): the model gets an alias in place of each, in the question and in
-        // every tool's result, and the tools and the person get the names back. The tools know nothing of it.
+        // People's names stay here (SPEC section 22): the model gets an alias in place of each, in the history, the
+        // question and every tool's result, and the tools and the person get the names back. The tools know nothing of
+        // it. The history is hidden first, oldest first, so the aliases are numbered from the start of the request.
+        var earlier = conversation is null ? [] : await Earlier(conversation.Id, ct);
         var aliases = new ChatAliases(await db.Users.Select(user => user.DisplayName).ToListAsync(ct));
+        List<ChatTurn> history = [.. earlier.Select(turn => new ChatTurn(aliases.Hide(turn.Question), aliases.Hide(turn.Answer)))];
         List<ChatMessage> messages = [new ChatMessage.FromPerson(aliases.Hide(command.Question))];
         List<ChatTool> offered = [.. tools.Select(tool => tool.Definition)];
         var byName = tools.ToDictionary(tool => tool.Definition.Name, StringComparer.Ordinal);
@@ -127,7 +135,7 @@ public sealed class AskChatCommandHandler(
             ChatReply reply;
             try
             {
-                reply = await model.AskAsync(new ChatRequest(chosen.Id, chosen.Effort, instructions, messages, offered), ct);
+                reply = await model.AskAsync(new ChatRequest(chosen.Id, chosen.Effort, instructions, history, messages, offered), ct);
             }
             catch (ChatFailedException failure)
             {
@@ -173,7 +181,7 @@ public sealed class AskChatCommandHandler(
                 var cost = chatCost + runs.Sum(run => run.SearchCostUsd);
                 conversation = await Save(conversation, command, chosen.Id, text, ended, sources, searches, figures, tokens, cost, askedAt, ct);
                 logger.LogInformation(
-                    "The chat ended as {Outcome} on {Model} after {RoundCount} tool rounds, {SearchCount} searches and {FigureCount} calls for figures, with {InputTokens} tokens read, {CacheReadTokens} of them from the prompt cache and {CacheWriteTokens} into it, and {OutputTokens} written, {SearchTokens} for the searches, costing {CostUsd} dollars, {SourceCount} sources, in {ElapsedMs:0} ms; tools asked for: {ToolCalls}; {AliasCount} names went as aliases",
+                    "The chat ended as {Outcome} on {Model} after {RoundCount} tool rounds, {SearchCount} searches and {FigureCount} calls for figures, with {InputTokens} tokens read, {CacheReadTokens} of them from the prompt cache and {CacheWriteTokens} into it, and {OutputTokens} written, {SearchTokens} for the searches, costing {CostUsd} dollars, {SourceCount} sources, in {ElapsedMs:0} ms, after {HistoryCount} earlier questions; tools asked for: {ToolCalls}; {AliasCount} names went as aliases",
                     ended,
                     chosen.Id,
                     rounds,
@@ -187,6 +195,7 @@ public sealed class AskChatCommandHandler(
                     cost,
                     sources.Count,
                     Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                    history.Count,
                     string.Join(' ', asked.OrderBy(tool => tool.Key, StringComparer.Ordinal).Select(tool => $"{tool.Key}:{tool.Value}")),
                     aliases.Count);
                 return new ChatAnswerDto(text, ended, sources, searches, figures, tokens, conversation.Id, new ChatModelDto(chosen.Id, chosen.Name));
@@ -222,6 +231,24 @@ public sealed class AskChatCommandHandler(
             messages.Add(new ChatMessage.FromModel(reply));
             messages.Add(new ChatMessage.ToolResults(results));
         }
+    }
+
+    /// <summary>
+    /// The conversation's last HistoryQuestions questions, oldest first, as their asker wrote and got them, the names
+    /// included (SPEC section 26.7). One without text, a round limit or a refusal, takes its place among them and
+    /// doesn't go; a cut answer goes with its start. Nothing else of a question goes: no search, figure or source.
+    /// </summary>
+    private async Task<List<ChatTurn>> Earlier(Guid conversationId, CancellationToken ct)
+    {
+        var last = await db.ChatQuestions
+            .Where(question => question.ConversationId == conversationId)
+            .OrderByDescending(question => question.AskedAt)
+            .ThenByDescending(question => question.Id)
+            .Take(HistoryQuestions)
+            .Select(question => new ChatTurn(question.Question, question.Answer))
+            .ToListAsync(ct);
+        last.Reverse();
+        return [.. last.Where(turn => turn.Answer.Length > 0)];
     }
 
     /// <summary>

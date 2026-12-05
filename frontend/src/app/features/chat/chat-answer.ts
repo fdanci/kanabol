@@ -4,15 +4,16 @@ import { Router } from '@angular/router';
 import { openTaskPanel } from '../../shared/task-panel';
 import { Chip } from '../../shared/ui/chip';
 import { Markdown } from '../../shared/ui/markdown';
-import { figuresLine, modelLine, searchLine, tokensLine } from './chat-details';
+import { figuresLine, foundInLine, modelLine, searchLine, tokensLine } from './chat-details';
 import { ChatQuestionDto } from './models';
 
 let nextId = 0;
 
 /**
  * An answer (docs/UI_UX_SPEC.md §7.10, docs/SPEC.md §24.3 and §24.4): its text through kb-markdown, the note of an
- * answer that isn't whole, its sources, always, each opening the task's panel, and "Cum a căutat", closed at
- * first, with the searches, the figures, the model that answered (group 33) and the tokens. No money.
+ * answer that isn't whole, its sources, always, each opening the task's panel, with where it was found when a
+ * comment or a file matched (group 30), and "Cum a căutat", closed at first, with the searches, the figures, the
+ * model that answered (group 33) and the tokens. No money.
  */
 @Component({
   selector: 'kb-chat-answer',
@@ -53,12 +54,29 @@ let nextId = 0;
           <ul [attr.aria-labelledby]="id + '-sources'">
             @for (source of question().sources; track source.id) {
               <li>
-                <button type="button" class="source" (click)="open(source.key)">
+                <button
+                  type="button"
+                  class="source"
+                  [class.found]="source.foundIn"
+                  (click)="open(source.key)"
+                >
                   <span class="key">{{ source.key }}</span>
-                  <span class="title" [matTooltip]="source.title">{{ source.title }}</span>
-                  <span class="kb-caption project">{{ source.projectName }}</span>
-                  @if (source.archived) {
-                    <kb-chip kind="archived" i18n>Arhivat</kb-chip>
+                  <span class="line">
+                    <span class="title" [matTooltip]="source.title">{{ source.title }}</span>
+                    <span class="kb-caption project">{{ source.projectName }}</span>
+                    @if (source.archived) {
+                      <kb-chip kind="archived" i18n>Arhivat</kb-chip>
+                    }
+                  </span>
+                  @if (source.foundIn; as foundIn) {
+                    <span class="kb-caption where">
+                      <span class="material-symbols-outlined" aria-hidden="true">{{
+                        foundIn.kind === 'File' ? 'attach_file' : 'chat_bubble'
+                      }}</span>
+                      <span class="where-text" [matTooltip]="foundInLine(foundIn)">{{
+                        foundInLine(foundIn)
+                      }}</span>
+                    </span>
                   }
                 </button>
               </li>
@@ -126,6 +144,7 @@ export class ChatAnswer {
     return model ? modelLine(model) : null;
   });
   protected readonly tokens = computed(() => tokensLine(this.question().tokens));
+  protected readonly foundInLine = foundInLine;
 
   /** The task's panel, which reads it with the person's own access (docs/SPEC.md §24.4). */
   protected open(key: string): void {

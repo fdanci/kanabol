@@ -158,6 +158,8 @@ export class ChatStore {
   /** The models a new conversation can take, from the status, in the server's order; none with the chat off. */
   readonly models = computed(() => this.status()?.models ?? []);
   readonly defaultModel = computed(() => this.status()?.defaultModel ?? null);
+  /** Whether the search reads the tasks' files too (docs/SPEC.md §26.6), for a new conversation's text. */
+  readonly filesInSearch = computed(() => this.status()?.filesInSearch ?? false);
   /**
    * The selector's model (docs/SPEC.md §25.5): the default at first, then the one the person picked, kept from one
    * new conversation to another while on the page, in neither the address nor the browser's storage. A pick no
@@ -380,7 +382,13 @@ export class ChatStore {
     const refused = REFUSED[code];
     if (error.status === 409 && refused) {
       // The banner at once, then the status as the API reads it now.
-      this.status.update((status) => ({ models: [], defaultModel: null, ...status, ...refused }));
+      this.status.update((status) => ({
+        models: [],
+        defaultModel: null,
+        filesInSearch: false,
+        ...status,
+        ...refused,
+      }));
       void this.readStatus();
       return { kind: 'blocked' };
     }

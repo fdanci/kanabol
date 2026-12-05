@@ -67,6 +67,48 @@ describe('ChatAnswer', () => {
       ]);
     });
 
+    // Group 30: a second line under the title, in its row, which grows from 28px to 44px.
+    it('say where a task was found when a comment or a file matched, and nothing for its own text', async () => {
+      const element = await shown(
+        aQuestion({
+          sources: [
+            aSource(),
+            aSource({
+              id: 's2',
+              key: 'SUP-4',
+              foundIn: {
+                kind: 'Comment',
+                author: 'Dan Ionescu',
+                at: '2026-11-12T10:00:00Z',
+                fileName: null,
+              },
+            }),
+            aSource({
+              id: 's3',
+              key: 'FAC-8',
+              foundIn: { kind: 'File', author: null, at: null, fileName: 'format-extras.pdf' },
+            }),
+          ],
+        }),
+      );
+
+      const rows = [...element.querySelectorAll<HTMLButtonElement>('button.source')];
+      expect(
+        rows.map((row) => [
+          row.classList.contains('found'),
+          row.querySelector('.where .material-symbols-outlined')?.textContent.trim() ?? null,
+          row.querySelector('.where-text')?.textContent.trim() ?? null,
+        ]),
+      ).toEqual([
+        [false, null, null],
+        [true, 'chat_bubble', 'Într-un comentariu · Dan Ionescu · 12.11.2026'],
+        [true, 'attach_file', 'În fișierul format-extras.pdf'],
+      ]);
+      expect(rows[2].textContent).toContain('În fișierul format-extras.pdf');
+      expect(getComputedStyle(rows[0]).height).toBe('28px');
+      expect(getComputedStyle(rows[2]).height).toBe('44px');
+    });
+
     it('open the task panel, as in the reports', async () => {
       const element = await shown(aQuestion());
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);

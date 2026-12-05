@@ -148,10 +148,17 @@
           @if (store.questions().length === 0 && !store.pending()) {
             <!-- No example questions yet: they come once the chat is done (docs/SPEC.md §24.6). -->
             <kb-empty-state class="start" icon="forum" [title]="startTitle">
-              <p i18n>
-                Chat-ul caută în task-urile tuturor proiectelor și îți arată pe ce task-uri se
-                sprijină răspunsul.
-              </p>
+              @if (store.filesInSearch()) {
+                <p i18n>
+                  Chat-ul caută în task-urile tuturor proiectelor, cu comentariile și fișierele lor,
+                  și îți arată pe ce task-uri se sprijină răspunsul.
+                </p>
+              } @else {
+                <p i18n>
+                  Chat-ul caută în task-urile tuturor proiectelor, cu comentariile lor, și îți arată
+                  pe ce task-uri se sprijină răspunsul.
+                </p>
+              }
             </kb-empty-state>
           }
           <div class="exchanges">
@@ -260,9 +267,7 @@
         </button>
       </div>
       <div id="kb-chat-hints" class="kb-caption hints">
-        <p i18n>
-          Fiecare întrebare e de sine stătătoare: chat-ul nu ține minte ce ai întrebat înainte.
-        </p>
+        <p i18n>Chat-ul ține minte ultimele 5 întrebări din conversația aceasta.</p>
         <p i18n>Enter trimite. Shift+Enter face rând nou.</p>
       </div>
     </div>

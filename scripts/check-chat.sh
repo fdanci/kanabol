@@ -18,7 +18,7 @@
 #      then answers with the keys it was given, plus one it made up. The answer names the tasks found, its
 #      sources are only tasks a search gave back, archived ones only when the request asks; the stand-in
 #      got the key, the tool, the reply back and one message with the results, and never the question or a
-#      task's text in the instructions; each request marks the end of the instructions, and nothing else, for
+#      task's text in the instructions; each request of a new conversation marks the end of the instructions, and nothing else, for
 #      the prompt cache, which the stand-in keeps as the Claude API does, and the second call reads from it
 #      what the first wrote; each call it answered is a row in chat_calls with its tokens apart by price, row
 #      by row as the stand-in counted them, each search a row in embedding_calls; a model that keeps asking
@@ -516,6 +516,10 @@ const path = require('path');
 const [port, dir] = process.argv.slice(2);
 const note = (line) => fs.appendFileSync(path.join(dir, 'chat-requests'), JSON.stringify(line) + '\n');
 const text = (content) => (typeof content === 'string' ? content : content.map((block) => block.text || '').join(''));
+// The question asked now: the last of the person's messages that isn't tool results. The conversation's earlier
+// questions and answers may come before it (SPEC section 26.7).
+const questionOf = (messages) => text(messages.filter((message) => message.role === 'user'
+  && !(Array.isArray(message.content) && message.content.some((block) => block.type === 'tool_result'))).at(-1).content);
 const asked = (question) => {
   const key = question.match(/\b([A-Z]{2,5}-\d+)\b/);
   if (question.includes('ce e cu') && key) return { name: 'get_task', input: { key: key[1] } };
@@ -546,7 +550,7 @@ http.createServer((req, res) => {
     }
     const request = JSON.parse(body);
     fs.appendFileSync(path.join(dir, 'chat-bodies'), JSON.stringify(request) + '\n');
-    const question = text(request.messages[0].content);
+    const question = questionOf(request.messages);
     const last = request.messages[request.messages.length - 1];
     const results = Array.isArray(last.content) ? last.content.filter((block) => block.type === 'tool_result') : [];
     if (question.includes('cade la urma') && results.length > 0) {
@@ -777,7 +781,8 @@ people_text_stays_out_of_the_instructions() {
     "$(chat_seen "[r.map(x => x.instructions_hold_question).join(), r.map(x => x.instructions_hold_task).join(), r.map(x => x.results_hold_task).join()].join('|')")"
 }
 
-# SPEC section 23.7: each request has one mark of the prompt cache, at the end of the instructions. The first call
+# SPEC section 23.7: a request without history has one mark of the prompt cache, at the end of the instructions; a
+# conversation's history has its own (section 26.7). The first call
 # writes the tools and the instructions into the cache, unless a question before it did; the second reads them.
 the_instructions_and_tools_are_cached() {
   is '1,1|true,true|true|true' "$(chat_seen "[r.map(x => x.marks).join(), r.map(x => x.marked).join(), r[0].cache_write + r[0].cache_read > 0,

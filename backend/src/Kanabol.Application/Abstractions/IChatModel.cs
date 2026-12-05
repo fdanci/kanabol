@@ -18,15 +18,24 @@ public interface IChatModel
 /// <summary>
 /// What one call sends. Model is the provider's id of the model asked, such as claude-sonnet-5-5, and Effort how much
 /// it thinks before it answers, one of ChatModelOptions.Efforts, both from Chat:Models; every round of a question
-/// goes to the same model. The messages start with the person's question; after a reply that asked for tools comes
-/// that reply, as it came, and then one message with the result of every tool it asked for.
+/// goes to the same model. History is the conversation's earlier questions with their answers, oldest first, the same
+/// at every round of a question and empty in a new conversation (SPEC section 26.7): the implementation puts it before
+/// the messages. The messages start with the person's question; after a reply that asked for tools comes that reply,
+/// as it came, and then one message with the result of every tool it asked for.
 /// </summary>
 public sealed record ChatRequest(
     string Model,
     string Effort,
     string Instructions,
+    IReadOnlyList<ChatTurn> History,
     IReadOnlyList<ChatMessage> Messages,
     IReadOnlyList<ChatTool> Tools);
+
+/// <summary>
+/// An earlier question of the conversation and the text of its answer, as the person wrote and got them, with the
+/// people's names already hidden: no search result, figure or source goes with them (SPEC section 26.7).
+/// </summary>
+public sealed record ChatTurn(string Question, string Answer);
 
 /// <summary>
 /// What the model wrote: a text, or the tools it asks for, and the tokens of the call, apart by their price (SPEC

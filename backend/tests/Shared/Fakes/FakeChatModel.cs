@@ -11,7 +11,7 @@ namespace Kanabol.Tests.Shared.Fakes;
 /// would when it's down. Like the provider, it refuses a conversation that breaks the rules of tool use: a reply given
 /// back changed or to another model, a tool call left without its result, a result nobody asked for. Told to, it keeps
 /// the instructions and the tools in a prompt cache of each model, as the Claude API does with the mark
-/// AnthropicChatModel puts at their end.
+/// AnthropicChatModel puts at their end, and the conversation's history after them, with the second mark.
 /// </summary>
 public sealed class FakeChatModel : IChatModel
 {
@@ -107,7 +107,9 @@ public sealed class FakeChatModel : IChatModel
     /// From now on it keeps the instructions and the tools in a prompt cache of each model, as the provider does: the
     /// first request to a model that carries them writes them into its cache, and every later one to that model with
     /// the very same instructions and tools reads them from it, the next question's too, while another model writes
-    /// them into its own (SPEC section 25.3). Only the messages are read at the input price, then. It never expires.
+    /// them into its own (SPEC section 25.3). The history is kept after them the same way (section 26.7): a request
+    /// reads as many of its first turns as an earlier request to that model carried, after the same instructions and
+    /// tools, and writes the rest. Only the question's messages are read at the input price, then. It never expires.
     /// </summary>
     public FakeChatModel Caching()
     {
@@ -123,9 +125,13 @@ public sealed class FakeChatModel : IChatModel
         TokensOf(request.Instructions)
         + request.Tools.Sum(tool => TokensOf(tool.Name) + TokensOf(tool.Description) + TokensOf(tool.ParametersSchema));
 
-    /// <summary>Everything a request carries: the instructions, the tools and every message so far.</summary>
+    /// <summary>The conversation's earlier questions and their answers, the same at every round of a question.</summary>
+    public static int HistoryTokensOf(ChatRequest request) => TurnTokensOf(request.History);
+
+    /// <summary>Everything a request carries: the instructions, the tools, the history and every message so far.</summary>
     public static int InputTokensOf(ChatRequest request) =>
         PrefixTokensOf(request)
+        + HistoryTokensOf(request)
         + request.Messages.Sum(message => message switch
         {
             ChatMessage.FromPerson person => TokensOf(person.Text),
@@ -141,7 +147,7 @@ public sealed class FakeChatModel : IChatModel
     public Task<ChatReply> AskAsync(ChatRequest request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        _calls.Add(request with { Messages = [.. request.Messages], Tools = [.. request.Tools] });
+        _calls.Add(request with { History = [.. request.History], Messages = [.. request.Messages], Tools = [.. request.Tools] });
         if (_failure is not null && _calls.Count > _failingFrom)
         {
             throw _failure;
@@ -171,10 +177,17 @@ public sealed class FakeChatModel : IChatModel
         if (_caching)
         {
             // Each model's cache holds what the request starts with, byte for byte: a single change in it is a new entry.
+            // An entry ends at a mark: the instructions' one, or the history's, which holds every turn before it too. A
+            // request reads the longest entry it starts with and writes the rest, up to its last mark.
             var prefix = PrefixTokensOf(request);
             var key = string.Join('\n', [request.Model, request.Instructions, .. request.Tools.Select(tool => $"{tool.Name}\n{tool.Description}\n{tool.ParametersSchema}")]);
-            (written, read) = _cached.Add(key) ? (prefix, 0) : (0, prefix);
-            input -= prefix;
+            var history = HistoryTokensOf(request);
+            var turns = Enumerable.Range(1, request.History.Count).LastOrDefault(count => _cached.Contains(HistoryKey(key, request.History, count)));
+            read = turns > 0 ? prefix + TurnTokensOf(request.History.Take(turns)) : _cached.Contains(key) ? prefix : 0;
+            written = prefix + history - read;
+            _cached.Add(key);
+            _cached.Add(HistoryKey(key, request.History, request.History.Count));
+            input -= prefix + history;
         }
 
         return new(
@@ -188,6 +201,12 @@ public sealed class FakeChatModel : IChatModel
             CacheReadTokens: read,
             ProviderContent: $"fake-content-{_given.Count + 1}");
     }
+
+    private static int TurnTokensOf(IEnumerable<ChatTurn> turns) => turns.Sum(turn => TokensOf(turn.Question) + TokensOf(turn.Answer));
+
+    // The entry of the instructions and the tools followed by the history's first turns; with none, the key alone.
+    private static string HistoryKey(string key, IReadOnlyList<ChatTurn> history, int turns) =>
+        turns == 0 ? key : string.Join('\n', [key, .. history.Take(turns).Select(turn => $"{turn.Question}\n{turn.Answer}")]);
 
     // The rules the provider answers 400 to, so a loop that breaks them fails in a test and not in production.
     private void Check(ChatRequest request)

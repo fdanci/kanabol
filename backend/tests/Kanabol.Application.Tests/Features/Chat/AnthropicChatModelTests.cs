@@ -36,6 +36,7 @@ public sealed class AnthropicChatModelTests
             "claude-sonnet-5-5",
             "high",
             "Răspunzi doar din ce întorc uneltele.",
+            [],
             messages.Length == 0 ? [new ChatMessage.FromPerson(Question)] : messages,
             [_search]);
 
@@ -131,6 +132,30 @@ public sealed class AnthropicChatModelTests
         claude.Requests.Should().HaveCount(2).And.OnlyContain(request =>
             JsonNode.DeepEquals(request.Body["system"]![0]!["cache_control"], JsonNode.Parse("""{"type":"ephemeral"}""")));
         claude.Requests.Select(request => CacheMarks(request.Body)).Should().Equal(1, 1);
+    }
+
+    // SPEC section 26.7: the history goes before the question, each earlier question as the person's turn and its
+    // answer as the model's, a text alone, and the end of the last answer carries the second mark of the prompt cache.
+    [Fact]
+    public async Task Ask_SendsTheHistoryBeforeTheQuestion_AsTurnsOfThePersonAndTheModel_WithTheSecondMarkAtItsEnd()
+    {
+        var claude = new FakeClaude().Answers(FakeClaude.Text("Da, DEMO-30."));
+
+        await Model(claude).AskAsync(
+            Asking() with { History = [new("Avem un task despre parole?", "Da, DEMO-11."), new("Și despre emailuri?", "Nu am găsit nimic.")] },
+            CancellationToken.None);
+
+        var body = claude.Requests.Should().ContainSingle().Subject.Body;
+        var messages = body["messages"]!.AsArray();
+        messages.Select(message => message!["role"]!.GetValue<string>()).Should().Equal("user", "assistant", "user", "assistant", "user");
+        messages[0]!["content"]!.GetValue<string>().Should().Be("Avem un task despre parole?");
+        messages[1]!["content"]!.AsArray().Should().ContainSingle().Which!["text"]!.GetValue<string>().Should().Be("Da, DEMO-11.");
+        messages[2]!["content"]!.GetValue<string>().Should().Be("Și despre emailuri?");
+        var last = messages[3]!["content"]!.AsArray().Should().ContainSingle().Subject!;
+        last["text"]!.GetValue<string>().Should().Be("Nu am găsit nimic.");
+        JsonNode.DeepEquals(last["cache_control"], JsonNode.Parse("""{"type":"ephemeral"}""")).Should().BeTrue();
+        messages[4]!["content"]!.GetValue<string>().Should().Be(Question);
+        CacheMarks(body).Should().Be(2, "one at the end of the instructions, one at the end of the history");
     }
 
     // SPEC section 23.3: the API's input_tokens are only those read at the input price; it gives those written into

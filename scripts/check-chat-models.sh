@@ -424,6 +424,10 @@ const http = require('http');
 const fs = require('fs');
 const [port, kept] = process.argv.slice(2);
 const text = (content) => (typeof content === 'string' ? content : content.map((block) => block.text || '').join(''));
+// The question asked now: the last of the person's messages that isn't tool results. The conversation's earlier
+// questions and answers may come before it (SPEC section 26.7).
+const questionOf = (messages) => text(messages.filter((message) => message.role === 'user'
+  && !(Array.isArray(message.content) && message.content.some((block) => block.type === 'tool_result'))).at(-1).content);
 let made = 0;
 http.createServer((req, res) => {
   let body = '';
@@ -434,7 +438,7 @@ http.createServer((req, res) => {
       return res.end('ok');
     }
     const request = JSON.parse(body);
-    const question = text(request.messages[0].content);
+    const question = questionOf(request.messages);
     const effort = request.output_config ? request.output_config.effort : null;
     fs.appendFileSync(kept, JSON.stringify({ question, model: request.model, effort }) + '\n');
     const last = request.messages[request.messages.length - 1];

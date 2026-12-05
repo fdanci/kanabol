@@ -39,12 +39,14 @@ const OPEN: ChatStatusDto = {
   monthlyLimitReached: false,
   models: [HAIKU, SONNET, OPUS],
   defaultModel: SONNET.id,
+  filesInSearch: false,
 };
 const OFF: ChatStatusDto = {
   enabled: false,
   monthlyLimitReached: false,
   models: [],
   defaultModel: null,
+  filesInSearch: false,
 };
 const LATE = 'N-am primit răspunsul la timp. Întrebarea e tot în câmp: încearcă din nou.';
 
@@ -177,11 +179,21 @@ describe('ChatPage', () => {
     const start = page().querySelector('kb-empty-state')!;
     expect(start.querySelector('.material-symbols-outlined')?.textContent.trim()).toBe('forum');
     expect(start.querySelector('h3')?.textContent.trim()).toBe('Întreabă despre task-uri');
-    expect(start.textContent).toContain(
-      'Chat-ul caută în task-urile tuturor proiectelor și îți arată pe ce task-uri se sprijină răspunsul.',
+    expect(start.textContent.replace(/\s+/g, ' ')).toContain(
+      'Chat-ul caută în task-urile tuturor proiectelor, cu comentariile lor, și îți arată pe ce task-uri se sprijină răspunsul.',
     );
     expect(start.querySelector('button')).toBeNull();
     expect(api.conversation).not.toHaveBeenCalled();
+  });
+
+  // Group 30: the files are named only when the server searches them (docs/SPEC.md §26.6).
+  it('names the files in the empty state when the search reads them', async () => {
+    api.status.mockReturnValue(of({ ...OPEN, filesInSearch: true }));
+    await shown();
+
+    expect(page().querySelector('kb-empty-state')?.textContent.replace(/\s+/g, ' ')).toContain(
+      'Chat-ul caută în task-urile tuturor proiectelor, cu comentariile și fișierele lor, și îți arată pe ce task-uri se sprijină răspunsul.',
+    );
   });
 
   describe('the status', () => {
@@ -253,7 +265,7 @@ describe('ChatPage', () => {
       expect(
         Array.from(page().querySelectorAll('#kb-chat-hints p'), (note) => note.textContent.trim()),
       ).toEqual([
-        'Fiecare întrebare e de sine stătătoare: chat-ul nu ține minte ce ai întrebat înainte.',
+        'Chat-ul ține minte ultimele 5 întrebări din conversația aceasta.',
         'Enter trimite. Shift+Enter face rând nou.',
       ]);
       expect(send().textContent).toContain('Trimite');

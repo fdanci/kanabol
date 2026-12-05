@@ -1,14 +1,25 @@
 import {
   ChatFiguresDto,
   ChatFiguresKind,
+  ChatFoundInDto,
   ChatModelDto,
   ChatSearchDto,
   ChatTokensDto,
 } from './models';
 
-/** "Cum a căutat" (docs/UI_UX_SPEC.md §7.10): each search and each report in one line, and the tokens. No money. */
+/**
+ * "Cum a căutat" (docs/UI_UX_SPEC.md §7.10): each search and each report in one line, and the tokens. No money.
+ * And the second line of a source found in a comment or a file.
+ */
 
 const NUMBER = new Intl.NumberFormat('ro-RO', { maximumFractionDigits: 0 });
+
+/** dd.MM.yyyy, where the person is (docs/UI_UX_SPEC.md §11). */
+const DATE = new Intl.DateTimeFormat('ro-RO', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+});
 
 /** The reports by the names of the Reports page, and the count of the tasks as they are. */
 const REPORTS: Record<ChatFiguresKind, () => string> = {
@@ -63,6 +74,38 @@ export function searchLine(search: ChatSearchDto): string {
       ? $localize`1 găsit`
       : $localize`${NUMBER.format(search.found)}:count: găsite`,
   );
+  // Group 30: how many came from elsewhere than the title and the description; a zero isn't said.
+  const inComments = search.inComments ?? 0;
+  if (inComments > 0) {
+    parts.push(
+      inComments === 1
+        ? $localize`1 într-un comentariu`
+        : $localize`${NUMBER.format(inComments)}:count: în comentarii`,
+    );
+  }
+  const inFiles = search.inFiles ?? 0;
+  if (inFiles > 0) {
+    parts.push(
+      inFiles === 1
+        ? $localize`1 într-un fișier`
+        : $localize`${NUMBER.format(inFiles)}:count: în fișiere`,
+    );
+  }
+  return parts.join(' · ');
+}
+
+/** Într-un comentariu · Dan Ionescu · 12.11.2026, or În fișierul contract-client.pdf (group 30). */
+export function foundInLine(foundIn: ChatFoundInDto): string {
+  if (foundIn.kind === 'File') {
+    return $localize`În fișierul ${foundIn.fileName ?? ''}:fileName:`;
+  }
+  const parts = [$localize`Într-un comentariu`];
+  if (foundIn.author !== null) {
+    parts.push(foundIn.author);
+  }
+  if (foundIn.at !== null) {
+    parts.push(DATE.format(new Date(foundIn.at)));
+  }
   return parts.join(' · ');
 }
 

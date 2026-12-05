@@ -23,9 +23,9 @@ namespace Kanabol.Application.Tests.Features.Chat;
 /// <summary>
 /// SPEC section 23.1, in the tool loop: an answered question is saved, however it ended, with what its asker got
 /// back and the names, never the aliases, into the asker's conversation named or into a new one, which takes its
-/// title from it. The model still gets the question alone. Someone else's conversation reads as one that doesn't
-/// exist, before any call to a model; a failure saves nothing, and the calls already paid stay. On a real
-/// PostgreSQL, against the fake models.
+/// title from it, and the model gets the earlier ones as history (section 26.7, AskChatHistoryTests). Someone else's
+/// conversation reads as one that doesn't exist, before any call to a model; a failure saves nothing, and the calls
+/// already paid stay. On a real PostgreSQL, against the fake models.
 /// </summary>
 public sealed class AskChatConversationTests(PostgresFixture postgres) : TaskHandlerTest(postgres)
 {
@@ -143,7 +143,7 @@ public sealed class AskChatConversationTests(PostgresFixture postgres) : TaskHan
     }
 
     [Fact]
-    public async Task Handle_WithTheAskersConversation_AddsTheQuestionToIt_AndTheModelStillGetsItAlone()
+    public async Task Handle_WithTheAskersConversation_AddsTheQuestionToIt_AndTheModelGetsTheEarlierOneAsHistory()
     {
         await AProject();
         _chat.Answer("Primul răspuns.").Answer("Al doilea răspuns.");
@@ -158,6 +158,7 @@ public sealed class AskChatConversationTests(PostgresFixture postgres) : TaskHan
             .Should().Equal(("Prima întrebare", "Primul răspuns."), ("A doua întrebare", "Al doilea răspuns."));
         conversation.Should().BeEquivalentTo(new { Title = "Prima întrebare", StartedAt = _now, LastAskedAt = _now.AddMinutes(4) });
         _chat.Calls[1].Messages.Should().Equal(new ChatMessage.FromPerson("A doua întrebare"));
+        _chat.Calls[1].History.Should().Equal(new ChatTurn("Prima întrebare", "Primul răspuns."));
     }
 
     [Fact]

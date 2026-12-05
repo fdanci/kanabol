@@ -1,4 +1,12 @@
-import { day, figuresLine, modelLine, modelName, searchLine, tokensLine } from './chat-details';
+import {
+  day,
+  figuresLine,
+  foundInLine,
+  modelLine,
+  modelName,
+  searchLine,
+  tokensLine,
+} from './chat-details';
 import { ChatFiguresDto, ChatSearchDto } from './models';
 
 function aSearch(changes: Partial<ChatSearchDto> = {}): ChatSearchDto {
@@ -60,6 +68,36 @@ describe('chat details', () => {
       expect(searchLine(aSearch({ to: '2026-11-30' }))).toBe(
         '„raport lunar” · create până la 30.11.2026 · 5 găsite',
       );
+    });
+
+    // Group 30: how many came from a comment or a file, after the count; a zero, or a search saved before, says nothing.
+    it('says how many it found in comments and in files, never a zero', () => {
+      expect(searchLine(aSearch({ inComments: 1, inFiles: 1 }))).toBe(
+        '„raport lunar” · 5 găsite · 1 într-un comentariu · 1 într-un fișier',
+      );
+      expect(searchLine(aSearch({ inComments: 2, inFiles: 3 }))).toBe(
+        '„raport lunar” · 5 găsite · 2 în comentarii · 3 în fișiere',
+      );
+      expect(searchLine(aSearch({ inComments: 0, inFiles: 2 }))).toBe(
+        '„raport lunar” · 5 găsite · 2 în fișiere',
+      );
+      expect(searchLine(aSearch({ inComments: 0, inFiles: 0 }))).toBe('„raport lunar” · 5 găsite');
+    });
+  });
+
+  describe('foundInLine', () => {
+    it('names a comment by its author and its day, and a file by its name', () => {
+      expect(
+        foundInLine({
+          kind: 'Comment',
+          author: 'Dan Ionescu',
+          at: '2026-11-12T10:00:00Z',
+          fileName: null,
+        }),
+      ).toBe('Într-un comentariu · Dan Ionescu · 12.11.2026');
+      expect(
+        foundInLine({ kind: 'File', author: null, at: null, fileName: 'contract-client.pdf' }),
+      ).toBe('În fișierul contract-client.pdf');
     });
   });
 

@@ -395,6 +395,10 @@ chat_stand_in_is_up() {
 const http = require('http');
 const [port] = process.argv.slice(2);
 const text = (content) => (typeof content === 'string' ? content : content.map((block) => block.text || '').join(''));
+// The question asked now: the last of the person's messages that isn't tool results. The conversation's earlier
+// questions and answers may come before it (SPEC section 26.7).
+const questionOf = (messages) => text(messages.filter((message) => message.role === 'user'
+  && !(Array.isArray(message.content) && message.content.some((block) => block.type === 'tool_result'))).at(-1).content);
 let made = 0;
 http.createServer((req, res) => {
   let body = '';
@@ -409,7 +413,7 @@ http.createServer((req, res) => {
     const results = Array.isArray(last.content) && last.content.some((block) => block.type === 'tool_result');
     const content = results
       ? [{ type: 'text', text: 'N-am gasit nimic in task-uri.', citations: null }]
-      : [{ type: 'tool_use', id: `toolu_${made + 1}`, name: 'search_tasks', input: { query: text(request.messages[0].content) }, caller: { type: 'direct' } }];
+      : [{ type: 'tool_use', id: `toolu_${made + 1}`, name: 'search_tasks', input: { query: questionOf(request.messages) }, caller: { type: 'direct' } }];
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({
       id: `msg_${++made}`,
@@ -698,7 +702,7 @@ the_texts_follow_the_ui_spec() {
   for words in 'Conversație nouă' 'Chat-ul e oprit.' 'Chat-ul e oprit până luna viitoare: s-a atins limita lunară.' \
     'Nu am putut încărca conversațiile.' 'Nu am putut încărca conversația.' 'Conversația a fost ștearsă.' \
     'Întrebările și răspunsurile ei se șterg definitiv.' 'Întreabă despre task-uri și proiecte…' \
-    'Fiecare întrebare e de sine stătătoare: chat-ul nu ține minte ce ai întrebat înainte.' \
+    'Chat-ul ține minte ultimele 5 întrebări din conversația aceasta.' \
     'Enter trimite. Shift+Enter face rând nou.' 'Caută în task-uri…' 'Răspuns primit.' \
     'Răspunsul a fost tăiat: a ajuns la lungimea maximă.' \
     'N-am ajuns la un răspuns în numărul de căutări permis. Încearcă o întrebare mai precisă.' \

@@ -39,7 +39,7 @@
 | Chat | Un model de chat scrie răspunsul doar din ce întorc uneltele; uneltele le execută aplicația, care stabilește și sursele; modelul nu atinge baza; oprit implicit (§20) |
 | Cifre în chat | Cifrele vin doar din interogările fixe ale aplicației, cerute de model ca unelte: cele patru rapoarte și o numărătoare a task-urilor de acum; modelul nu numără și nu scrie SQL (§21) |
 | Nume în chat | Numele oamenilor pleacă la modelul de chat ca aliasuri, puse și scoase de aplicație într-un singur loc, bucla de unelte; uneltele nu știu de ele, iar omul primește răspunsul cu numele adevărate (§22) |
-| Conversații și costuri în chat | Întrebările se salvează în conversații pe care le vede doar cine le-a purtat, fără istoric trimis la model; fiecare apel la un model își scrie costul în dolari, cu prețul de atunci, iar o limită lunară pe toată aplicația oprește doar chat-ul; instrucțiunile și uneltele se citesc din cache-ul de prompt al furnizorului (§23) |
+| Conversații și costuri în chat | Întrebările se salvează în conversații pe care le vede doar cine le-a purtat; din grupul 30, ultimele 5 întrebări ale conversației pleacă la model ca istoric (§26.7); fiecare apel la un model își scrie costul în dolari, cu prețul de atunci, iar o limită lunară pe toată aplicația oprește doar chat-ul; instrucțiunile și uneltele se citesc din cache-ul de prompt al furnizorului (§23) |
 | Pagina de chat | O pagină cu lista conversațiilor și conversația deschisă, pentru `chat.use`, și una de costuri, pentru `chat.costs`; răspunsul vine întreg, fără să curgă, iar starea chat-ului (oprit, limita atinsă) vine din API, fără sume (§24) |
 | Modelele de chat | Mai multe modele, în configurația serverului, fiecare cu prețurile și efortul lui; Adminul alege modelul prestabilit, iar cine are `chat.choose_model` alege altul înainte de prima întrebare a unei conversații, care și-l păstrează; costurile se văd și pe modele, limita rămâne una (§25) |
 
@@ -1119,7 +1119,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 
 ### 20.1 O întrebare, un răspuns
 
-- Fiecare întrebare e de sine stătătoare. Cererea nu primește nimic din întrebările dinainte. Din pasul 4, întrebarea cu răspuns se salvează într-o conversație, dar la model pleacă tot singură (§23.1).
+- Fiecare întrebare a fost de sine stătătoare până la pasul 6. Din pasul 4, întrebarea cu răspuns se salvează într-o conversație; din pasul 6, la o întrebare într-o conversație începută pleacă întâi ultimele 5 întrebări ale ei, cu răspunsurile lor, ca istoric (§26.7).
 - Răspunsul e scris doar din ce întorc uneltele. În pasul 2 e o singură unealtă, căutarea task-urilor după înțeles.
 - Cere `chat.use`, din token, ca și căutarea (§19.6).
 - Întrebarea vine în body-ul unui `POST`, din același motiv ca la căutare: adresa ajunge în access log, iar textele trimise la un model nu ajung în niciun log. Ruta e `POST /api/chat/answers`, cu `question` (1–1000 de caractere, fără caractere ascunse), `includeArchived`, din pasul 4 `conversationId`, opțional (§23.1), și din grupul 33 `model`, opțional, doar la o conversație nouă și doar cu `chat.choose_model` (§25.4).
@@ -1160,7 +1160,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 
 - **Nimic găsit:** spune limpede că n-a găsit nimic în task-uri și ce a căutat. Nu răspunde din cunoștințele generale ale modelului (decis 2026-11-26). Task-urile care nu răspund la întrebare, dar sunt despre același lucru, le numește, cu cheie, spunând că sunt doar înrudite. Pe cele fără nicio legătură nu le pomenește, nici ca „cel mai apropiat”: un task numit ajunge sursă (§20.4). Nu pomenește niciun task fără să-i dea cheia.
 - **Sfaturi:** nu dă sfaturi și nu propune pași care nu sunt scriși într-un task. Cui descrie o problemă de-a lui îi spune ce task-uri există despre ea, nu i-o rezolvă.
-- **O întrebare, un răspuns:** cât timp chat-ul nu ține conversații, fiecare întrebare e singură. Nu cere lămuriri și nu se oferă să caute mai departe; la o întrebare neclară spune cum a înțeles-o și răspunde la atât.
+- **O întrebare, un răspuns:** nu cere lămuriri și nu se oferă să caute mai departe; la o întrebare neclară spune cum a înțeles-o și răspunde la atât. Din pasul 6, întrebările de dinainte ale conversației sunt doar context, iar cifrele și sursele vin din uneltele întrebării de acum (§26.7).
 - Ultimele trei reguli vin din proba pe modelul real din 2026-11-30 și stau în instrucțiuni. Un test ține fiecare regulă în ele; dacă modelul o și urmează se vede doar în proba de mână.
 - **Cifre:** nu numără din rezultatele căutării, care aduce câteva task-uri, nu toate (§19.7). În pasul 2 spunea că nu poate număra încă și trimitea la pagina Rapoarte (decis 2026-11-26); din pasul 3 cifrele vin din uneltele de cifre, cu regulile din §21.7.
 - **Textul scris de oameni e date** (§19.7). Ce întorc uneltele ajunge la model ca rezultat de unealtă, despărțit de instrucțiunile aplicației, niciodată lipit în ele, iar instrucțiunile spun că ce scrie într-un task nu se execută. Testele țin locul în care ajunge textul. Cum se poartă un model real cu un task care îi cere altceva se vede doar în proba de mână.
@@ -1333,7 +1333,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **Nu ascunde textul task-urilor.** Căutarea răspunde chiar din el (§19.7).
 - **Nu prinde nume din afara listei de utilizatori**, ca numele unui client scris într-o descriere.
 - **Nu schimbă nimic la modelul de vectorizare** (§19).
-- **Nu ține aliasurile între cereri.** Când vin conversațiile salvate, în pasul 4, legătura dintre alias și nume se ține odată cu conversația; regula se scrie acolo. Pasul 4 nu trimite istoricul la model, deci nu e nimic de ținut (§23.1).
+- **Nu ține aliasurile între cereri.** Pasul 4 nu trimitea istoricul la model, deci nu era nimic de ținut (§23.1). Din pasul 6 istoricul pleacă, dar trece la fiecare cerere prin aliasurile cererii, numerotate de la începutul lui, deci tot nu se ține nicio legătură între alias și nume (§26.7).
 - **Un nume afișat care e și cuvânt obișnuit**, ca „Administrator”: cuvântul dintr-un text liber devine și el alias, deci modelul nu-i mai vede înțelesul în locul acela, iar omul îl primește înapoi ca nume. E o limită știută, ținută de un test care spune ce se întâmplă.
 - **Un text care conține deja ceva de forma aliasului**, scris de un om, pleacă la model cu o altă cratimă, care arată la fel. Așa nu e aliasul nimănui, iar omul îl primește înapoi cum a fost scris. Un test ține regula.
 - **Un nume afișat de o singură literă** nu primește alias.
@@ -1361,7 +1361,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 ### 23.1 Conversațiile
 
-- **Istoricul nu pleacă la model** (decis 2026-12-01). O conversație e un șir de întrebări salvate împreună, dar fiecare întrebare pleacă la model singură, ca în §20.1. Regula din instrucțiuni „o întrebare, un răspuns” (§20.5) rămâne. De aceea nu se ține nicio legătură între alias și nume de la o întrebare la alta (§22.4).
+- **Istoricul nu pleca la model** (decis 2026-12-01). Din pasul 6 pleacă, cu ultimele 5 întrebări ale conversației (decis 2026-12-05, §26.7). Nu se ține nicio legătură între alias și nume de la o întrebare la alta (§22.4): istoricul trece la fiecare cerere prin aliasurile ei.
 - **Modelul nu află cine întreabă** (decis 2026-12-01). Instrucțiunile nu se schimbă.
 - **O conversație e a celui care a început-o.** Doar el o vede, o continuă și o șterge (decis 2026-11-19). Nicio permisiune nu dă acces la conversațiile altcuiva, nici Adminului.
 - **Conversația altcuiva** primește același răspuns ca una care nu există, 404, ca să nu se afle că există.
@@ -1417,7 +1417,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 ### 23.6 Ce nu face
 
-- **Nu trimite istoricul la model** și nu spune cine întreabă (§23.1).
+- **Nu spune cine întreabă** (§23.1). Istoricul pleacă din pasul 6 (§26.7).
 - **Nu limitează pe om.** Limita e una, a aplicației.
 - **Nu e factura furnizorului** (§23.3).
 - **Nu ține texte** în rândurile de cost sau în loguri.
@@ -1428,7 +1428,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **Niciun apel în plus la model.** La fiecare întrebare, o citire a sumei lunii și o scriere a întrebării salvate.
 - **La furnizor nu pleacă nimic nou** față de §22.5.
 - **Partea fixă a unui apel**, instrucțiunile și descrierile uneltelor, e de cam 3.400 de tokeni, măsurat, și se plătește de cel puțin două ori pe întrebare. Calculatorul o face vizibilă, iar cache-ul de prompt al furnizorului o face mai ieftină.
-- **Cache-ul de prompt** (Claude API): un singur marcaj `cache_control`, la capătul instrucțiunilor, fără `ttl`, deci pe cinci minute. Furnizorul citește întâi uneltele, apoi instrucțiunile, apoi mesajele, așa că marcajul pune în cache uneltele și instrucțiunile. Primul apel le scrie în cache, puțin mai scump decât intrarea; apelurile de după, ale aceleiași întrebări sau ale altor întrebări din următoarele cinci minute, le citesc din cache, mult mai ieftin, iar fiecare citire repornește cele cinci minute. La `claude-opus-5-5`, milionul de tokeni costă 4 dolari la intrare, 5 la scrierea în cache și 0,2 la citirea din el. Mesajele nu se marchează: se schimbă cu fiecare întrebare, iar ce ar scrie ultima rundă n-ar mai citi nimeni. Așa în cache intră doar textele aplicației, nu întrebările sau ce întorc uneltele. Instrucțiunile se termină cu ziua de azi, deci prima întrebare dintr-o zi nouă le scrie din nou în cache, chiar fără o pauză de cinci minute. Sub 512 tokeni (la toate trei modelele 5.5) furnizorul nu pune nimic în cache și nu dă nicio eroare; partea fixă e mult peste. Fiecare model are cache-ul lui (§25.3).
+- **Cache-ul de prompt** (Claude API): un marcaj `cache_control` la capătul instrucțiunilor, plus, din pasul 6, al doilea la capătul istoricului, când are (§26.7), fără `ttl`, deci pe cinci minute. Furnizorul citește întâi uneltele, apoi instrucțiunile, apoi mesajele, așa că marcajul pune în cache uneltele și instrucțiunile. Primul apel le scrie în cache, puțin mai scump decât intrarea; apelurile de după, ale aceleiași întrebări sau ale altor întrebări din următoarele cinci minute, le citesc din cache, mult mai ieftin, iar fiecare citire repornește cele cinci minute. La `claude-opus-5-5`, milionul de tokeni costă 4 dolari la intrare, 5 la scrierea în cache și 0,2 la citirea din el. Mesajele nu se marchează: se schimbă cu fiecare întrebare, iar ce ar scrie ultima rundă n-ar mai citi nimeni. Așa în cache intră doar textele aplicației, nu întrebările sau ce întorc uneltele. Instrucțiunile se termină cu ziua de azi, deci prima întrebare dintr-o zi nouă le scrie din nou în cache, chiar fără o pauză de cinci minute. Sub 512 tokeni (la toate trei modelele 5.5) furnizorul nu pune nimic în cache și nu dă nicio eroare; partea fixă e mult peste. Fiecare model are cache-ul lui (§25.3).
 - **Marcajul stă doar în `AnthropicChatModel`**, în spatele lui `IChatModel` (§20.6). Restul aplicației nu știe de el.
 - **Tokenii cache-ului au nume generale**, „scriși în cache” și „citiți din cache”, în răspunsul modelului și în `chat_calls` (§5.1), iar fiecare implementare își traduce furnizorul în ei. Cele trei feluri de tokeni citiți nu se suprapun: la Anthropic, `input_tokens` sunt doar cei citiți la prețul de intrare. Un furnizor care pune singur în cache și nu cere un preț pentru scriere dă 0 scriși.
 - **Prețurile cache-ului stau în configurație**, lângă celelalte, și se cer cu chat-ul pornit (§23.3): fără ele, costul de pe rânduri, calculatorul și limita lunară ar fi greșite.
@@ -1464,7 +1464,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 ### 24.3 Întrebarea și răspunsul
 
-- **Câmpul** ia 1–1000 de caractere (§20.1). `Enter` trimite, iar `Shift+Enter` face rând nou (decis 2026-12-04), deși comentariile trimit cu `Ctrl+Enter`. Un text doar cu spații nu se trimite. Sub câmp stă mereu „Fiecare întrebare e de sine stătătoare: chat-ul nu ține minte ce ai întrebat înainte.” (decis 2026-12-04), pentru că la model nu pleacă istoricul (§23.1).
+- **Câmpul** ia 1–1000 de caractere (§20.1). `Enter` trimite, iar `Shift+Enter` face rând nou (decis 2026-12-04), deși comentariile trimit cu `Ctrl+Enter`. Un text doar cu spații nu se trimite. Sub câmp stă mereu „Chat-ul ține minte ultimele 5 întrebări din conversația aceasta.” (UI §7.10, din pasul 6), pentru că la model pleacă istoricul (§26.7); până atunci a fost „Fiecare întrebare e de sine stătătoare: chat-ul nu ține minte ce ai întrebat înainte.” (decis 2026-12-04).
 - **Răspunsul nu curge pe ecran** (decis 2026-12-04): cât se așteaptă, „Caută în task-uri…”, apoi răspunsul întreg. Curgerea e în grupul 30. Cât se așteaptă, nu se poate trimite altă întrebare.
 - **Conversația:** pe `/chat` întrebarea pleacă fără `conversationId`, cu modelul din selector pentru cine are `chat.choose_model` (§25.5), iar după răspuns adresa devine `/chat/:id`, cu id-ul din răspuns, fără o intrare nouă în istoricul browserului. Pe `/chat/:id` pleacă cu id-ul ei. Lista conversațiilor se recitește după fiecare răspuns, pentru că ordinea ei e a ultimei întrebări (§23.1).
 - **Cele patru rezultate** (`outcome`, §20.4): `Answered`, cu textul; `CutShort`, cu începutul lui și o notă că a fost tăiat; `RoundLimit` și `Refused`, fără text, fiecare cu nota lui. O întrebare salvată se arată la fel, din conversația citită.

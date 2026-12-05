@@ -19,9 +19,11 @@ namespace Kanabol.Api.Tests.Chat;
 /// sends what the application sends, today's instructions and the four tools, so the prompt cache works as it does
 /// there (section 23.7): each model has its own, and a question's first call writes them into it, or reads them if a
 /// call of the last five minutes to that model, the application's included, wrote or read them; its next rounds read
-/// them, and so does the next question. The tools' results are made up here. Three or four calls on each model, a few
-/// cents on Opus and less on the others; it prints each call's tokens apart by price, and what they cost with the
-/// cache and without it. From backend/:
+/// them, and so does the next question. That one comes in the same conversation, with the first question and its
+/// answer as history (section 26.7), whose own mark writes them into the cache, and it is asked twice, so the second
+/// time reads the history too. The tools' results are made up here. Four or five calls on each model, a few cents on
+/// Opus and less on the others; it prints each call's tokens apart by price, and what they cost with the cache and
+/// without it. From backend/:
 /// KANABOL_CLAUDE_PROBE=1 dotnet test tests/Kanabol.Api.Tests --filter AnthropicChatModelProbe --logger "console;verbosity=detailed"
 /// </summary>
 public sealed class AnthropicChatModelProbe(ITestOutputHelper output)
@@ -67,7 +69,7 @@ public sealed class AnthropicChatModelProbe(ITestOutputHelper output)
 
         while (true)
         {
-            var reply = await model.AskAsync(new ChatRequest(chosen.Id, chosen.Effort, instructions, messages, _tools), CancellationToken.None);
+            var reply = await model.AskAsync(new ChatRequest(chosen.Id, chosen.Effort, instructions, [], messages, _tools), CancellationToken.None);
             rounds.Add(reply);
             Show($"Question 1, round {rounds.Count}", reply, chosen);
             if (reply.End != ChatEnd.AskedForTools || rounds.Count == MaxRounds)
@@ -79,10 +81,13 @@ public sealed class AnthropicChatModelProbe(ITestOutputHelper output)
             messages.Add(new ChatMessage.ToolResults([.. reply.ToolCalls.Select(ResultOf)]));
         }
 
-        var next = await model.AskAsync(
-            new ChatRequest(chosen.Id, chosen.Effort, instructions, [new ChatMessage.FromPerson(NextQuestion)], _tools), CancellationToken.None);
-        Show("Question 2, round 1", next, chosen);
-        List<ChatReply> calls = [.. rounds, next];
+        var nextQuestion = new ChatRequest(
+            chosen.Id, chosen.Effort, instructions, [new ChatTurn(Question, rounds[^1].Text)], [new ChatMessage.FromPerson(NextQuestion)], _tools);
+        var next = await model.AskAsync(nextQuestion, CancellationToken.None);
+        Show("Question 2, after question 1 as history, round 1", next, chosen);
+        var again = await model.AskAsync(nextQuestion, CancellationToken.None);
+        Show("Question 2, asked again", again, chosen);
+        List<ChatReply> calls = [.. rounds, next, again];
         output.WriteLine(
             $"Total: {calls.Sum(call => call.ReadTokens)} tokens read, {calls.Sum(call => call.CacheReadTokens)} of them from the cache and "
             + $"{calls.Sum(call => call.CacheWriteTokens)} into it, {calls.Sum(call => call.OutputTokens)} written; "
@@ -101,9 +106,14 @@ public sealed class AnthropicChatModelProbe(ITestOutputHelper output)
             CacheMinimum,
             "the instructions and the tools are past the cache's minimum: the first call writes them, or reads them if a call "
             + "in the last five minutes, the application's included, wrote or read them");
-        rounds.Skip(1).Append(next).Should().OnlyContain(
+        rounds.Skip(1).Should().OnlyContain(
             call => call.CacheReadTokens == cached && call.CacheWriteTokens == 0,
             "every later call starts with the same instructions and tools, and reads them from the cache");
+        next.CacheReadTokens.Should().Be(cached, "the next question starts with the same instructions and tools");
+        next.CacheWriteTokens.Should().BePositive("the history's mark writes the first question and its answer into the cache");
+        again.Should().BeEquivalentTo(
+            new { CacheReadTokens = cached + next.CacheWriteTokens, CacheWriteTokens = 0 },
+            "the same history again is read from the cache, after the instructions and the tools");
         rounds[0].End.Should().Be(ChatEnd.AskedForTools, "the instructions tell it to ask for a tool before it answers");
         rounds[1].ReadTokens.Should().BeGreaterThan(rounds[0].ReadTokens, "the second call carries the whole conversation again");
         rounds[^1].End.Should().Be(ChatEnd.Answered);

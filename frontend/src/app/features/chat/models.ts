@@ -14,17 +14,30 @@ export interface ChatModelDto {
 
 /**
  * Whether the chat takes questions now (§24.2): off first, and the limit only with the chat on. With it on, the
- * models a new conversation can take, in the server's order, and the default one's id (§25.5).
+ * models a new conversation can take, in the server's order, and the default one's id (§25.5), and whether the
+ * search reads the tasks' files too (§26.6).
  */
 export interface ChatStatusDto {
   enabled: boolean;
   monthlyLimitReached: boolean;
   models: ChatModelDto[];
   defaultModel: string | null;
+  filesInSearch: boolean;
 }
 
 /** How an answer ended (§20.4): only Answered and CutShort have a text. */
 export type ChatOutcome = 'Answered' | 'CutShort' | 'RoundLimit' | 'Refused';
+
+/**
+ * Where the searches found a task when not by its own title and description (§26.6): a comment, with its author and
+ * date, or a file, with its name. Never the text.
+ */
+export interface ChatFoundInDto {
+  kind: 'Comment' | 'File';
+  author: string | null;
+  at: string | null;
+  fileName: string | null;
+}
 
 /** A task the answer names among those a tool of the question gave back: the application sets them. */
 export interface ChatSourceDto {
@@ -35,6 +48,8 @@ export interface ChatSourceDto {
   projectKey: string;
   projectName: string;
   archived: boolean;
+  /** Null when found by its own text or given by get_task or a report; missing before group 30. */
+  foundIn?: ChatFoundInDto | null;
 }
 
 /** One search the model asked for, with its filters; the period is whole days, on the date `date` names. */
@@ -47,6 +62,9 @@ export interface ChatSearchDto {
   date: 'Created' | 'Completed';
   includeArchived: boolean;
   found: number;
+  /** How many of those found came from a comment, and from a file (§26.6); missing before group 30. */
+  inComments?: number;
+  inFiles?: number;
 }
 
 /** The report of the figures (§21.1), or tasks_now, the count of the tasks as they are, with no period. */

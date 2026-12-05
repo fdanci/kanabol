@@ -14,9 +14,11 @@ namespace Kanabol.Infrastructure.Chat;
 /// The chat models behind the Claude API (SPEC sections 20.6 and 25.3), through the official SDK: one call per round,
 /// to the model the request names and with its effort, with the instructions, the whole conversation and the tools. The reply's blocks are kept as they came in
 /// ChatReply.ProviderContent and sent back the same in the next round, the model's thinking with its signature
-/// included, because the API refuses a reply that was changed. The instructions carry the one mark of the prompt
+/// included, because the API refuses a reply that was changed. The instructions carry the first mark of the prompt
 /// cache (section 23.7): the API keeps everything up to it, the tools and the instructions, for five minutes, so
-/// the next rounds and the next questions read them from there, for much less. The tokens come from the answer's
+/// the next rounds and the next questions read them from there, for much less. The conversation's history goes
+/// before the question, as earlier turns of the person and the model, and the end of its last answer carries the
+/// second mark (section 26.7); without history there is no second mark. The tokens come from the answer's
 /// usage, which gives them apart already: read at the input price, written into the cache, read from it, written.
 /// Any failure becomes a ChatFailedException whose message has the status, never the conversation or the key.
 /// </summary>
@@ -55,11 +57,13 @@ public sealed class AnthropicChatModel : IChatModel
             // section 25.3): sent with every call, since the provider's default differs from one model to another.
             OutputConfig = new OutputConfig { Effort = request.Effort },
             // The API reads the tools first and the instructions next, the same in every call of every question that
-            // day, so the mark at their end caches both (SPEC section 23.7). The messages come after it, unmarked: they
-            // change with each question, and what the last round wrote into the cache no other call would read.
+            // day, so the mark at their end caches both (SPEC section 23.7). The history comes next, the same in every
+            // round of a question and growing by one turn at the next question, with a mark of its own (section 26.7).
+            // The question's messages come after it, unmarked: what the last round wrote into the cache no other call
+            // would read.
             System = new List<TextBlockParam> { new() { Text = request.Instructions, CacheControl = new CacheControlEphemeral() } },
             Tools = [.. request.Tools.Select(AsTool)],
-            Messages = [.. request.Messages.Select(AsMessage)],
+            Messages = [.. History(request.History), .. request.Messages.Select(AsMessage)],
         };
 
         Message answer;
@@ -94,6 +98,23 @@ public sealed class AnthropicChatModel : IChatModel
         Description = tool.Description,
         InputSchema = InputSchema.FromRawUnchecked(Members(tool.ParametersSchema)),
     };
+
+    // Each earlier question as the person's turn and its answer as the model's, a text only: the API takes an earlier
+    // answer without its thinking. The last answer ends with the history's mark.
+    private static IEnumerable<MessageParam> History(IReadOnlyList<ChatTurn> history) =>
+        history.SelectMany((turn, at) => new MessageParam[]
+        {
+            new UserMessageParam { Content = turn.Question },
+            new AssistantMessageParam
+            {
+                Content = new List<ContentBlockParam>
+                {
+                    at == history.Count - 1
+                        ? new TextBlockParam { Text = turn.Answer, CacheControl = new CacheControlEphemeral() }
+                        : new TextBlockParam { Text = turn.Answer },
+                },
+            },
+        });
 
     private static MessageParam AsMessage(ChatMessage message) => message switch
     {
