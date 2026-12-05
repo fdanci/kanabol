@@ -1,6 +1,7 @@
 using Kanabol.Application.Abstractions;
 using Kanabol.Application.Features.Chat;
 using Kanabol.Application.Features.Chat.Queries.GetChatStatus;
+using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Settings;
 using Kanabol.Domain.Chat;
 using Kanabol.Tests.Shared.Database;
@@ -38,8 +39,11 @@ public sealed class ChatStatusTests(PostgresFixture postgres) : PostgresTest(pos
         _totals.SumAsync(Arg.Any<IReadOnlyList<DateTimeOffset>>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns([new PeriodCalls(0, CallKind.Chat, 1, 3400, 100, 0, 0, costUsd, 0)]);
 
-    private async Task<ChatStatusDto> Status(bool enabled, params ChatModelOptions[] models)
+    private async Task<ChatStatusDto> Status(bool enabled, params ChatModelOptions[] models) => await Status(enabled, filesEnabled: false, models);
+
+    private async Task<ChatStatusDto> Status(bool enabled, bool filesEnabled, params ChatModelOptions[] models)
     {
+        var embeddings = Options.Create(new EmbeddingsOptions { Enabled = true, FilesEnabled = filesEnabled });
         var options = Options.Create(new ChatOptions
         {
             Enabled = enabled,
@@ -48,7 +52,7 @@ public sealed class ChatStatusTests(PostgresFixture postgres) : PostgresTest(pos
         });
         var limit = new ChatMonthlyLimit(_totals, options, Options.Create(new ScheduleOptions()), _clock);
         await using var db = Postgres.CreateContext();
-        var result = await new GetChatStatusQueryHandler(db, options, limit).Handle(new GetChatStatusQuery(), CancellationToken.None);
+        var result = await new GetChatStatusQueryHandler(db, options, embeddings, limit).Handle(new GetChatStatusQuery(), CancellationToken.None);
         result.IsSuccess.Should().BeTrue();
         return result.Value;
     }
@@ -65,9 +69,9 @@ public sealed class ChatStatusTests(PostgresFixture postgres) : PostgresTest(pos
     {
         ThisMonthCost(Limit * 2);
 
-        var status = await Status(enabled: false);
+        var status = await Status(enabled: false, filesEnabled: true);
 
-        status.Should().BeEquivalentTo(new ChatStatusDto(Enabled: false, MonthlyLimitReached: false, [], DefaultModel: null));
+        status.Should().BeEquivalentTo(new ChatStatusDto(Enabled: false, MonthlyLimitReached: false, [], DefaultModel: null, FilesInSearch: false));
         await _totals.DidNotReceive().SumAsync(Arg.Any<IReadOnlyList<DateTimeOffset>>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
     }
 
@@ -81,6 +85,12 @@ public sealed class ChatStatusTests(PostgresFixture postgres) : PostgresTest(pos
         (status.Enabled, status.MonthlyLimitReached).Should().Be((true, false));
         await _totals.Received(1).SumAsync(Arg.Any<IReadOnlyList<DateTimeOffset>>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handle_WithTheChatOn_SaysWhetherTheFilesAreInTheSearch(bool filesEnabled) =>
+        (await Status(enabled: true, filesEnabled)).FilesInSearch.Should().Be(filesEnabled);
 
     [Fact]
     public async Task Handle_WithTheChatOn_AtTheLimit_IsReached()

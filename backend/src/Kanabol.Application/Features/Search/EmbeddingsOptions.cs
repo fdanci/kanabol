@@ -19,6 +19,9 @@ public sealed class EmbeddingsOptions
 
     public const int MaximumBatchSize = 2048;
 
+    /// <summary>A thousand chunks of FileChunks.Size are about 150 pages.</summary>
+    public const int MaximumFileChunks = 1000;
+
     public bool Enabled { get; set; }
 
     /// <summary>
@@ -26,6 +29,12 @@ public sealed class EmbeddingsOptions
     /// off, no file is read, no file's chunk is made again and the search takes none of those it has.
     /// </summary>
     public bool FilesEnabled { get; set; }
+
+    /// <summary>
+    /// The most chunks of one file that go into the search, from its start: 100 are about 15 pages. A longer file
+    /// is cut, and the log says so.
+    /// </summary>
+    public int MaxFileChunks { get; set; } = 100;
 
     /// <summary>How often the worker looks for tasks to vectorize.</summary>
     public TimeSpan Interval { get; set; } = TimeSpan.FromMinutes(5);

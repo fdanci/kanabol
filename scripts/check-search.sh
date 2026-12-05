@@ -564,7 +564,7 @@ requests_seen() { # requests_seen <JavaScript expression on r, the stand-in's li
 
 # In Production the log is Serilog's compact JSON: the template, then each value as a property.
 worker_made() { # worker_made <vectors> <batches>: the line of the worker's last run says so
-  grep -E '"@mt":"The vectorization made ' "$api_log" | tail -n 1 | grep -qF "\"TaskCount\":$1,\"BatchCount\":$2,"
+  grep -E '"@mt":"The vectorization made ' "$api_log" | tail -n 1 | grep -qF "\"VectorCount\":$1,\"BatchCount\":$2,"
 }
 
 worker_vectorizes_everything() {

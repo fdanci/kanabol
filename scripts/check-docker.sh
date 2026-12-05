@@ -524,7 +524,7 @@ env_example_names_the_chat() {
 
 # Each variable compose reads for the vectorization, as a commented line: .env.example holds no values.
 env_example_names_the_embeddings() {
-  for name in EMBEDDINGS_ENABLED EMBEDDINGS_MODEL EMBEDDINGS_USD_PER_MILLION_TOKENS EMBEDDINGS_AZURE_ENDPOINT EMBEDDINGS_AZURE_DEPLOYMENT EMBEDDINGS_AZURE_API_KEY; do
+  for name in EMBEDDINGS_ENABLED EMBEDDINGS_MODEL EMBEDDINGS_USD_PER_MILLION_TOKENS EMBEDDINGS_AZURE_ENDPOINT EMBEDDINGS_AZURE_DEPLOYMENT EMBEDDINGS_AZURE_API_KEY EMBEDDINGS_FILES_ENABLED; do
     grep -qx "# $name=" .env.example || {
       echo ".env.example has no '# $name='"
       return 1

@@ -43,6 +43,11 @@ public sealed class ArchitectureTests
     public void Application_WhenInspected_DoesNotDependOnAnthropic() =>
         ShouldNotDependOn(_application, "Anthropic");
 
+    // The text of a file comes through IFileText: PdfPig is Infrastructure's, and Application knows it not (SPEC section 26.4).
+    [Fact]
+    public void Application_WhenInspected_DoesNotDependOnPdfPig() =>
+        ShouldNotDependOn(_application, "UglyToad");
+
     [Fact]
     public void Infrastructure_WhenInspected_DoesNotDependOnApi() =>
         ShouldNotDependOn(_infrastructure, Api);

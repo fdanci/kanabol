@@ -443,7 +443,7 @@ public sealed class EmbedTasksTests(PostgresFixture postgres) : TaskHandlerTest(
         await Embed();
 
         Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Information
-            && entry.Message.Contains("made 2 vectors in 2 batches, 1 of tasks and 1 of comments", StringComparison.Ordinal));
+            && entry.Message.Contains("made 2 vectors in 2 batches, 1 of tasks, 1 of comments and 0 of files' chunks", StringComparison.Ordinal));
         Logs.Entries.Should().NotContain(entry => entry.Message.Contains("Beta", StringComparison.Ordinal));
     }
 

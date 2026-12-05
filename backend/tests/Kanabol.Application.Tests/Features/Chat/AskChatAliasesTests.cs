@@ -44,6 +44,7 @@ public sealed class AskChatAliasesTests(PostgresFixture postgres) : TaskHandlerT
         services.Configure<EmbeddingsOptions>(options =>
         {
             options.Enabled = true;
+            options.FilesEnabled = true;
             options.Model = FakeEmbeddingModel.DefaultName;
             options.UsdPerMillionTokens = FakeEmbeddingModel.UsdPerMillionTokens;
         });
@@ -189,6 +190,40 @@ public sealed class AskChatAliasesTests(PostgresFixture postgres) : TaskHandlerT
         var saved = await read.ChatQuestions.SingleAsync();
         SavedLists.Read<ChatSourceDto>(saved.Sources).Should().Equal(answer.Sources, "a saved question gives back where its sources were found");
         SavedLists.Read<ChatSearchDto>(saved.Searches).Should().Equal(answer.Searches);
+    }
+
+    // SPEC section 26.4: a file's chunk goes to the model as a comment does, its names behind aliases, with the file's name.
+    [Fact]
+    public async Task Handle_ATaskFoundByAFile_SendsTheChunkWithItsNamesAsAliases_AndItsSourceSaysWhichFile()
+    {
+        var (project, owner) = await AProject();
+        await CreateUserNamed("Dan Ionescu", "dan@example.com");
+        var plan = new TaskItemBuilder().InProject(project).CreatedBy(owner).WithNumber(1).WithTitle("Planul de recuperare").Build();
+        await AddTasks(project, plan);
+        const string Chunk = "Copiile sunt la Frankfurt; le verifică Dan Ionescu în fiecare trimestru.";
+        _embeddings.Give("Planul de recuperare", [0f, 1f]);
+        _embeddings.Give("copii", _east);
+        await Embed();
+        await using (var db = Postgres.CreateContext())
+        {
+            var file = new Attachment(plan.Id, "plan-copii.pdf", "application/pdf", 1000, "2026/12/plan.pdf", owner.Id);
+            db.Attachments.Add(file);
+            await db.SaveChangesAsync();
+            db.TaskEmbeddings.Add(TaskEmbedding.OfFile(plan.Id, file.Id, 0, Chunk, _east, FakeEmbeddingModel.DefaultName, Now));
+            db.AttachmentTexts.Add(new AttachmentText(file.Id, AttachmentTextState.Read, 1, false, Now));
+            await db.SaveChangesAsync();
+        }
+
+        _chat.AskFor((SearchTasksTool.Name, """{"query":"copii"}""")).Answer("Sunt la Frankfurt, după SUP-1; le verifică Om-1.");
+
+        var answer = await Answer("Unde sunt copiile?");
+
+        var result = _chat.Calls[1].Messages[2].Should().BeOfType<ChatMessage.ToolResults>().Subject.Results.Single().Content;
+        result.Should().Contain("\"found_in\":\"file\"").And.Contain("\"name\":\"plan-copii.pdf\"").And.Contain("le verifică Om-1 în fiecare trimestru");
+        Sent(_chat.Calls[1]).Should().NotContainEquivalentOf("Ionescu");
+        answer.Text.Should().Be("Sunt la Frankfurt, după SUP-1; le verifică Dan Ionescu.");
+        answer.Sources.Should().ContainSingle().Which.FoundIn.Should().Be(new FoundInDto(EmbeddingSource.File, null, null, "plan-copii.pdf"));
+        answer.Searches.Should().ContainSingle().Which.Should().Match<ChatSearchDto>(search => search.Found == 1 && search.InComments == 0 && search.InFiles == 1);
     }
 
     [Fact]

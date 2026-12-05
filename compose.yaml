@@ -42,6 +42,8 @@ services:
       Embeddings__Azure__Endpoint: ${EMBEDDINGS_AZURE_ENDPOINT:-}
       Embeddings__Azure__Deployment: ${EMBEDDINGS_AZURE_DEPLOYMENT:-}
       Embeddings__Azure__ApiKey: ${EMBEDDINGS_AZURE_API_KEY:-}
+      # The text of the txt, md, pdf and docx files in the search is off unless EMBEDDINGS_FILES_ENABLED=true in .env, which needs the vectorization on; Embeddings__MaxFileChunks=100 is the most chunks of one file (docs/SPEC.md §26.4, group 30)
+      Embeddings__FilesEnabled: ${EMBEDDINGS_FILES_ENABLED:-false}
       # The chat is off unless CHAT_ENABLED=true in .env, which then needs the vectorization on, at least one model, the monthly limit and the key (docs/SPEC.md §20.6, §23.5 and §25.1, groups 26, 28 and 33)
       Chat__Enabled: ${CHAT_ENABLED:-false}
       # Three slots for the chat models, CHAT_MODEL_1_* to CHAT_MODEL_3_*, each with the id, the name the pages show, the effort and the four prices, the prompt cache's included (§23.3, §23.7 and §25.3); a slot left empty is no model, one filled by half stops the start, a fourth model needs a slot of its own here

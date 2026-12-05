@@ -13,6 +13,7 @@ using Kanabol.Application.Features.Tasks.Commands.ArchiveTask;
 using Kanabol.Application.Tests.Features.Tasks;
 using Kanabol.Domain.Projects;
 using Kanabol.Domain.Search;
+using Kanabol.Domain.Tasks;
 using Kanabol.Domain.Users;
 using Kanabol.Tests.Shared.Database;
 using Kanabol.Tests.Shared.Fakes;
@@ -44,6 +45,7 @@ public sealed class SearchTasksToolTests(PostgresFixture postgres) : TaskHandler
         services.Configure<EmbeddingsOptions>(options =>
         {
             options.Enabled = true;
+            options.FilesEnabled = true;
             options.Model = FakeEmbeddingModel.DefaultName;
             options.UsdPerMillionTokens = FakeEmbeddingModel.UsdPerMillionTokens;
         });
@@ -298,6 +300,34 @@ public sealed class SearchTasksToolTests(PostgresFixture postgres) : TaskHandler
         (await Run(Asking())).Tasks.Should().HaveCount(SearchTasksTool.DefaultLimit);
         (await Run(Asking("\"limit\":2"))).Tasks.Should().HaveCount(2);
         (await Run(Asking("\"limit\":50"))).Tasks.Should().HaveCount(SearchTasksTool.MaxLimit);
+    }
+
+    [Fact]
+    public async Task Run_ATaskFoundByAFile_GivesTheModelTheChunk_CutAsADescription_WithTheFilesName()
+    {
+        var project = await AProject("INF", "Infrastructură");
+        var plan = await ATask(project, "Planul de recuperare", _north);
+        await Embed();
+        var chunk = "Copiile de siguranță sunt la Frankfurt. " + new string('b', 1200);
+        await using (var db = Postgres.CreateContext())
+        {
+            var file = new Attachment(plan.Id, "plan-copii.docx", "application/octet-stream", 1000, "2026/12/plan.docx", _owner!.Id);
+            db.Attachments.Add(file);
+            await db.SaveChangesAsync();
+            db.TaskEmbeddings.Add(TaskEmbedding.OfFile(plan.Id, file.Id, 0, chunk, _east, FakeEmbeddingModel.DefaultName, Now));
+            db.AttachmentTexts.Add(new AttachmentText(file.Id, AttachmentTextState.Read, 1, false, Now));
+            await db.SaveChangesAsync();
+        }
+
+        var run = await Run(Asking());
+
+        var found = Content(run)["tasks"]![0]!;
+        found["found_in"]!.GetValue<string>().Should().Be("file");
+        found["file"]!["name"]!.GetValue<string>().Should().Be("plan-copii.docx");
+        found["file"]!["text"]!.GetValue<string>().Should().StartWith("Copiile de siguranță sunt la Frankfurt.")
+            .And.HaveLength(SearchTasksTool.MaxDescriptionLength + 1).And.EndWith("…");
+        found.AsObject().Should().NotContainKey("comment");
+        run.Tasks.Should().ContainSingle().Which.FoundIn!.Should().BeEquivalentTo(new { Kind = EmbeddingSource.File, FileName = "plan-copii.docx" });
     }
 
     [Fact]

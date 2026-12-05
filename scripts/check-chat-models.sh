@@ -726,7 +726,7 @@ costs_start_at_zero() {
 # The status of anyone with chat.use: the models by id and name, in the list's order, and the default one.
 status_lists_the_models() { # status_lists_the_models <models, id=name,...> <default>
   status_is 200 "$(as "$admin_token" GET /api/chat/status)" || return 1
-  is "defaultModelenabledmodelsmonthlyLimitReached" "$(json "Object.keys(b).sort().join('')")" &&
+  is "defaultModelenabledfilesInSearchmodelsmonthlyLimitReached" "$(json "Object.keys(b).sort().join('')")" &&
     is "$1|$2" "$(json "b.models.map(m => Object.keys(m).sort().join('') === 'idname' ? m.id + '=' + m.name : 'more').join(',') + '|' + b.defaultModel")"
 }
 

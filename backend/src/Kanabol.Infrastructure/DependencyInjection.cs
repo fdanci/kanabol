@@ -68,6 +68,7 @@ public static class DependencyInjection
         services.AddSingleton<ITokenService, JwtTokenService>();
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IAttachmentRules, StorageAttachmentRules>();
+        services.AddSingleton<IFileText>(_ => new FileText(FileText.TimeLimit));
 
         // Azure only when the vectorization is on; off, nothing can reach a model (SPEC section 19.4). One client
         // for the app: the SDK's clients are safe to share, and each keeps its connections.
@@ -119,8 +120,9 @@ public static class DependencyInjection
     }
 
     // Checked only when the vectorization is on, so a machine without the keys starts (SPEC section 19.4). On, the
-    // model needs its price (section 23.3), as it needs its key. The messages name the setting, never its value:
-    // the key would end up in the log of a failed start.
+    // model needs its price (section 23.3), as it needs its key. The files in the search need the vectorization on,
+    // and their chunks a limit (section 26.4). The messages name the setting, never its value: the key would end up
+    // in the log of a failed start.
     private static void AddEmbeddingsOptions(IServiceCollection services, IConfiguration configuration)
     {
         const string WhenOn = "when Embeddings:Enabled is true";
@@ -137,7 +139,13 @@ public static class DependencyInjection
                 $"Embeddings:Interval must be between {EmbeddingsOptions.MinimumInterval} and {EmbeddingsOptions.MaximumInterval}.")
             .Validate(
                 embeddings => !embeddings.Enabled || embeddings.BatchSize is >= 1 and <= EmbeddingsOptions.MaximumBatchSize,
-                $"Embeddings:BatchSize must be between 1 and {EmbeddingsOptions.MaximumBatchSize}.");
+                $"Embeddings:BatchSize must be between 1 and {EmbeddingsOptions.MaximumBatchSize}.")
+            .Validate(
+                embeddings => !embeddings.FilesEnabled || embeddings.Enabled,
+                "Embeddings:FilesEnabled needs Embeddings:Enabled: the files' text goes into the search by meaning, which is off.")
+            .Validate(
+                embeddings => !embeddings.FilesEnabled || embeddings.MaxFileChunks is >= 1 and <= EmbeddingsOptions.MaximumFileChunks,
+                $"Embeddings:MaxFileChunks must be between 1 and {EmbeddingsOptions.MaximumFileChunks}.");
         services.AddValidatedOptions<AzureEmbeddingsOptions>(configuration, AzureEmbeddingsOptions.SectionName)
             .Validate<IOptions<EmbeddingsOptions>>(
                 (azure, embeddings) => !embeddings.Value.Enabled || AzureEmbeddingsOptions.IsAnAllowedAddress(azure.Endpoint),

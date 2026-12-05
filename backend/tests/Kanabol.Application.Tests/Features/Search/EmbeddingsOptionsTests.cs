@@ -11,10 +11,11 @@ using Microsoft.Extensions.Options;
 namespace Kanabol.Application.Tests.Features.Search;
 
 /// <summary>
-/// SPEC sections 19.4 and 23.3: the vectorization is off by default, and then nothing of it is checked, so the API
-/// starts without any key. On, Embeddings:Model, its price, Embeddings:Interval, Embeddings:BatchSize and
-/// Embeddings:Azure are checked at start, and a refusal names the setting, never its value. In compose they come
-/// as Embeddings__*.
+/// SPEC sections 19.4, 23.3 and 26.4: the vectorization is off by default, and then nothing of it is checked, so the
+/// API starts without any key. On, Embeddings:Model, its price, Embeddings:Interval, Embeddings:BatchSize and
+/// Embeddings:Azure are checked at start, and a refusal names the setting, never its value. The files in the search
+/// are off by default too; on, they need the vectorization on and Embeddings:MaxFileChunks between 1 and 1000. In
+/// compose they come as Embeddings__*.
 /// </summary>
 public sealed class EmbeddingsOptionsTests : IDisposable
 {
@@ -96,7 +97,7 @@ public sealed class EmbeddingsOptionsTests : IDisposable
         var embeddings = Embeddings(services);
         var azure = Azure(services);
 
-        embeddings.Should().BeEquivalentTo(new { Enabled = false, Interval = TimeSpan.FromMinutes(5), BatchSize = 64, Model = "", UsdPerMillionTokens = (decimal?)null });
+        embeddings.Should().BeEquivalentTo(new { Enabled = false, FilesEnabled = false, MaxFileChunks = 100, Interval = TimeSpan.FromMinutes(5), BatchSize = 64, Model = "", UsdPerMillionTokens = (decimal?)null });
         azure.Should().BeEquivalentTo(new { Endpoint = "", Deployment = "", ApiKey = "" });
     }
 
@@ -240,6 +241,40 @@ public sealed class EmbeddingsOptionsTests : IDisposable
         var reading = () => Embeddings(on);
         reading.Should().Throw<OptionsValidationException>().WithMessage("*Embeddings:UsdPerMillionTokens is needed*");
     }
+
+    [Fact]
+    public void FilesOn_WithTheVectorizationOn_TakesTheirValues()
+    {
+        var services = Services(On(with: new() { ["Embeddings__FilesEnabled"] = "true", ["Embeddings__MaxFileChunks"] = "250" }));
+
+        Embeddings(services).Should().BeEquivalentTo(new { FilesEnabled = true, MaxFileChunks = 250 });
+    }
+
+    [Fact]
+    public void FilesOn_WithTheVectorizationOff_StopsTheStart_NamingBoth()
+    {
+        var services = Services(new() { ["Embeddings__FilesEnabled"] = "true" });
+
+        var reading = () => Embeddings(services);
+
+        reading.Should().Throw<OptionsValidationException>().WithMessage("*Embeddings:FilesEnabled needs Embeddings:Enabled*");
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1001")]
+    public void FilesOn_WithMaxFileChunksOutOfRange_StopsTheStart(string chunks)
+    {
+        var services = Services(On(with: new() { ["Embeddings__FilesEnabled"] = "true", ["Embeddings__MaxFileChunks"] = chunks }));
+
+        var reading = () => Embeddings(services);
+
+        reading.Should().Throw<OptionsValidationException>().WithMessage("*Embeddings:MaxFileChunks must be between 1 and 1000*");
+    }
+
+    [Fact]
+    public void FilesOff_WithMaxFileChunksOutOfRange_StillStarts() =>
+        Embeddings(Services(On(with: new() { ["Embeddings__MaxFileChunks"] = "0" }))).FilesEnabled.Should().BeFalse();
 
     [Fact]
     public void CostOf_IsTheTokensAtThePrice()

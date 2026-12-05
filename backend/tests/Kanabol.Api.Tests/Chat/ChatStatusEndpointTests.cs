@@ -50,7 +50,7 @@ public sealed class ChatStatusEndpointTests(ApiFixture api) : ManagementApiTest(
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = await JsonFrom(response);
         var status = json.RootElement;
-        status.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo("enabled", "monthlyLimitReached", "models", "defaultModel");
+        status.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo("enabled", "monthlyLimitReached", "models", "defaultModel", "filesInSearch");
         return (status.GetProperty("enabled").GetBoolean(), status.GetProperty("monthlyLimitReached").GetBoolean());
     }
 
