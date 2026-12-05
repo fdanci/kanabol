@@ -19,7 +19,8 @@ public sealed class PermissionsTests
             "settings.manage",
             "columns.manage",
             "chat.use",
-            "chat.costs");
+            "chat.costs",
+            "chat.choose_model");
 
     [Fact]
     public void All_WhenRead_HasNoDuplicates() =>

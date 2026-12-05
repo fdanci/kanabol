@@ -29,6 +29,12 @@ public static class Permissions
     /// </summary>
     public const string ChatCosts = "chat.costs";
 
+    /// <summary>
+    /// Choosing the chat model of a new conversation (group 33, SPEC section 25.7). Only with chat.use, which opens the
+    /// chat: alone it opens no route. Without it, a question goes to the default model.
+    /// </summary>
+    public const string ChatChooseModel = "chat.choose_model";
+
     public static IReadOnlyList<string> All { get; } =
     [
         UsersManage,
@@ -43,5 +49,6 @@ public static class Permissions
         ColumnsManage,
         ChatUse,
         ChatCosts,
+        ChatChooseModel,
     ];
 }

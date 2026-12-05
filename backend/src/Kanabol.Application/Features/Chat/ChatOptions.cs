@@ -55,9 +55,15 @@ public sealed class ChatOptions
     public IReadOnlyList<ChatModelOptions> AvailableModels => [.. Models.Where(model => !model.IsEmpty)];
 
     /// <summary>
-    /// The model a question goes to until the default model can be chosen in the settings (SPEC section 25.2): the
-    /// first in the list, which stays the default until one is chosen. Read only with the chat on, when the list was
-    /// checked at start.
+    /// The default model until the Admin chooses one in the settings, and while the one chosen isn't in the list (SPEC
+    /// section 25.2): the first. Read only with the chat on, when the list was checked at start.
     /// </summary>
     public ChatModelOptions FirstModel() => AvailableModels[0];
+
+    /// <summary>
+    /// The model of the list with this id, exactly as the configuration writes it, or null when the list has none: an
+    /// id saved before the model left the configuration (SPEC sections 25.2 and 25.4).
+    /// </summary>
+    public ChatModelOptions? Find(string? id) =>
+        string.IsNullOrEmpty(id) ? null : AvailableModels.FirstOrDefault(model => string.Equals(model.Id, id, StringComparison.Ordinal));
 }

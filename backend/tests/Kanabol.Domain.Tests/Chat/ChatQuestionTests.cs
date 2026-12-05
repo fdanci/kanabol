@@ -15,7 +15,7 @@ public sealed class ChatQuestionTests
     {
         var question = new ChatQuestion(
             "Ce probleme au fost la plăți?", true, "La plăți e FAC-3.", ChatOutcome.Answered,
-            """[{"key":"FAC-3"}]""", """[{"query":"plăți","found":1}]""", "[]", 12, 3401, 120, 0.0160043m, _now);
+            """[{"key":"FAC-3"}]""", """[{"query":"plăți","found":1}]""", "[]", 12, 3401, 120, 0.0160043m, _now, "claude-sonnet-5-5");
 
         question.Should().BeEquivalentTo(new
         {
@@ -31,13 +31,25 @@ public sealed class ChatQuestionTests
             OutputTokens = 120,
             CostUsd = 0.0160043m,
             AskedAt = _now,
+            Model = "claude-sonnet-5-5",
         });
+    }
+
+    // SPEC section 25.4: every question saved from group 33 on knows the model it was asked on.
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void New_WithoutAModel_IsRefused(string model)
+    {
+        var making = () => Asked(model: model);
+
+        making.Should().Throw<ArgumentException>().Which.ParamName.Should().Be("model");
     }
 
     [Fact]
     public void New_WithANegativeCost_IsRefused()
     {
-        var making = () => new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, -0.000001m, _now);
+        var making = () => new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, -0.000001m, _now, "claude-sonnet-5-5");
 
         making.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be("costUsd");
     }
@@ -117,7 +129,7 @@ public sealed class ChatQuestionTests
     [InlineData(0, 0, -1)]
     public void New_WithNegativeTokens_IsRefused(int search, int input, int output)
     {
-        var making = () => new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, "[]", "[]", "[]", search, input, output, 0m, _now);
+        var making = () => new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, "[]", "[]", "[]", search, input, output, 0m, _now, "claude-sonnet-5-5");
 
         making.Should().Throw<ArgumentOutOfRangeException>();
     }
@@ -129,6 +141,7 @@ public sealed class ChatQuestionTests
         string sources = "[]",
         string searches = "[]",
         string figures = "[]",
-        DateTimeOffset? at = null) =>
-        new(question, false, answer, outcome, sources, searches, figures, 0, 0, 0, 0m, at ?? _now);
+        DateTimeOffset? at = null,
+        string model = "claude-sonnet-5-5") =>
+        new(question, false, answer, outcome, sources, searches, figures, 0, 0, 0, 0m, at ?? _now, model);
 }

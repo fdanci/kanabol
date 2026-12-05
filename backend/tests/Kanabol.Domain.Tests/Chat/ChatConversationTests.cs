@@ -52,6 +52,50 @@ public sealed class ChatConversationTests
         conversation.LastAskedAt.Should().Be(_now.AddMinutes(5));
     }
 
+    // SPEC section 25.4: the model is chosen before the first question and kept.
+    [Fact]
+    public void New_TakesTheModelOfItsFirstQuestion()
+    {
+        var conversation = new ChatConversation(_owner, ChatQuestionTests.Asked(model: "claude-haiku-5-5"));
+
+        conversation.Model.Should().Be("claude-haiku-5-5");
+    }
+
+    [Fact]
+    public void Add_OfAQuestionOnAnotherModel_IsRefused()
+    {
+        var conversation = new ChatConversation(_owner, ChatQuestionTests.Asked(model: "claude-haiku-5-5"));
+
+        var adding = () => conversation.Add(ChatQuestionTests.Asked(model: "claude-sonnet-5-5"));
+
+        adding.Should().Throw<InvalidOperationException>();
+        conversation.Questions.Should().ContainSingle();
+    }
+
+    // One whose model left the list takes the default; its earlier questions keep theirs.
+    [Fact]
+    public void MoveTo_ThenAdd_GoesOnOnTheNewModel_AndTheEarlierQuestionKeepsItsOwn()
+    {
+        var first = ChatQuestionTests.Asked(model: "claude-opus-5-5", at: _now);
+        var conversation = new ChatConversation(_owner, first);
+
+        conversation.MoveTo("claude-sonnet-5-5");
+        conversation.Add(ChatQuestionTests.Asked(model: "claude-sonnet-5-5", at: _now.AddMinutes(1)));
+
+        conversation.Model.Should().Be("claude-sonnet-5-5");
+        conversation.Questions.Select(question => question.Model).Should().Equal("claude-opus-5-5", "claude-sonnet-5-5");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void MoveTo_WithoutAModel_IsRefused(string model)
+    {
+        var moving = () => new ChatConversation(_owner, ChatQuestionTests.Asked()).MoveTo(model);
+
+        moving.Should().Throw<ArgumentException>();
+    }
+
     [Fact]
     public void TitleOf_AQuestionOnSeveralLines_IsOneLine()
     {

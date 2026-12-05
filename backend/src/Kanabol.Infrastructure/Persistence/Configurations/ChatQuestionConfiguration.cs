@@ -21,5 +21,6 @@ public sealed class ChatQuestionConfiguration : IEntityTypeConfiguration<ChatQue
         builder.Property(question => question.Searches).HasColumnType("jsonb");
         builder.Property(question => question.Figures).HasColumnType("jsonb");
         builder.Property(question => question.CostUsd).HasColumnType("numeric");
+        builder.Property(question => question.Model).HasColumnType("text");
     }
 }

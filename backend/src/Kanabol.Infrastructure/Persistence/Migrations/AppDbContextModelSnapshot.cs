@@ -164,6 +164,10 @@ namespace Kanabol.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_asked_at");
 
+                    b.Property<string>("Model")
+                        .HasColumnType("text")
+                        .HasColumnName("model");
+
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
@@ -223,6 +227,10 @@ namespace Kanabol.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("input_tokens");
 
+                    b.Property<string>("Model")
+                        .HasColumnType("text")
+                        .HasColumnName("model");
+
                     b.Property<string>("Outcome")
                         .IsRequired()
                         .HasColumnType("text")
@@ -259,6 +267,39 @@ namespace Kanabol.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_chat_questions_conversation_id");
 
                     b.ToTable("chat_questions", (string)null);
+                });
+
+            modelBuilder.Entity("Kanabol.Domain.Chat.ChatSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("DefaultModel")
+                        .HasColumnType("text")
+                        .HasColumnName("default_model");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_chat_settings");
+
+                    b.HasIndex("UpdatedById")
+                        .HasDatabaseName("ix_chat_settings_updated_by_id");
+
+                    b.ToTable("chat_settings", (string)null);
                 });
 
             modelBuilder.Entity("Kanabol.Domain.Notifications.Notification", b =>
@@ -1044,6 +1085,15 @@ namespace Kanabol.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_chat_questions_chat_conversations_conversation_id");
+                });
+
+            modelBuilder.Entity("Kanabol.Domain.Chat.ChatSettings", b =>
+                {
+                    b.HasOne("Kanabol.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_chat_settings_users_updated_by_id");
                 });
 
             modelBuilder.Entity("Kanabol.Domain.Notifications.Notification", b =>

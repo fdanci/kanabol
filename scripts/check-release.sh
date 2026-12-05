@@ -594,7 +594,7 @@ older_backup_is_there() {
     return 1
   }
   in_probe "$run_id-a" exec -T postgres psql -X -q -U kanabol -d kanabol_older -v ON_ERROR_STOP=1 \
-    -c 'drop table task_embeddings, embedding_calls, chat_calls, chat_questions, chat_conversations' -c 'drop extension vector' \
+    -c 'drop table task_embeddings, embedding_calls, chat_calls, chat_questions, chat_conversations, chat_settings' -c 'drop extension vector' \
     -c "delete from \"__EFMigrationsHistory\" where migration_id >= '$first'" >/dev/null || return 1
   in_probe "$run_id-a" exec -T -u postgres postgres pg_dump -Fc -U kanabol -d kanabol_older >"$older/db.dump" || return 1
   probe_sql "$run_id-a" 'drop database kanabol_older' postgres >/dev/null || return 1

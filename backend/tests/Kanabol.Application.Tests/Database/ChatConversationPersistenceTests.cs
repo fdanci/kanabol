@@ -35,8 +35,8 @@ public sealed class ChatConversationPersistenceTests(PostgresFixture postgres) :
         var owner = await AUser();
         var first = new ChatQuestion(
             "Ce probleme au fost la plăți?", true, "La plăți e FAC-3.", ChatOutcome.Answered,
-            Sources, Searches, Figures, 12, 3401, 120, 0.0160043m, _now);
-        var second = new ChatQuestion("Și la livrări?", false, "", ChatOutcome.RoundLimit, "[]", "[]", "[]", 0, 9000, 300, 0.042m, _now.AddMinutes(3));
+            Sources, Searches, Figures, 12, 3401, 120, 0.0160043m, _now, "claude-sonnet-5-5");
+        var second = new ChatQuestion("Și la livrări?", false, "", ChatOutcome.RoundLimit, "[]", "[]", "[]", 0, 9000, 300, 0.042m, _now.AddMinutes(3), "claude-sonnet-5-5");
         var conversation = new ChatConversation(owner.Id, first);
         conversation.Add(second);
         await Save(conversation);
@@ -79,7 +79,7 @@ public sealed class ChatConversationPersistenceTests(PostgresFixture postgres) :
     public async Task TheSourcesSearchesAndFigures_ComeBackTheSameJson_WithTheDiacritics()
     {
         var owner = await AUser();
-        await Save(new ChatConversation(owner.Id, new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, Sources, Searches, Figures, 0, 0, 0, 0m, _now)));
+        await Save(new ChatConversation(owner.Id, new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, Sources, Searches, Figures, 0, 0, 0, 0m, _now, "claude-sonnet-5-5")));
 
         await using var read = Postgres.CreateContext();
         var stored = await read.ChatQuestions.SingleAsync();
@@ -95,7 +95,7 @@ public sealed class ChatConversationPersistenceTests(PostgresFixture postgres) :
     public async Task AQuestionSavedBeforeThePrices_HasNoCost()
     {
         var owner = await AUser();
-        await Save(new ChatConversation(owner.Id, new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, "[]", "[]", "[]", 12, 3401, 120, 0.0160043m, _now)));
+        await Save(new ChatConversation(owner.Id, new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, "[]", "[]", "[]", 12, 3401, 120, 0.0160043m, _now, "claude-sonnet-5-5")));
         await using (var db = Postgres.CreateContext())
         {
             await db.Database.ExecuteSqlAsync($"UPDATE chat_questions SET cost_usd = NULL");
@@ -109,7 +109,7 @@ public sealed class ChatConversationPersistenceTests(PostgresFixture postgres) :
     public async Task TheOutcome_IsStoredAsItsName()
     {
         var owner = await AUser();
-        await Save(new ChatConversation(owner.Id, new ChatQuestion("Întrebare", false, "", ChatOutcome.Refused, "[]", "[]", "[]", 0, 0, 0, 0m, _now)));
+        await Save(new ChatConversation(owner.Id, new ChatQuestion("Întrebare", false, "", ChatOutcome.Refused, "[]", "[]", "[]", 0, 0, 0, 0m, _now, "claude-sonnet-5-5")));
 
         await using var read = Postgres.CreateContext();
         var outcome = await read.Database.SqlQuery<string>($"SELECT outcome AS \"Value\" FROM chat_questions").SingleAsync();
@@ -121,13 +121,13 @@ public sealed class ChatConversationPersistenceTests(PostgresFixture postgres) :
     public async Task AQuestionAddedLater_IsSavedIntoTheSameConversation()
     {
         var owner = await AUser();
-        var conversation = new ChatConversation(owner.Id, new ChatQuestion("Prima", false, "Unu", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now));
+        var conversation = new ChatConversation(owner.Id, new ChatQuestion("Prima", false, "Unu", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now, "claude-sonnet-5-5"));
         await Save(conversation);
 
         await using (var db = Postgres.CreateContext())
         {
             var stored = await db.ChatConversations.Include(row => row.Questions).SingleAsync();
-            stored.Add(new ChatQuestion("A doua", false, "Doi", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now.AddHours(1)));
+            stored.Add(new ChatQuestion("A doua", false, "Doi", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now.AddHours(1), "claude-sonnet-5-5"));
             await db.SaveChangesAsync();
         }
 
@@ -140,9 +140,9 @@ public sealed class ChatConversationPersistenceTests(PostgresFixture postgres) :
     public async Task Deleting_AConversation_TakesItsQuestions_AndLeavesTheCallsToTheModels()
     {
         var owner = await AUser();
-        var gone = new ChatConversation(owner.Id, new ChatQuestion("Prima", false, "Unu", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now));
-        gone.Add(new ChatQuestion("A doua", false, "Doi", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now.AddMinutes(1)));
-        var kept = new ChatConversation(owner.Id, new ChatQuestion("Alta", false, "Trei", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now));
+        var gone = new ChatConversation(owner.Id, new ChatQuestion("Prima", false, "Unu", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now, "claude-sonnet-5-5"));
+        gone.Add(new ChatQuestion("A doua", false, "Doi", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now.AddMinutes(1), "claude-sonnet-5-5"));
+        var kept = new ChatConversation(owner.Id, new ChatQuestion("Alta", false, "Trei", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now, "claude-sonnet-5-5"));
         await Save(gone, kept);
         await using (var db = Postgres.CreateContext())
         {
@@ -169,7 +169,7 @@ public sealed class ChatConversationPersistenceTests(PostgresFixture postgres) :
     public async Task TheDatabase_RefusesSourcesThatArentJson()
     {
         var owner = await AUser();
-        var conversation = new ChatConversation(owner.Id, new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now));
+        var conversation = new ChatConversation(owner.Id, new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now, "claude-sonnet-5-5"));
         await Save(conversation);
 
         await using var db = Postgres.CreateContext();
@@ -184,7 +184,7 @@ public sealed class ChatConversationPersistenceTests(PostgresFixture postgres) :
     public async Task AUserWithConversations_CantBeDeleted()
     {
         var owner = await AUser();
-        await Save(new ChatConversation(owner.Id, new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now)));
+        await Save(new ChatConversation(owner.Id, new ChatQuestion("Întrebare", false, "Răspuns", ChatOutcome.Answered, "[]", "[]", "[]", 0, 0, 0, 0m, _now, "claude-sonnet-5-5")));
 
         await using var db = Postgres.CreateContext();
         var deleting = () => db.Database.ExecuteSqlAsync($"DELETE FROM users WHERE id = {owner.Id}");

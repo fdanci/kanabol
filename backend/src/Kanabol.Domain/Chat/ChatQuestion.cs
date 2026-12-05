@@ -27,9 +27,11 @@ public sealed class ChatQuestion : Entity
         int inputTokens,
         int outputTokens,
         decimal costUsd,
-        DateTimeOffset askedAt)
+        DateTimeOffset askedAt,
+        string model)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(question);
+        ArgumentException.ThrowIfNullOrWhiteSpace(model);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(question.Length, MaxQuestionLength, nameof(question));
         ArgumentNullException.ThrowIfNull(answer);
         ArgumentOutOfRangeException.ThrowIfNegative(searchTokens);
@@ -49,6 +51,7 @@ public sealed class ChatQuestion : Entity
         OutputTokens = outputTokens;
         CostUsd = costUsd;
         AskedAt = askedAt;
+        Model = model;
     }
 
     private ChatQuestion()
@@ -89,6 +92,12 @@ public sealed class ChatQuestion : Entity
     public decimal? CostUsd { get; private set; }
 
     public DateTimeOffset AskedAt { get; private set; }
+
+    /// <summary>
+    /// The id of the chat model the question was asked on, from Chat:Models (SPEC section 25.4), which "Cum a căutat"
+    /// shows. Empty on a question saved before group 33.
+    /// </summary>
+    public string? Model { get; private set; }
 
     private static string AList(string json, string name)
     {

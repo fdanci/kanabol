@@ -3,9 +3,11 @@ using System.Text.RegularExpressions;
 using Kanabol.Application.Abstractions;
 using Kanabol.Application.Abstractions.Messaging;
 using Kanabol.Application.Common;
+using Kanabol.Application.Features.Auth;
 using Kanabol.Application.Features.Chat.Tools;
 using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Settings;
+using Kanabol.Domain.Authorization;
 using Kanabol.Domain.Chat;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -26,7 +28,10 @@ namespace Kanabol.Application.Features.Chat.Commands.AskChat;
 /// never a text. An answered question is saved with what its asker got, however it ended, in the conversation named
 /// or in a new one (SPEC section 23.1); each question still goes to the model alone, and a failure saves nothing.
 /// The saved question keeps the sum of what its calls cost (section 23.2); the calls' rows don't point to it. Once
-/// this month's calls reach Chat:MonthlyLimitUsd, a question is refused before anything (section 23.5).
+/// this month's calls reach Chat:MonthlyLimitUsd, a question is refused before anything (section 23.5). Every round
+/// goes to one model of Chat:Models (section 25.3): the one chosen for a new conversation, with chat.choose_model, or
+/// the default; a started conversation's own, or the default when it has none or its model left the list (section
+/// 25.4).
 /// </summary>
 public sealed class AskChatCommandHandler(
     IChatModel model,
@@ -46,6 +51,27 @@ public sealed class AskChatCommandHandler(
         if (!options.Value.Enabled)
         {
             return ChatErrors.TurnedOff;
+        }
+
+        // After the chat off, since the list is checked only with it on, and before the limit, the conversation and any
+        // call to a model (SPEC section 25.4). The permission comes from the token, as for the archived tasks.
+        ChatModelOptions? requested = null;
+        if (command.Model is not null)
+        {
+            if (!currentUser.HasPermission(Permissions.ChatChooseModel))
+            {
+                logger.LogWarning("User {RefusedUserId} chose a chat model without {Permission}", currentUser.Id, Permissions.ChatChooseModel);
+                return AuthErrors.PermissionRequired;
+            }
+
+            requested = options.Value.Find(command.Model);
+            if (requested is null)
+            {
+                return Error.Validation(new Dictionary<string, string[]>
+                {
+                    [nameof(AskChatCommand.Model)] = ["This model isn't among the chat models of the server's configuration."],
+                });
+            }
         }
 
         // Before any call to a model and before anything is saved (SPEC section 23.5). A question that starts under
@@ -75,8 +101,11 @@ public sealed class AskChatCommandHandler(
         }
 
         // Every round of the question goes to this model, with its effort, and each call costs its prices (SPEC section
-        // 25.3). The first of Chat:Models, the default until one can be chosen in the settings (section 25.2).
-        var chosen = options.Value.FirstModel();
+        // 25.3). A started conversation whose model left the list takes the default, and keeps it once the question is
+        // saved (section 25.4).
+        var chosen = requested
+            ?? options.Value.Find(conversation?.Model)
+            ?? await db.DefaultChatModel(options.Value, ct);
         var started = Stopwatch.GetTimestamp();
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.UtcNow, schedule.Value.Zone()).DateTime);
         var instructions = ChatInstructions.For(today);
@@ -141,7 +170,7 @@ public sealed class AskChatCommandHandler(
                 var tokens = new ChatTokensDto(runs.Sum(run => run.SearchTokens), input, output);
                 // The sum of the very calls written above, each at its own price, so it matches their rows.
                 var cost = chatCost + runs.Sum(run => run.SearchCostUsd);
-                conversation = await Save(conversation, command, text, ended, sources, searches, figures, tokens, cost, askedAt, ct);
+                conversation = await Save(conversation, command, chosen.Id, text, ended, sources, searches, figures, tokens, cost, askedAt, ct);
                 logger.LogInformation(
                     "The chat ended as {Outcome} on {Model} after {RoundCount} tool rounds, {SearchCount} searches and {FigureCount} calls for figures, with {InputTokens} tokens read, {CacheReadTokens} of them from the prompt cache and {CacheWriteTokens} into it, and {OutputTokens} written, {SearchTokens} for the searches, costing {CostUsd} dollars, {SourceCount} sources, in {ElapsedMs:0} ms; tools asked for: {ToolCalls}; {AliasCount} names went as aliases",
                     ended,
@@ -159,7 +188,7 @@ public sealed class AskChatCommandHandler(
                     Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                     string.Join(' ', asked.OrderBy(tool => tool.Key, StringComparer.Ordinal).Select(tool => $"{tool.Key}:{tool.Value}")),
                     aliases.Count);
-                return new ChatAnswerDto(text, ended, sources, searches, figures, tokens, conversation.Id);
+                return new ChatAnswerDto(text, ended, sources, searches, figures, tokens, conversation.Id, new ChatModelDto(chosen.Id, chosen.Name));
             }
 
             rounds++;
@@ -196,12 +225,14 @@ public sealed class AskChatCommandHandler(
 
     /// <summary>
     /// The answered question, saved with what its asker gets back, the names and not the aliases, into the
-    /// conversation named or into a new one, which it starts (SPEC section 23.1). The calls to the models are saved
-    /// already, so a failure here loses none of them.
+    /// conversation named or into a new one, which it starts (SPEC section 23.1), with the model it was asked on. A
+    /// started conversation that had another model, or none, keeps this one from now on (section 25.4). The calls to
+    /// the models are saved already, so a failure here loses none of them.
     /// </summary>
     private async Task<ChatConversation> Save(
         ChatConversation? conversation,
         AskChatCommand command,
+        string model,
         string text,
         ChatOutcome outcome,
         IReadOnlyList<ChatSourceDto> sources,
@@ -224,7 +255,8 @@ public sealed class AskChatCommandHandler(
             tokens.Input,
             tokens.Output,
             cost,
-            askedAt);
+            askedAt,
+            model);
         if (conversation is null)
         {
             conversation = new ChatConversation(currentUser.Id, question);
@@ -232,6 +264,11 @@ public sealed class AskChatCommandHandler(
         }
         else
         {
+            if (conversation.Model != model)
+            {
+                conversation.MoveTo(model);
+            }
+
             conversation.Add(question);
         }
 

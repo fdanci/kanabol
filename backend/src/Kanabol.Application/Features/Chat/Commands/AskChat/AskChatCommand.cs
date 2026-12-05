@@ -10,18 +10,21 @@ namespace Kanabol.Application.Features.Chat.Commands.AskChat;
 /// One question, one answer, with no history (SPEC section 20.1): the chat model writes the answer only from what
 /// its tools give back, even inside a conversation (SPEC section 23.1). IncludeArchived is the person's choice,
 /// applied to every search of the question. ConversationId names one of the asker's conversations to add the
-/// question to; without it, the question starts a new one. A command, not a query: each call to a model is
-/// recorded, and the answered question is saved.
+/// question to; without it, the question starts a new one. Model is the id of a model of Chat:Models for a new
+/// conversation, for chat.choose_model; without it, the new conversation gets the default model, and a started one
+/// keeps its own (SPEC section 25.4). A command, not a query: each call to a model is recorded, and the answered
+/// question is saved.
 /// </summary>
-public sealed record AskChatCommand(string Question, bool IncludeArchived = false, Guid? ConversationId = null) : ICommand<ChatAnswerDto>
+public sealed record AskChatCommand(string Question, bool IncludeArchived = false, Guid? ConversationId = null, string? Model = null)
+    : ICommand<ChatAnswerDto>
 {
     public const int MaxQuestionLength = ChatQuestion.MaxQuestionLength;
 }
 
 /// <summary>
 /// The answer (SPEC sections 20.4, 21.6 and 23.1): the text, how it ended, the tasks it leans on, the searches it
-/// made and the figures it asked for, with the filters each ran with, the tokens used, and the conversation the
-/// question was saved in.
+/// made and the figures it asked for, with the filters each ran with, the tokens used, the conversation the question
+/// was saved in and the model it was asked on (section 25.4).
 /// </summary>
 public sealed record ChatAnswerDto(
     string Text,
@@ -30,7 +33,8 @@ public sealed record ChatAnswerDto(
     IReadOnlyList<ChatSearchDto> Searches,
     IReadOnlyList<ChatFiguresDto> Figures,
     ChatTokensDto Tokens,
-    Guid ConversationId);
+    Guid ConversationId,
+    ChatModelDto Model);
 
 /// <summary>
 /// A task the answer names and a tool of this question gave back: the application sets the sources, not the

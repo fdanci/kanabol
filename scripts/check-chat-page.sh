@@ -457,15 +457,16 @@ chat_api_is_up() { # chat_api_is_up <monthly limit>
 # ---- Task 1: the status.
 
 status_tests_pass() {
-  tests_pass Kanabol.Application.Tests "$(classes ChatStatusTests)" 4 || return 1
-  tests_pass Kanabol.Api.Tests "$(classes ChatStatusEndpointTests)" 5
+  tests_pass Kanabol.Application.Tests "$(classes ChatStatusTests)" 7 || return 1
+  tests_pass Kanabol.Api.Tests "$(classes ChatStatusEndpointTests)" 7
 }
 
-# The status of the Admin, as "enabled|monthlyLimitReached", and nothing else in it: no amount.
+# The status of the Admin, as "enabled|monthlyLimitReached", and nothing else in it but the models by id and name and
+# the default one (group 33): no amount.
 status_is_said() { # status_is_said <enabled> <reached>
   admin_is_ready || return 1
   status_is 200 "$(as "$admin_token" GET /api/chat/status)" || return 1
-  is "enabledmonthlyLimitReached" "$(json "Object.keys(b).sort().join('')")" &&
+  is "defaultModelenabledmodelsmonthlyLimitReached" "$(json "Object.keys(b).sort().join('')")" &&
     is "$1|$2" "$(json "b.enabled + '|' + b.monthlyLimitReached")"
 }
 

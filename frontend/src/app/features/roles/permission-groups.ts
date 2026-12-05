@@ -50,6 +50,10 @@ function areas(): { title: string; permissions: [Permission, string][] }[] {
           PERMISSIONS.chatUse,
           $localize`Caută și întreabă prin chat peste toate proiectele și rapoartele`,
         ],
+        [
+          PERMISSIONS.chatChooseModel,
+          $localize`Alege modelul de chat la o conversație nouă; fără ea, se folosește modelul prestabilit`,
+        ],
         [PERMISSIONS.chatCosts, $localize`Vede cât costă chat-ul și vectorizarea și limita lunară`],
       ],
     },

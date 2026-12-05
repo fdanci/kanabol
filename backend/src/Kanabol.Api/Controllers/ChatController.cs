@@ -26,19 +26,21 @@ namespace Kanabol.Api.Controllers;
 public sealed class ChatController : ControllerBase
 {
     /// <summary>
-    /// The answer to one question, with the tasks it leans on, the searches made, the tokens used and the
-    /// conversation it was saved in. Someone else's conversation is 404, as one that doesn't exist.
+    /// The answer to one question, with the tasks it leans on, the searches made, the tokens used, the conversation it
+    /// was saved in and the model it was asked on. Someone else's conversation is 404, as one that doesn't exist. A
+    /// model chosen without chat.choose_model is 403, read from the token in the handler (SPEC section 25.4).
     /// </summary>
     [HttpPost("answers")]
     public async Task<IActionResult> Ask(
         AskChatRequest request,
         [FromServices] ICommandHandler<AskChatCommand, ChatAnswerDto> handler,
         CancellationToken ct) =>
-        (await handler.Handle(new AskChatCommand(request.Question, request.IncludeArchived, request.ConversationId), ct)).ToActionResult();
+        (await handler.Handle(new AskChatCommand(request.Question, request.IncludeArchived, request.ConversationId, request.Model), ct)).ToActionResult();
 
     /// <summary>
     /// Whether the chat takes questions now: on or off, and whether this month's calls reached the monthly limit, with
-    /// no amount (SPEC section 24.2). It asks no model, so it answers with the chat off.
+    /// no amount (SPEC section 24.2), and the chat's models with the default one (section 25.5). It asks no model, so
+    /// it answers with the chat off.
     /// </summary>
     [HttpGet("status")]
     public async Task<IActionResult> GetStatus(

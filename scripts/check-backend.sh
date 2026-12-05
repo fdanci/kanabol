@@ -1203,7 +1203,7 @@ await database.Run(async db =>
     await db.Database.MigrateAsync();
 
     var tables = await db.Database.SqlQueryRaw<string>("SELECT table_name AS \"Value\" FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1").ToListAsync();
-    string[] expected = ["__EFMigrationsHistory", "attachments", "board_columns", "chat_calls", "chat_conversations", "chat_questions", "comments", "embedding_calls", "notifications", "permissions", "project_members", "projects", "refresh_tokens", "role_permissions", "roles", "task_assignees", "task_embeddings", "task_history_entries", "task_items", "users", "work_schedules"];
+    string[] expected = ["__EFMigrationsHistory", "attachments", "board_columns", "chat_calls", "chat_conversations", "chat_questions", "chat_settings", "comments", "embedding_calls", "notifications", "permissions", "project_members", "projects", "refresh_tokens", "role_permissions", "roles", "task_assignees", "task_embeddings", "task_history_entries", "task_items", "users", "work_schedules"];
     Check.That(tables.SequenceEqual(expected), $"the tables are the expected ones: {string.Join(", ", tables)}");
 
     var booleans = await db.Database.SqlQueryRaw<string>("SELECT DISTINCT column_name AS \"Value\" FROM information_schema.columns WHERE table_schema = 'public' AND data_type = 'boolean' ORDER BY 1").ToListAsync();
@@ -2041,12 +2041,12 @@ task_15() {
 
   seeded=$(fresh_database seeded)
   password=only-for-these-checks-1
-  permissions='chat.costs,chat.use,columns.manage,projects.create,projects.manage,projects.view_all,reports.view,roles.manage,settings.manage,tasks.archive,tasks.create,users.manage'
+  permissions='chat.choose_model,chat.costs,chat.use,columns.manage,projects.create,projects.manage,projects.view_all,reports.view,roles.manage,settings.manage,tasks.archive,tasks.create,users.manage'
   check "the first start seeds a new database" seed_once "$seeded" "$password"
   check "the permissions come from the constants" query_is "$seeded" 'SELECT name FROM permissions ORDER BY name' "$permissions"
   check "there's one role, Admin, and it's a system role" query_is "$seeded" 'SELECT name, is_system FROM roles' 'Admin|True'
-  # Twelve since group 28, with chat.costs.
-  check "Admin has every permission" query_is "$seeded" 'SELECT count(*) FROM role_permissions' 12
+  # Thirteen since group 33, with chat.choose_model.
+  check "Admin has every permission" query_is "$seeded" 'SELECT count(*) FROM role_permissions' 13
   check "there's one user" query_is "$seeded" 'SELECT count(*) FROM users' 1
   check "the user has the Admin role" query_is "$seeded" 'SELECT r.name FROM users u JOIN roles r ON r.id = u.role_id' Admin
   check "the user has to change the password" query_is "$seeded" 'SELECT must_change_password, is_active FROM users' 'True|True'
@@ -2058,7 +2058,7 @@ task_15() {
   check "the stored hash verifies against the password" hash_verifies_stored_password "$stored_hash" "$password"
 
   check "the next start needs no admin password" seed_once "$seeded"
-  check "it adds no permission" query_is "$seeded" 'SELECT count(*) FROM permissions' 12
+  check "it adds no permission" query_is "$seeded" 'SELECT count(*) FROM permissions' 13
   check "it adds no role" query_is "$seeded" 'SELECT count(*) FROM roles' 1
   check "it adds no user" query_is "$seeded" 'SELECT count(*) FROM users' 1
   check "it leaves the password alone" query_is "$seeded" 'SELECT password_hash FROM users' "$stored_hash"

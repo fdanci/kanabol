@@ -11,7 +11,9 @@ using Kanabol.Domain.Chat;
 using Kanabol.Domain.Search;
 using Kanabol.Domain.Users;
 using Kanabol.Tests.Shared.Database;
+using Kanabol.Tests.Shared.Fakes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Kanabol.Application.Tests.Features.Chat;
 
@@ -34,8 +36,17 @@ public sealed class ChatConversationsTests(PostgresFixture postgres) : ProjectHa
     private static readonly ChatFiguresDto _figures =
         new("completed", null, "Maria Stan", new DateOnly(2026, 11, 2), new DateOnly(2026, 12, 1), ReportGranularity.Week);
 
-    private static ChatQuestion Asked(string question, DateTimeOffset at, string answer = "Răspuns", ChatOutcome outcome = ChatOutcome.Answered) =>
-        new(question, false, answer, outcome, "[]", "[]", "[]", 0, 0, 0, 0m, at);
+    private static ChatQuestion Asked(
+        string question,
+        DateTimeOffset at,
+        string answer = "Răspuns",
+        ChatOutcome outcome = ChatOutcome.Answered,
+        string model = "claude-sonnet-5-5") =>
+        new(question, false, answer, outcome, "[]", "[]", "[]", 0, 0, 0, 0m, at, model);
+
+    // The names come from Chat:Models with the chat off too (SPEC section 25.4).
+    protected override void ConfigureServices(IServiceCollection services) =>
+        services.Configure<ChatOptions>(options => options.Models = [FakeChatModel.Model("claude-sonnet-5-5", "Sonnet 5.5", "high")]);
 
     private async Task<ChatConversation> Saved(User owner, params ChatQuestion[] questions)
     {
@@ -124,7 +135,7 @@ public sealed class ChatConversationsTests(PostgresFixture postgres) : ProjectHa
         var me = await CreateUser("me@example.com");
         var first = new ChatQuestion(
             "Ce probleme au fost la plăți?", true, "La plăți e SUP-3.", ChatOutcome.Answered,
-            SavedLists.Write([_source]), SavedLists.Write([_search]), SavedLists.Write([_figures]), 12, 3401, 120, 0.0160043m, _now);
+            SavedLists.Write([_source]), SavedLists.Write([_search]), SavedLists.Write([_figures]), 12, 3401, 120, 0.0160043m, _now, "claude-sonnet-5-5");
         var conversation = await Saved(me, first, Asked("Și la livrări?", _now.AddMinutes(3), answer: "", outcome: ChatOutcome.RoundLimit));
         SignIn(me);
 
@@ -218,5 +229,28 @@ public sealed class ChatConversationsTests(PostgresFixture postgres) : ProjectHa
         var again = await Handle<DeleteConversationCommand, Unit>(new DeleteConversationCommand(conversation.Id));
 
         again.Error.Should().Be(ChatErrors.ConversationNotFound);
+    }
+
+    // SPEC section 25.4: the conversation's model and each question's, by name from the configuration, with the chat
+    // off; a question from before group 33 has none, and a model no longer in the list has no name.
+    [Fact]
+    public async Task GetConversation_NamesItsModelAndEachQuestions_NoneFromBefore_NoNameOutsideTheList()
+    {
+        var me = await CreateUser("me@example.com");
+        var kept = await Saved(me, Asked("Veche", _now), Asked("Nouă", _now.AddMinutes(1)));
+        var gone = await Saved(me, Asked("Pe Opus", _now, model: "claude-opus-5-5"));
+        await using (var db = Postgres.CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE chat_questions SET model = NULL WHERE question = 'Veche'");
+        }
+
+        SignIn(me);
+
+        var read = (await Ask<GetConversationQuery, ChatConversationDto>(new GetConversationQuery(kept.Id))).Value;
+        read.Model.Should().Be(new ChatModelDto("claude-sonnet-5-5", "Sonnet 5.5"));
+        read.Questions.Select(question => question.Model).Should().Equal(null, new ChatModelDto("claude-sonnet-5-5", "Sonnet 5.5"));
+        var outside = (await Ask<GetConversationQuery, ChatConversationDto>(new GetConversationQuery(gone.Id))).Value;
+        outside.Model.Should().Be(new ChatModelDto("claude-opus-5-5", null));
+        outside.Questions.Single().Model.Should().Be(new ChatModelDto("claude-opus-5-5", null));
     }
 }

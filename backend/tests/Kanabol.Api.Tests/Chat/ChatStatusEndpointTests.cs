@@ -8,8 +8,9 @@ using Kanabol.Tests.Shared.Fakes;
 namespace Kanabol.Api.Tests.Chat;
 
 /// <summary>
-/// SPEC section 24.2 over HTTP: GET /api/chat/status, for chat.use, says whether the chat is on and whether this
-/// month's calls reached the monthly limit, with nothing else: no amount and no limit. Against both APIs: the first
+/// SPEC sections 24.2 and 25.5 over HTTP: GET /api/chat/status, for chat.use, says whether the chat is on and whether
+/// this month's calls reached the monthly limit, and gives the models by id and name with the default one, with nothing
+/// else: no amount, no limit and no price. Against both APIs: the first
 /// has the chat off, the second has it on, with the limit the tests turn the chat on with. It asks no model.
 /// </summary>
 public sealed class ChatStatusEndpointTests(ApiFixture api) : ManagementApiTest(api)
@@ -49,7 +50,7 @@ public sealed class ChatStatusEndpointTests(ApiFixture api) : ManagementApiTest(
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = await JsonFrom(response);
         var status = json.RootElement;
-        status.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo("enabled", "monthlyLimitReached");
+        status.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo("enabled", "monthlyLimitReached", "models", "defaultModel");
         return (status.GetProperty("enabled").GetBoolean(), status.GetProperty("monthlyLimitReached").GetBoolean());
     }
 
@@ -108,5 +109,32 @@ public sealed class ChatStatusEndpointTests(ApiFixture api) : ManagementApiTest(
         var response = await Get(_chatting, null);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    // A model's name isn't money, so anyone with chat.use has the list, without its prices (SPEC section 25.5).
+    [Fact]
+    public async Task Status_WithTheChatOn_GivesTheModelsByIdAndName_AndTheDefault()
+    {
+        var token = await TokenWith(Permissions.ChatUse);
+
+        var response = await Get(_chatting, token);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await JsonFrom(response);
+        var model = json.RootElement.GetProperty("models").EnumerateArray().Should().ContainSingle().Subject;
+        model.EnumerateObject().Select(property => property.Name).Should().Equal("id", "name");
+        (model.GetProperty("id").GetString(), model.GetProperty("name").GetString()).Should().Be((FakeChatModel.DefaultId, FakeChatModel.DefaultName));
+        json.RootElement.GetProperty("defaultModel").GetString().Should().Be(FakeChatModel.DefaultId);
+    }
+
+    [Fact]
+    public async Task Status_WithTheChatOff_HasNoModelAndNoDefault()
+    {
+        var token = await TokenWith(Permissions.ChatUse);
+
+        using var json = await JsonFrom(await Get(Client, token));
+
+        json.RootElement.GetProperty("models").GetArrayLength().Should().Be(0);
+        json.RootElement.GetProperty("defaultModel").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
     }
 }

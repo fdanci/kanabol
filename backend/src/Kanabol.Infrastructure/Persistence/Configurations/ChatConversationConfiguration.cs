@@ -14,6 +14,7 @@ public sealed class ChatConversationConfiguration : IEntityTypeConfiguration<Cha
     public void Configure(EntityTypeBuilder<ChatConversation> builder)
     {
         builder.Property(conversation => conversation.Title).HasMaxLength(ChatConversation.MaxTitleLength);
+        builder.Property(conversation => conversation.Model).HasColumnType("text");
         builder.HasOne<User>().WithMany().HasForeignKey(conversation => conversation.UserId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(conversation => new { conversation.UserId, conversation.LastAskedAt })
             .HasDatabaseName("ix_chat_conversations_user_id_last_asked_at");

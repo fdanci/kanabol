@@ -242,6 +242,59 @@ public sealed class ChatEndpointTests(ApiFixture api) : ProjectApiTest(api)
         Model.Calls.Should().BeEmpty();
     }
 
+    // SPEC section 25.4: the answer says the model, and a model is chosen only with chat.choose_model, from the token.
+    [Fact]
+    public async Task Ask_WithAModel_AndChatChooseModel_AnswersOnIt_AndSaysSo()
+    {
+        var token = await TokenWith(Permissions.ChatUse, Permissions.ChatChooseModel);
+        Model.Answer("Nimic.");
+
+        var response = await Post(_chatting, token, new { question = Question, model = FakeChatModel.DefaultId });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await JsonFrom(response);
+        var model = json.RootElement.GetProperty("model");
+        (model.GetProperty("id").GetString(), model.GetProperty("name").GetString()).Should().Be((FakeChatModel.DefaultId, FakeChatModel.DefaultName));
+        Model.Calls.Should().ContainSingle().Which.Model.Should().Be(FakeChatModel.DefaultId);
+    }
+
+    [Fact]
+    public async Task Ask_WithAModel_WithoutChatChooseModel_Returns403_AndAsksNoModel()
+    {
+        var token = await TokenWith(Permissions.ChatUse);
+
+        var response = await Post(_chatting, token, new { question = Question, model = FakeChatModel.DefaultId });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await CodeFrom(response)).Should().Be("Auth.PermissionRequired");
+        Model.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Ask_WithAModelNotInTheList_Returns400OnModel_AndAsksNoModel()
+    {
+        var token = await TokenWith(Permissions.ChatUse, Permissions.ChatChooseModel);
+
+        var response = await Post(_chatting, token, new { question = Question, model = "claude-opus-5-5" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var json = await JsonFrom(response);
+        json.RootElement.GetProperty("errors").EnumerateObject().Select(error => error.Name).Should().Equal("model");
+        Model.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Ask_WithAModelAndAConversation_Returns400OnModel()
+    {
+        var token = await TokenWith(Permissions.ChatUse, Permissions.ChatChooseModel);
+
+        var response = await Post(_chatting, token, new { question = Question, conversationId = Guid.CreateVersion7(), model = FakeChatModel.DefaultId });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var json = await JsonFrom(response);
+        json.RootElement.GetProperty("errors").EnumerateObject().Select(error => error.Name).Should().Equal("model");
+    }
+
     // SPEC section 20.7: the logs hold numbers, never the question, the search's text or the answer.
     [Fact]
     public async Task Ask_KeepsTheQuestionAndTheAnswerOutOfTheApisLogs()

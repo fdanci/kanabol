@@ -20,19 +20,24 @@ describe('permissionGroups', () => {
       ['projects.create', 'projects.view_all', 'projects.manage', 'columns.manage'],
       ['tasks.create', 'tasks.archive'],
       ['reports.view'],
-      ['chat.use', 'chat.costs'],
+      ['chat.use', 'chat.choose_model', 'chat.costs'],
       ['settings.manage'],
     ]);
   });
 
-  // docs/UI_UX_SPEC.md §7.7, groups 26 and 28.
-  it('says what chat.use and chat.costs let someone do, in a group of their own', () => {
+  // docs/UI_UX_SPEC.md §7.7, groups 26, 28 and 33: chat.choose_model between the other two.
+  it('says what chat.use, chat.choose_model and chat.costs let someone do, in a group of their own', () => {
     const chat = permissionGroups(all).find((group) => group.title === 'Chat')!;
 
     expect(chat.permissions).toEqual([
       {
         name: 'chat.use',
         label: 'Caută și întreabă prin chat peste toate proiectele și rapoartele',
+      },
+      {
+        name: 'chat.choose_model',
+        label:
+          'Alege modelul de chat la o conversație nouă; fără ea, se folosește modelul prestabilit',
       },
       {
         name: 'chat.costs',

@@ -109,18 +109,23 @@ public sealed class EndpointPermissionsTests(ApiFixture api) : ApiTest(api)
         found.Should().OnlyContain(endpoint => !endpoint.Metadata.GetOrderedMetadata<HasPermissionAttribute>().Any());
     }
 
-    // Anyone signed in reads the work schedule; settings.manage changes it, checked again in the database (SPEC section 4.4).
+    // Anyone signed in reads the work schedule; settings.manage changes it, checked again in the database (SPEC section
+    // 4.4). The chat's default model, with the models' list prices, is settings.manage's alone (section 25.2).
     [Fact]
-    public void Settings_OnlyChangingTheSchedule_NeedsSettingsManage()
+    public void Settings_AllButReadingTheSchedule_NeedSettingsManage()
     {
         var found = RealActions
             .Where(endpoint => endpoint.Metadata.GetMetadata<ControllerActionDescriptor>()!.ControllerName == "Settings")
             .ToList();
 
-        found.Should().HaveCount(2);
+        found.Should().HaveCount(4);
         found.Where(endpoint => endpoint.Metadata.GetOrderedMetadata<HasPermissionAttribute>().Any())
             .Select(endpoint => (endpoint.Metadata.GetMetadata<ControllerActionDescriptor>()!.ActionName, endpoint.Metadata.GetMetadata<HasPermissionAttribute>()!.Permission))
-            .Should().BeEquivalentTo([("SetWorkSchedule", Permissions.SettingsManage)]);
+            .Should().BeEquivalentTo([
+                ("SetWorkSchedule", Permissions.SettingsManage),
+                ("GetChatModel", Permissions.SettingsManage),
+                ("SetDefaultChatModel", Permissions.SettingsManage),
+            ]);
     }
 
     [Fact]
