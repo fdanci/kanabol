@@ -189,3 +189,21 @@ Făcută pe 2026-12-05, pe `feature/chat-models`, după task-urile de frontend a
 | Costuri chat pe zile (`/chat/costs?by=day`)               | 0 încălcări                             | 0 încălcări |
 
 Din capturi n-a ieșit nimic de reparat. Meniul modelelor are bifa în fața celui ales și „prestabilit” după Sonnet 5.5; un model fără bifă își ține locul ei gol, ca numele să rămână aliniate.
+
+## Grupul 30: lărgirea chat-ului
+
+Făcută pe 2026-12-06, pe `feature/chat-measure`, după task-urile de frontend ale grupului.
+
+- **Datele**: o copie a bazei capturilor din grupul 33 (`kanabol_probe_g30_shots`, din `kanabol_probe_g33_shots`), pe un API local în Production cu cele trei modele ale grupului 33 și cu fișierele pornite (`Embeddings:FilesEnabled`), trimise la doi înlocuitori în Node: al lui Azure dă vectori după cuvintele a opt teme, iar al modelului de chat caută cu întrebarea și răspunde cu task-urile găsite într-un comentariu sau într-un fișier care vorbesc de PDF. Pe PORT-2 e un comentariu al lui Dan Ionescu din 12 noiembrie, iar pe PORT-3 fișierul `cerinte-pdf-factura.md`, citit într-o bucată. Conversația „Ce task-uri avem despre facturi și PDF-uri?” are acum și a doua întrebare, „Și care sunt cerințele pentru PDF-ul facturii?”, pusă prin API pe Sonnet 5.5. Nicio cerere n-a ajuns la un model real.
+- **Capturile**: din Chrome headless condus prin protocolul DevTools, la 1440×900, cu `prefers-reduced-motion: reduce` și `prefers-color-scheme` emulate, cu `--lang=ro-RO` și cu ora Bucureștiului, pe build-ul de producție servit cu `/api` trimis la API, ca în grupul 33. `7.10-chat` e conversația despre facturi, derulată la capăt: al doilea răspuns, cu sursele PORT-3, „În fișierul cerinte-pdf-factura.md”, și PORT-2, „Într-un comentariu · Dan Ionescu · 12.11.2026”, iar sub câmp „Chat-ul ține minte ultimele 5 întrebări din conversația aceasta.”
+- **axe-core** 4.14, cu regulile din 19b și cu `label-content-name-mismatch` pornită explicit, pe captură, în ambele teme, și pe stările care nu sunt în ea: „Cum a căutat” deschis pe al doilea răspuns, cu „5 găsite · 3 în comentarii · 1 într-un fișier”, și conversația nouă (`/chat`), care spune că chat-ul caută în task-uri „cu comentariile și fișierele lor”.
+
+| Ecranul                                                         | Light       | Dark        |
+| --------------------------------------------------------------- | ----------- | ----------- |
+| 7.10 Chat (`/chat/:id`), cu surse dintr-un comentariu și fișier | 0 încălcări | 0 încălcări |
+| „Cum a căutat” deschis, cu cele găsite în comentarii și fișiere | 0 încălcări | 0 încălcări |
+| Conversația nouă, care numește fișierele                        | 0 încălcări | 0 încălcări |
+
+Găsită și reparată tot atunci, din capturi, primele cu două întrebări într-o conversație: o conversație mai lungă decât fereastra creștea pagina în loc să se deruleze în cardul ei, iar câmpul ieșea din fereastră. Rândul grilei lua înălțimea conversației, pentru că cardul ei avea `min-height: auto`; acum are `min-height: 0`, iar rândul e cât îl lasă pagina. `scripts/check-chat-measure.sh` 6 verifică regula, pe care specurile din jsdom n-o pot vedea.
+
+Mișcarea: grupul n-a adăugat nicio tranziție sau animație; rândul mai înalt al unei surse găsite e doar layout.

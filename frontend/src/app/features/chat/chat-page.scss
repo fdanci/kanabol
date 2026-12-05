@@ -133,12 +133,14 @@ kb-page-header {
   margin: var(--kb-space-2) 0;
 }
 
-// A flat card (6.0.10).
+// A flat card (6.0.10). Its min-height of 0 keeps the grid's row as tall as the page leaves it, not as the
+// conversation: else a long one grows the page, and the field leaves the window.
 .conversation {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   background: var(--kb-surface-0);
   border: 1px solid var(--kb-border-200);
   border-radius: var(--kb-radius-md);

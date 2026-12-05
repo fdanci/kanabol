@@ -129,6 +129,20 @@ docker compose -f compose.yaml -f compose.prod.yaml up -d
 
 Fără tag-ul împins, `release.sh` îl pune singur pe server și spune cum se împinge. O versiune pe care `APP_VERSION` sau `compose.prod.yaml` n-o au o refuză înainte să construiască, să pună tag-ul sau să schimbe `.env`: un tag pus pe un commit care n-a schimbat versiunea nu se instalează, deci versiunea se schimbă în commit-ul etichetat, nu după el.
 
+### De la `v1.2.0` la `v1.3.0`
+
+`v1.3.0` aduce căutarea după înțeles și chat-ul (`docs/SPEC.md` §19–§26), oprite până le pornește `.env`. `git diff v1.2.0 HEAD -- .env.example` arată variabilele noi, niciuna obligatorie:
+
+```text
+EMBEDDINGS_ENABLED, EMBEDDINGS_MODEL, EMBEDDINGS_USD_PER_MILLION_TOKENS,
+EMBEDDINGS_AZURE_ENDPOINT, EMBEDDINGS_AZURE_DEPLOYMENT, EMBEDDINGS_AZURE_API_KEY   vectorizarea și căutarea (§19.4)
+EMBEDDINGS_FILES_ENABLED                                                           textul fișierelor în căutare (§26.4)
+CHAT_ENABLED, CHAT_MONTHLY_LIMIT_USD, CHAT_ANTHROPIC_API_KEY                       chat-ul (§20.6, §23.5)
+CHAT_MODEL_1_* … CHAT_MODEL_3_*                                                    modelele de chat (§25.1)
+```
+
+Fără ele, `v1.3.0` pornește ca `v1.2.0`, cu căutarea și chat-ul oprite. Baza trece oricum pe `kanabol-postgres`, ca în secțiunea următoare. `CHAT_ENABLED=true` cere vectorizarea pornită, cel puțin un model, limita lunară și cheia, iar `EMBEDDINGS_FILES_ENABLED=true` cere vectorizarea pornită. Cu ea, textul întreg al fișierelor `txt`, `md`, `pdf` și `docx` pleacă la Azure, pentru vectori, iar bucata găsită de o căutare, la modelul de chat (§26.9). De aceea rămâne oprită până hotărăște Florin. Un server de pe `v1.2.0` n-avea chat, deci modelele intră direct în locurile `CHAT_MODEL_1_*` … `CHAT_MODEL_3_*`, din `.env.example`, iar mutarea din „Prima actualizare cu mai multe modele de chat” nu-l privește.
+
 ### Prima actualizare cu `pgvector`
 
 Până la `v1.2.0`, baza rula pe `postgres:17-alpine`. Versiunea care aduce căutarea după înțeles o mută pe `kanabol-postgres`, același PostgreSQL 17 cu extensia `pgvector`. Pașii sunt cei de mai sus. `release.sh` construiește și imaginea bazei, apoi `up -d` reface containerul `postgres` pe același volum, deci datele rămân. API-ul activează extensia la pornire, prin migrarea ei. După `up -d`, două verificări:
