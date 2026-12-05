@@ -169,3 +169,23 @@ Făcută pe 2026-12-05, pe `feature/chat-page`, după task-urile de frontend ale
 Găsită și reparată tot atunci, din capturi: în lista conversațiilor, un titlu lung trecea de marginea cardului, fără „…”. O a doua regulă `.row`, a rândului de sub câmp, făcea flex și rândurile listei, iar link-ul creștea cât textul; rândul de sub câmp e acum `.controls`, iar titlul se taie cu „…”, cu tot titlul în tooltip.
 
 Mișcarea: pulsul lui „Caută în task-uri…” se oprește sub `prefers-reduced-motion: reduce`; în rest, regula din `styles.scss` duce orice tranziție la 0 ms.
+
+## Grupul 33: modelele de chat
+
+Făcută pe 2026-12-05, pe `feature/chat-models`, după task-urile de frontend ale grupului.
+
+- **Datele**: o copie a bazei capturilor din grupul 29 (`kanabol_probe_g33_shots`, din `kanabol_probe_g29_shots`), pe un API local în Production cu trei modele, Haiku 5.5, Sonnet 5.5 și Opus 5.5, cu prețurile din `.env.example`, trimise la doi înlocuitori în Node, ca în grupul 29; limita lunară e 10 USD. Adminul, care are `chat.choose_model` prin seed, a ales Sonnet 5.5 ca model prestabilit, iar conversația „Ce task-uri avem despre facturi și PDF-uri?” a fost pusă din nou, pe el; celelalte trei sunt de dinainte de grup și n-au model. Ca „Pe modele” să aibă trei rânduri, 48 de apeluri pe Opus 5.5, din 20 noiembrie, și 120 pe Haiku 5.5, din decembrie, sunt puse direct în `chat_calls`, cu tokeni și costuri din prețurile lor; apelurile din grupul 29 sunt pe Sonnet 5.5. Nicio cerere n-a ajuns la un model real.
+- **Capturile**: din Chrome headless condus prin protocolul DevTools (Edge-ul mașinii era în actualizare, fără executabil), la 1440×900, cu `prefers-reduced-motion: reduce` și `prefers-color-scheme` emulate și cu `--lang=ro-RO`, pe build-ul de producție servit cu `/api` trimis la API. `7.9-setari-generale` are acum și cardul „Model de chat”, cu Sonnet 5.5 ales și prețurile lui de listă; `7.10-chat` e conversația despre facturi, cu „Model: Sonnet 5.5” lângă „Și arhivatele”; `7.11-costuri-chat` e pagina de costuri pe luni, cu „Pe modele, în ultimele 12 luni” între note și grafic.
+- **axe-core** 4.14, cu regulile din 19b și cu `label-content-name-mismatch` pornită explicit, pe fiecare captură, în ambele teme, și pe stările care nu sunt în capturi: cardul cu alt model ales și „Salvează” activ, „Cum a căutat” deschis, cu „Model: Sonnet 5.5.”, conversația nouă (`/chat`) cu meniul modelelor deschis și costurile pe zile.
+
+| Ecranul                                                   | Light                                   | Dark        |
+| --------------------------------------------------------- | --------------------------------------- | ----------- |
+| 7.9 Setări generale (`/settings`)                         | 0 încălcări                             | 0 încălcări |
+| 7.10 Chat (`/chat/:id`)                                   | 0 încălcări                             | 0 încălcări |
+| 7.11 Costuri chat (`/chat/costs`)                         | 0 încălcări                             | 0 încălcări |
+| Cardul „Model de chat” cu Opus 5.5 ales, „Salvează” activ | 0 încălcări                             | 0 încălcări |
+| „Cum a căutat” deschis, cu modelul întrebării             | 0 încălcări                             | 0 încălcări |
+| Conversația nouă, cu meniul modelelor deschis             | `region` pe overlay, acceptat în §6.0.5 | la fel      |
+| Costuri chat pe zile (`/chat/costs?by=day`)               | 0 încălcări                             | 0 încălcări |
+
+Din capturi n-a ieșit nimic de reparat. Meniul modelelor are bifa în fața celui ales și „prestabilit” după Sonnet 5.5; un model fără bifă își ține locul ei gol, ca numele să rămână aliniate.
