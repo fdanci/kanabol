@@ -71,9 +71,9 @@ function readQuestions(file) {
   for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
     if (line.trim() === "" || line.startsWith("#")) continue;
     const fields = line.split("|");
-    if (fields.length < 4)
-      usage(`${file}: a line has fewer than 4 fields: ${line}`);
-    const [number, asked, expected, ...rest] = fields;
+    if (fields.length < 5)
+      usage(`${file}: a line has fewer than 5 fields: ${line}`);
+    const [number, asked, expected, fact, ...rest] = fields;
     const flags = asked === "-" ? [] : asked.split(",");
     for (const flag of flags) {
       if (flag !== "archived" && flag !== "follows")
@@ -89,6 +89,7 @@ function readQuestions(file) {
           : expected === "?"
             ? null
             : expected.split(","),
+      fact: fact === "-" ? null : fact,
       text: rest.join("|"),
     });
   }
@@ -209,6 +210,16 @@ function judge(question, sources) {
   return { hits, missing, extra, whole };
 }
 
+// Without case and diacritics: "Carpati" in an answer tells the fact as well as "Carpați".
+const plain = (text) =>
+  text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+function tells(question, text) {
+  return question.fact === null
+    ? null
+    : plain(text).includes(plain(question.fact));
+}
+
 function expectedText(question) {
   if (question.expected === null) return "?";
   return question.expected.length === 0 ? "nimic" : keys(question.expected);
@@ -270,6 +281,7 @@ async function measureChat() {
         tokens: answer.body.tokens,
         model: answer.body.model?.name || answer.body.model?.id || "",
         ms: answer.ms,
+        told: tells(question, answer.body.text),
         ...judge(question, sources),
       });
     }
@@ -292,13 +304,13 @@ async function measureChat() {
   out.push("## Fiecare încercare");
   out.push("");
   out.push(
-    "| # | Încercarea | Cum s-a încheiat | Surse | Așteptate | Lipsă | În plus | Căutări | Cifre | Tokeni citiți / scriși / căutare | Durata |",
+    "| # | Încercarea | Cum s-a încheiat | Surse | Așteptate | Lipsă | În plus | Faptul | Căutări | Cifre | Tokeni citiți / scriși / căutare | Durata |",
   );
-  out.push("|---|---|---|---|---|---|---|---|---|---|---|");
+  out.push("|---|---|---|---|---|---|---|---|---|---|---|---|");
   for (const entry of tries) {
     if (entry.failed) {
       out.push(
-        `| ${entry.question.number} | ${entry.attempt} | eroare ${cell(entry.failed)} | | ${expectedText(entry.question)} | | | | | | ${seconds(entry.ms)} |`,
+        `| ${entry.question.number} | ${entry.attempt} | eroare ${cell(entry.failed)} | | ${expectedText(entry.question)} | | | | | | | ${seconds(entry.ms)} |`,
       );
       continue;
     }
@@ -307,18 +319,20 @@ async function measureChat() {
         ? `${keys(entry.sources)}; ${entry.foundIn.join(", ")}`
         : keys(entry.sources);
     out.push(
-      `| ${entry.question.number} | ${entry.attempt} | ${entry.outcome} | ${found} | ${expectedText(entry.question)} | ${entry.hits === null ? "" : keys(entry.missing)} | ${entry.hits === null ? "" : keys(entry.extra)} | ${entry.searches} | ${entry.figures} | ${number(entry.tokens.input)} / ${number(entry.tokens.output)} / ${number(entry.tokens.search)} | ${seconds(entry.ms)} |`,
+      `| ${entry.question.number} | ${entry.attempt} | ${entry.outcome} | ${found} | ${expectedText(entry.question)} | ${entry.hits === null ? "" : keys(entry.missing)} | ${entry.hits === null ? "" : keys(entry.extra)} | ${entry.told === null ? "" : entry.told ? "da" : "nu"} | ${entry.searches} | ${entry.figures} | ${number(entry.tokens.input)} / ${number(entry.tokens.output)} / ${number(entry.tokens.search)} | ${seconds(entry.ms)} |`,
     );
   }
   out.push("");
   out.push("## Pe întrebări");
   out.push("");
   out.push(
-    "| # | Întrebarea | Așteptate | Întregi | Așteptate găsite | În plus, în medie | Erori | Tokeni citiți, în medie | Durata, în medie |",
+    "| # | Întrebarea | Așteptate | Întregi | Așteptate găsite | În plus, în medie | Faptul | Erori | Tokeni citiți, în medie | Durata, în medie |",
   );
-  out.push("|---|---|---|---|---|---|---|---|---|");
+  out.push("|---|---|---|---|---|---|---|---|---|---|");
   let whole = 0;
   let judged = 0;
+  let told = 0;
+  let asked = 0;
   for (const question of questions) {
     const mine = tries.filter((entry) => entry.question === question);
     const answered = mine.filter((entry) => !entry.failed);
@@ -344,8 +358,15 @@ async function measureChat() {
         maximumFractionDigits: 1,
       }).format(average((entry) => entry.extra.length));
     }
+    let factText = "";
+    if (question.fact !== null) {
+      const tellCount = answered.filter((entry) => entry.told).length;
+      told += tellCount;
+      asked += mine.length;
+      factText = `${cell(question.fact)} ${tellCount}/${mine.length}`;
+    }
     out.push(
-      `| ${question.number} | ${cell(question.text)}${question.archived ? " (cu arhivate)" : ""}${question.follows ? " (după cea dinainte)" : ""} | ${expectedText(question)} | ${wholeText} | ${hitsText} | ${extraText} | ${failures} | ${number(Math.round(average((entry) => entry.tokens.input)))} | ${seconds(average((entry) => entry.ms))} |`,
+      `| ${question.number} | ${cell(question.text)}${question.archived ? " (cu arhivate)" : ""}${question.follows ? " (după cea dinainte)" : ""} | ${expectedText(question)} | ${wholeText} | ${hitsText} | ${extraText} | ${factText} | ${failures} | ${number(Math.round(average((entry) => entry.tokens.input)))} | ${seconds(average((entry) => entry.ms))} |`,
     );
   }
   out.push("");
@@ -354,6 +375,11 @@ async function measureChat() {
   out.push(
     `- Încercări întregi: ${whole} din ${judged}, adică toate sursele așteptate și, la „nimic”, nicio sursă.`,
   );
+  if (asked > 0) {
+    out.push(
+      `- Răspunsuri cu faptul: ${told} din ${asked}, adică cu cuvântul din listă, fără să conteze literele mari sau diacriticele.`,
+    );
+  }
   const answered = tries.filter((entry) => !entry.failed);
   const sum = (pick) =>
     answered.reduce((total, entry) => total + pick(entry), 0);
@@ -444,7 +470,11 @@ async function measureSearch() {
   const range = (list) =>
     list.length === 0
       ? "—"
-      : `${Math.min(...list).toFixed(3)} – ${Math.max(...list).toFixed(3)}`;
+      : `${Math.min(...list)
+          .toFixed(3)
+          .replace(".", ",")} – ${Math.max(...list)
+          .toFixed(3)
+          .replace(".", ",")}`;
   out.push("");
   out.push(
     `- Cel mai apropiat task așteptat, la întrebările cu ceva potrivit: ${range(best.expected)}.`,
