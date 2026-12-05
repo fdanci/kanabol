@@ -13,7 +13,8 @@ public enum ChatCostStep
 /// What the calls to the models cost (SPEC section 23.4), from From to To, both included, on the work schedule's
 /// clock, whose zone is TimeZone. Total is the whole span, and Periods cut it by month or by day, each one there
 /// even without calls, in order. CurrentMonth is this month against the monthly limit, whatever the period asked for.
-/// Only models' calls, tokens and dollars: no text, and no person.
+/// Models are the chat's calls of the whole span by model (SPEC section 25.6), which add up to Total.Chat. Only models'
+/// calls, tokens and dollars: no text, and no person.
 /// </summary>
 public sealed record ChatCostsDto(
     DateOnly From,
@@ -22,7 +23,8 @@ public sealed record ChatCostsDto(
     string TimeZone,
     ChatCostPeriodDto Total,
     IReadOnlyList<ChatCostPeriodDto> Periods,
-    ChatCostMonthDto CurrentMonth);
+    ChatCostMonthDto CurrentMonth,
+    IReadOnlyList<ChatModelCostsDto> Models);
 
 /// <summary>
 /// The current calendar month on the work schedule's clock, from its first day to its last, against the monthly
@@ -52,6 +54,22 @@ public sealed record ChatCostPeriodDto(
 /// have a cost; CallsWithoutCost counts those from before the prices, whose tokens are counted without money.
 /// </summary>
 public sealed record ChatModelCallsDto(
+    int Calls,
+    long InputTokens,
+    long OutputTokens,
+    long CacheWriteTokens,
+    long CacheReadTokens,
+    decimal CostUsd,
+    int CallsWithoutCost);
+
+/// <summary>
+/// The chat's calls of one model over the whole span (SPEC section 25.6): every model of Chat:Models, those without
+/// calls too, then each model with calls that isn't in the list, whose Name is empty. Id is the model on the rows,
+/// matched to the list exactly. The tokens and the cost as in ChatModelCallsDto.
+/// </summary>
+public sealed record ChatModelCostsDto(
+    string Id,
+    string? Name,
     int Calls,
     long InputTokens,
     long OutputTokens,

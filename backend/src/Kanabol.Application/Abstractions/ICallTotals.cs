@@ -8,7 +8,24 @@ namespace Kanabol.Application.Abstractions;
 public interface ICallTotals
 {
     Task<IReadOnlyList<PeriodCalls>> SumAsync(IReadOnlyList<DateTimeOffset> starts, DateTimeOffset end, CancellationToken ct);
+
+    /// <summary>
+    /// The chat's calls from From to before Until added up by the model on their rows, the name the provider gave
+    /// (SPEC section 25.6); a model without calls in the span has no row.
+    /// </summary>
+    Task<IReadOnlyList<ModelCalls>> SumByModelAsync(DateTimeOffset from, DateTimeOffset until, CancellationToken ct);
 }
+
+/// <summary>The chat's calls of one model, with their tokens apart by price and their cost, as in PeriodCalls.</summary>
+public sealed record ModelCalls(
+    string Model,
+    int Calls,
+    long InputTokens,
+    long OutputTokens,
+    long CacheWriteTokens,
+    long CacheReadTokens,
+    decimal CostUsd,
+    int CallsWithoutCost);
 
 /// <summary>What a model was called for: the chat, a search's question, or the tasks' vectorization.</summary>
 public enum CallKind

@@ -54,7 +54,47 @@ public sealed class CallTotals(AppDbContext db) : ICallTotals
                 row.CallsWithoutCost)),
         ];
     }
+
+    /// <summary>The same sums over the whole span, by the model on the rows (SPEC section 25.6), ordered by it.</summary>
+    public async Task<IReadOnlyList<ModelCalls>> SumByModelAsync(DateTimeOffset from, DateTimeOffset until, CancellationToken ct)
+    {
+        var (start, end) = (from.ToUniversalTime(), until.ToUniversalTime());
+        var rows = await db.Database.SqlQuery<ModelTotalsRow>($"""
+            SELECT model, count(*)::int AS calls,
+                   sum(input_tokens)::bigint AS input_tokens, sum(output_tokens)::bigint AS output_tokens,
+                   sum(cache_write_tokens)::bigint AS cache_write_tokens, sum(cache_read_tokens)::bigint AS cache_read_tokens,
+                   coalesce(sum(cost_usd), 0) AS cost_usd, (count(*) FILTER (WHERE cost_usd IS NULL))::int AS calls_without_cost
+            FROM chat_calls
+            WHERE called_at >= {start} AND called_at < {end}
+            GROUP BY model
+            ORDER BY model
+            """).ToListAsync(ct);
+
+        return
+        [
+            .. rows.Select(row => new ModelCalls(
+                row.Model,
+                row.Calls,
+                row.InputTokens,
+                row.OutputTokens,
+                row.CacheWriteTokens,
+                row.CacheReadTokens,
+                row.CostUsd,
+                row.CallsWithoutCost)),
+        ];
+    }
 }
+
+/// <summary>One row of the SQL by model; the model is the text on the rows, matched to Chat:Models by the caller.</summary>
+internal sealed record ModelTotalsRow(
+    string Model,
+    int Calls,
+    long InputTokens,
+    long OutputTokens,
+    long CacheWriteTokens,
+    long CacheReadTokens,
+    decimal CostUsd,
+    int CallsWithoutCost);
 
 /// <summary>One row of the calculator's SQL, before its kind is read.</summary>
 internal sealed record CallTotalsRow(

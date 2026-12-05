@@ -99,7 +99,8 @@ public sealed class ChatCostsTests(PostgresFixture postgres) : HandlerTest(postg
                     new ChatCostPeriodDto(Day(2026, 11, 1), Day(2026, 11, 30), new ChatModelCallsDto(1, 2000, 200, 0, 0, 0.012m, 0), _noEmbedding, _noEmbedding, 0.012m, 0),
                     new ChatCostPeriodDto(Day(2026, 12, 1), Day(2026, 12, 2), new ChatModelCallsDto(1, 3000, 300, 0, 0, 0.018m, 0), new EmbeddingModelCallsDto(1, 12, 0.0000003m, 0), _noEmbedding, 0.0180003m, 0),
                 ],
-                costs.CurrentMonth),
+                costs.CurrentMonth,
+                [new ChatModelCostsDto("claude-opus-5-5", null, 3, 6000, 600, 0, 0, 0.036m, 0)]),
             options => options.WithStrictOrdering());
     }
 

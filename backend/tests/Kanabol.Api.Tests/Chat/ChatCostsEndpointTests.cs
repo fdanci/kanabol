@@ -61,6 +61,17 @@ public sealed class ChatCostsEndpointTests(ApiFixture api) : ManagementApiTest(a
         month.GetProperty("costUsd").GetDecimal().Should().BeGreaterThanOrEqualTo(0m);
         month.GetProperty("limitUsd").ValueKind.Should().Be(JsonValueKind.Null);
         month.GetProperty("reached").GetBoolean().Should().BeFalse();
+        // With the chat off there's no list of models: the call's model is a row of its own, without a name.
+        var model = costs.GetProperty("models").EnumerateArray().Should().ContainSingle().Subject;
+        model.GetProperty("id").GetString().Should().Be("claude-opus-5-5");
+        model.GetProperty("name").ValueKind.Should().Be(JsonValueKind.Null);
+        model.GetProperty("calls").GetInt32().Should().Be(1);
+        model.GetProperty("inputTokens").GetInt64().Should().Be(46);
+        model.GetProperty("outputTokens").GetInt64().Should().Be(120);
+        model.GetProperty("cacheWriteTokens").GetInt64().Should().Be(3355);
+        model.GetProperty("cacheReadTokens").GetInt64().Should().Be(3310);
+        model.GetProperty("costUsd").GetDecimal().Should().Be(0.020021m);
+        model.GetProperty("callsWithoutCost").GetInt32().Should().Be(0);
     }
 
     [Fact]

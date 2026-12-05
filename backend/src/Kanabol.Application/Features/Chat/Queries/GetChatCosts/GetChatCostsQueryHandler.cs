@@ -13,10 +13,15 @@ namespace Kanabol.Application.Features.Chat.Queries.GetChatCosts;
 /// that failed included (section 23.2). The periods are cut here, on the work schedule's clock, as the chat's tools
 /// read days, and SQL only adds up. A month is a calendar month, cut to the period at its ends. It asks no model,
 /// so it answers with the chat off too. Whatever the period, it also shows the current month against the monthly
-/// limit, read as the chat reads it before each question (section 23.5).
+/// limit, read as the chat reads it before each question (section 23.5), and the chat's calls of the whole period by
+/// model, the models of Chat:Models first named, with the chat off too (section 25.6).
 /// </summary>
-public sealed class GetChatCostsQueryHandler(ICallTotals totals, ChatMonthlyLimit monthlyLimit, IOptions<ScheduleOptions> schedule, IClock clock)
-    : IQueryHandler<GetChatCostsQuery, ChatCostsDto>
+public sealed class GetChatCostsQueryHandler(
+    ICallTotals totals,
+    ChatMonthlyLimit monthlyLimit,
+    IOptions<ScheduleOptions> schedule,
+    IOptions<ChatOptions> chat,
+    IClock clock) : IQueryHandler<GetChatCostsQuery, ChatCostsDto>
 {
     public async Task<Result<ChatCostsDto>> Handle(GetChatCostsQuery query, CancellationToken ct)
     {
@@ -24,10 +29,9 @@ public sealed class GetChatCostsQueryHandler(ICallTotals totals, ChatMonthlyLimi
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.UtcNow, zone).DateTime);
         var (from, to) = query is { From: { } first, To: { } last } ? (first, last) : Whole(today, query.By);
         var periods = Periods(from, to, query.By);
-        var calls = await totals.SumAsync(
-            [.. periods.Select(period => ToolPeriod.StartOf(period.From, zone))],
-            ToolPeriod.StartOf(to.AddDays(1), zone),
-            ct);
+        var end = ToolPeriod.StartOf(to.AddDays(1), zone);
+        var calls = await totals.SumAsync([.. periods.Select(period => ToolPeriod.StartOf(period.From, zone))], end, ct);
+        var byModel = await totals.SumByModelAsync(ToolPeriod.StartOf(from, zone), end, ct);
         var month = await monthlyLimit.ReadAsync(ct);
 
         return new ChatCostsDto(
@@ -37,8 +41,44 @@ public sealed class GetChatCostsQueryHandler(ICallTotals totals, ChatMonthlyLimi
             schedule.Value.TimeZone,
             Period(from, to, calls),
             [.. periods.Select((period, index) => Period(period.From, period.To, calls.Where(call => call.Period == index)))],
-            month);
+            month,
+            Models(byModel, chat.Value.AvailableModels));
     }
+
+    /// <summary>
+    /// Each model of the list, with zeros when it had no calls, then each one on the rows outside it, without a name
+    /// (SPEC section 25.6): the most expensive first, then the list's order, then the id. A row matches a model of the
+    /// list by its id, exactly.
+    /// </summary>
+    private static List<ChatModelCostsDto> Models(IReadOnlyList<ModelCalls> calls, IReadOnlyList<ChatModelOptions> listed)
+    {
+        var byId = calls.ToDictionary(call => call.Model, StringComparer.Ordinal);
+        var known = listed.Select(model => model.Id).ToHashSet(StringComparer.Ordinal);
+        var rows = listed
+            .Select((model, place) => (Place: place, Row: Row(model.Id, string.IsNullOrWhiteSpace(model.Name) ? null : model.Name, byId.GetValueOrDefault(model.Id))))
+            .Concat(calls.Where(call => !known.Contains(call.Model)).Select(call => (Place: int.MaxValue, Row: Row(call.Model, null, call))));
+        return
+        [
+            .. rows.OrderByDescending(row => row.Row.CostUsd)
+                .ThenBy(row => row.Place)
+                .ThenBy(row => row.Row.Id, StringComparer.Ordinal)
+                .Select(row => row.Row),
+        ];
+    }
+
+    private static ChatModelCostsDto Row(string id, string? name, ModelCalls? calls) =>
+        calls is null
+            ? new ChatModelCostsDto(id, name, 0, 0, 0, 0, 0, 0m, 0)
+            : new ChatModelCostsDto(
+                id,
+                name,
+                calls.Calls,
+                calls.InputTokens,
+                calls.OutputTokens,
+                calls.CacheWriteTokens,
+                calls.CacheReadTokens,
+                calls.CostUsd,
+                calls.CallsWithoutCost);
 
     private static (DateOnly From, DateOnly To) Whole(DateOnly today, ChatCostStep by)
     {
