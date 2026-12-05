@@ -1,0 +1,14 @@
+Procedura de restaurare după un dezastru
+Ultima revizie: octombrie 2026
+
+1. Unde sunt copiile
+Copiile de siguranță din afara firmei sunt păstrate în centrul de date al furnizorului din Frankfurt, într-un spațiu de stocare separat de contul nostru principal. O copie completă pleacă acolo în fiecare noapte, la ora 2.
+
+2. Ordinea în care pornim serviciile
+Întâi baza de date, apoi serverul de fișiere, apoi aplicația de facturare și abia la sfârșit magazinul online. Intranetul poate aștepta până a doua zi.
+
+3. Cât durează
+O restaurare completă, de la zero până la magazinul online pornit, durează cam 4 ore. Cel mai mult ține copierea bazei de date din Frankfurt, cam două ore și jumătate.
+
+4. Cine decide
+Decizia de a porni planul o ia directorul tehnic. Dacă nu poate fi găsit în 30 de minute, o ia colegul de gardă.

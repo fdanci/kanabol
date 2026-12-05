@@ -105,6 +105,65 @@ public abstract class ReportsHandlerTest(PostgresFixture postgres) : TaskHandler
         return new Team(ana, dan, eva, kan, web, old);
     }
 
+    protected sealed record Work(User Ana, User Dan, Project Wtm, Project Alt, TaskItem[] WtmTasks, TaskItem[] AltTasks);
+
+    protected static BoardColumn Kind(Project project, ColumnKind kind) => project.Columns.Single(column => column.Kind == kind);
+
+    /// <summary>
+    /// Work with estimates, for the worked time. Every task is created on 20 September. WTM, Ana's, with Dan: WTM-1
+    /// Dan's, 2 h estimated, 4 h worked on Monday 5 October; WTM-2 Dan's and Ana's, 8 h estimated, 2 h worked on the
+    /// 6th, archived after; WTM-3 Ana's, no estimate, 1 h on the 7th; WTM-4 nobody's, 1 h estimated, finished from
+    /// Backlog on the 8th without work; WTM-5 Ana's, 1 h estimated, Friday 9 October 15:00 to Monday 12 at 09:30,
+    /// 2 h 30 of the schedule; WTM-6 Dan's, open in În lucru; WTM-7 Dan's, finished in September. ALT, Ana's, with
+    /// Dan: ALT-1 Dan's, 1 h estimated, 1 h worked on the 13th. Signed in as someone with reports.view.
+    /// </summary>
+    protected async Task<Work> WorkDone()
+    {
+        var ana = await CreatePerson("Ana Pop", "ana.pop@example.com");
+        var dan = await CreatePerson("Dan Ionescu", "dan@example.com");
+        var wtm = await CreateProject(builder => builder.WithKey("WTM").WithName("Timp").OwnedBy(ana).WithMember(dan));
+        var alt = await CreateProject(builder => builder.WithKey("ALT").WithName("Altul").OwnedBy(ana).WithMember(dan));
+
+        TaskItem Made(Project project, string title, int? estimate, User[] people, params (ColumnKind Kind, DateTimeOffset At)[] moves) =>
+            Moved(new TaskItemBuilder().InProject(project).CreatedBy(ana).WithTitle(title).AssignedTo(people), project, ana, estimate, moves);
+
+        TaskItem[] wtmTasks =
+        [
+            Made(wtm, "Peste estimare", 120, [dan], (ColumnKind.InProgress, October(5, 9)), (ColumnKind.Done, October(5, 13))),
+            Made(wtm, "Sub estimare", 480, [dan, ana], (ColumnKind.InProgress, October(6, 9)), (ColumnKind.Done, October(6, 11))),
+            Made(wtm, "Fără estimare", null, [ana], (ColumnKind.InProgress, October(7, 9)), (ColumnKind.Done, October(7, 10))),
+            Made(wtm, "Estimat, nelucrat", 60, [], (ColumnKind.Done, October(8))),
+            Made(wtm, "Peste, peste weekend", 60, [ana], (ColumnKind.InProgress, October(9, 15)), (ColumnKind.Done, new DateTimeOffset(2026, 10, 12, 9, 30, 0, TimeSpan.Zero))),
+            Made(wtm, "Deschis", 30, [dan], (ColumnKind.InProgress, October(14))),
+            Made(wtm, "Din septembrie", 30, [dan], (ColumnKind.InProgress, new DateTimeOffset(2026, 9, 28, 9, 0, 0, TimeSpan.Zero)), (ColumnKind.Done, new DateTimeOffset(2026, 9, 28, 12, 0, 0, TimeSpan.Zero))),
+        ];
+        wtmTasks[1].Archive(ana.Id, October(20), Hours);
+        await AddTasks(wtm, wtmTasks);
+
+        TaskItem[] altTasks = [Made(alt, "La fix", 60, [dan], (ColumnKind.InProgress, October(13, 10)), (ColumnKind.Done, October(13, 11)))];
+        await AddTasks(alt, altTasks);
+
+        await SignInWithReports();
+        return new Work(ana, dan, wtm, alt, wtmTasks, altTasks);
+    }
+
+    protected static TaskItem Moved(TaskItemBuilder builder, Project project, User by, int? estimate, (ColumnKind Kind, DateTimeOffset At)[] moves)
+    {
+        var task = builder.Build();
+        task.CreatedAt = new DateTimeOffset(2026, 9, 20, 10, 0, 0, TimeSpan.Zero);
+        if (estimate is { } minutes)
+        {
+            task.SetEstimate(minutes, by.Id, task.CreatedAt);
+        }
+
+        foreach (var (kind, at) in moves)
+        {
+            task.MoveTo(Kind(project, kind), 0, by.Id, at, hours: Hours);
+        }
+
+        return task;
+    }
+
     /// <summary>
     /// Someone of a role without permissions, named, and without a password: the handlers take the caller from
     /// CurrentUser and nobody signs in, so no test pays for PBKDF2, which made these tests most of their time.

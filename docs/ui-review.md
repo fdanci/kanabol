@@ -26,6 +26,8 @@ Fiecare ecran din `docs/UI_UX_SPEC.md` §7, în light și în dark, verificat cu
 | 7.8   | Rapoarte                                 | `7.8-rapoarte-*.png`                                                            |
 | 7.8   | Rapoarte: „Estimare și timp lucrat” (22) | `7.8-rapoarte-estimare-*.png`                                                   |
 | 7.9   | Setări generale (grupul 22)              | `7.9-setari-generale-*.png`                                                     |
+| 7.10  | Chat, o conversație deschisă (grupul 29) | `7.10-chat-*.png`                                                               |
+| 7.11  | Costuri chat, pe luni (grupul 29)        | `7.11-costuri-chat-*.png`                                                       |
 
 ## Ce a găsit axe-core, înainte de reparații
 
@@ -147,3 +149,61 @@ Făcută pe 2026-11-11, pe `feature/columns-manage`, pe datele lui `scripts/demo
 | 7.4 Board, „Arhivate” deschisă    | `label-content-name-mismatch` pe carduri, acceptat în §7.4 | la fel      |
 
 Captura `7.8-rapoarte-estimare` (light și dark) e refăcută după ce secțiunea „Estimare și timp lucrat” își scrie duratele doar în ore și minute (UI §7.8), pe datele capturilor grupului 22 (aceeași bază, `kanabol_probe_g22_shots`), din același Edge headless, cu axe-core: 0 încălcări în ambele teme. Datele n-au nicio durată de o zi sau mai mult, deci captura arată ca înainte, cu versiunea de acum în sidebar; specurile paginii au o secțiune cu 40 h 30 min, 50 h și o depășire de 25 h 15 min.
+
+## Grupul 29: pagina de chat și costurile
+
+Făcută pe 2026-12-05, pe `feature/chat-page`, după task-urile de frontend ale grupului.
+
+- **Datele**: `scripts/demo-data.sh` pe un API local în Production, pe o bază proprie (`kanabol_probe_g29_shots`), cu vectorizarea și chat-ul pornite și trimise la doi înlocuitori în Node, ca în `scripts/check-chat.sh`: al lui Azure dă vectori după cuvintele a cinci teme, iar al modelului de chat caută cu întrebarea și răspunde cu task-urile găsite care țin de tema ei. Patru întrebări puse prin API fac patru conversații; limita lunară e 10 USD. Ca graficul costurilor să aibă mai multe luni, apelurile din iulie până în noiembrie și câteva din decembrie sunt puse direct în `chat_calls` și `embedding_calls`, cu tokeni și costuri din aceleași prețuri. Nicio cerere n-a ajuns la un model real.
+- **Capturile**: din Edge headless condus prin protocolul DevTools, la 1440×900, cu `prefers-reduced-motion: reduce` și `prefers-color-scheme` emulate și cu `--lang=ro-RO`, ca în grupul 22. `7.10-chat` e conversația „Ce task-uri avem despre facturi și PDF-uri?”, deschisă, cu lista celor patru; `7.11-costuri-chat` e pagina de costuri pe luni.
+- **axe-core** 4.14, cu regulile din 19b și cu `label-content-name-mismatch` pornită explicit, pe fiecare captură, în ambele teme, și pe stările care nu sunt în capturi: „Cum a căutat” deschis, conversația nouă (`/chat`), o conversație negăsită, costurile pe zile și, cu API-ul pornit din nou cu limita sub costul lunii, banner-ul „Chat-ul e oprit până luna viitoare…” cu câmpul dezactivat și „Rămas” în danger-600, cu iconița `block`.
+
+| Ecranul                                                        | Light       | Dark        |
+| -------------------------------------------------------------- | ----------- | ----------- |
+| 7.10 Chat (`/chat/:id`)                                        | 0 încălcări | 0 încălcări |
+| 7.11 Costuri chat (`/chat/costs`)                              | 0 încălcări | 0 încălcări |
+| „Cum a căutat” deschis, conversația nouă, conversația negăsită | 0 încălcări | 0 încălcări |
+| Costuri chat pe zile (`/chat/costs?by=day`)                    | 0 încălcări | 0 încălcări |
+| Limita atinsă: banner-ul pe chat, „Rămas” pe costuri           | 0 încălcări | 0 încălcări |
+
+Găsită și reparată tot atunci, din capturi: în lista conversațiilor, un titlu lung trecea de marginea cardului, fără „…”. O a doua regulă `.row`, a rândului de sub câmp, făcea flex și rândurile listei, iar link-ul creștea cât textul; rândul de sub câmp e acum `.controls`, iar titlul se taie cu „…”, cu tot titlul în tooltip.
+
+Mișcarea: pulsul lui „Caută în task-uri…” se oprește sub `prefers-reduced-motion: reduce`; în rest, regula din `styles.scss` duce orice tranziție la 0 ms.
+
+## Grupul 33: modelele de chat
+
+Făcută pe 2026-12-05, pe `feature/chat-models`, după task-urile de frontend ale grupului.
+
+- **Datele**: o copie a bazei capturilor din grupul 29 (`kanabol_probe_g33_shots`, din `kanabol_probe_g29_shots`), pe un API local în Production cu trei modele, Haiku 5.5, Sonnet 5.5 și Opus 5.5, cu prețurile din `.env.example`, trimise la doi înlocuitori în Node, ca în grupul 29; limita lunară e 10 USD. Adminul, care are `chat.choose_model` prin seed, a ales Sonnet 5.5 ca model prestabilit, iar conversația „Ce task-uri avem despre facturi și PDF-uri?” a fost pusă din nou, pe el; celelalte trei sunt de dinainte de grup și n-au model. Ca „Pe modele” să aibă trei rânduri, 48 de apeluri pe Opus 5.5, din 20 noiembrie, și 120 pe Haiku 5.5, din decembrie, sunt puse direct în `chat_calls`, cu tokeni și costuri din prețurile lor; apelurile din grupul 29 sunt pe Sonnet 5.5. Nicio cerere n-a ajuns la un model real.
+- **Capturile**: din Chrome headless condus prin protocolul DevTools (Edge-ul mașinii era în actualizare, fără executabil), la 1440×900, cu `prefers-reduced-motion: reduce` și `prefers-color-scheme` emulate și cu `--lang=ro-RO`, pe build-ul de producție servit cu `/api` trimis la API. `7.9-setari-generale` are acum și cardul „Model de chat”, cu Sonnet 5.5 ales și prețurile lui de listă; `7.10-chat` e conversația despre facturi, cu „Model: Sonnet 5.5” lângă „Și arhivatele”; `7.11-costuri-chat` e pagina de costuri pe luni, cu „Pe modele, în ultimele 12 luni” între note și grafic.
+- **axe-core** 4.14, cu regulile din 19b și cu `label-content-name-mismatch` pornită explicit, pe fiecare captură, în ambele teme, și pe stările care nu sunt în capturi: cardul cu alt model ales și „Salvează” activ, „Cum a căutat” deschis, cu „Model: Sonnet 5.5.”, conversația nouă (`/chat`) cu meniul modelelor deschis și costurile pe zile.
+
+| Ecranul                                                   | Light                                   | Dark        |
+| --------------------------------------------------------- | --------------------------------------- | ----------- |
+| 7.9 Setări generale (`/settings`)                         | 0 încălcări                             | 0 încălcări |
+| 7.10 Chat (`/chat/:id`)                                   | 0 încălcări                             | 0 încălcări |
+| 7.11 Costuri chat (`/chat/costs`)                         | 0 încălcări                             | 0 încălcări |
+| Cardul „Model de chat” cu Opus 5.5 ales, „Salvează” activ | 0 încălcări                             | 0 încălcări |
+| „Cum a căutat” deschis, cu modelul întrebării             | 0 încălcări                             | 0 încălcări |
+| Conversația nouă, cu meniul modelelor deschis             | `region` pe overlay, acceptat în §6.0.5 | la fel      |
+| Costuri chat pe zile (`/chat/costs?by=day`)               | 0 încălcări                             | 0 încălcări |
+
+Din capturi n-a ieșit nimic de reparat. Meniul modelelor are bifa în fața celui ales și „prestabilit” după Sonnet 5.5; un model fără bifă își ține locul ei gol, ca numele să rămână aliniate.
+
+## Grupul 30: lărgirea chat-ului
+
+Făcută pe 2026-12-06, pe `feature/chat-measure`, după task-urile de frontend ale grupului.
+
+- **Datele**: o copie a bazei capturilor din grupul 33 (`kanabol_probe_g30_shots`, din `kanabol_probe_g33_shots`), pe un API local în Production cu cele trei modele ale grupului 33 și cu fișierele pornite (`Embeddings:FilesEnabled`), trimise la doi înlocuitori în Node: al lui Azure dă vectori după cuvintele a opt teme, iar al modelului de chat caută cu întrebarea și răspunde cu task-urile găsite într-un comentariu sau într-un fișier care vorbesc de PDF. Pe PORT-2 e un comentariu al lui Dan Ionescu din 12 noiembrie, iar pe PORT-3 fișierul `cerinte-pdf-factura.md`, citit într-o bucată. Conversația „Ce task-uri avem despre facturi și PDF-uri?” are acum și a doua întrebare, „Și care sunt cerințele pentru PDF-ul facturii?”, pusă prin API pe Sonnet 5.5. Nicio cerere n-a ajuns la un model real.
+- **Capturile**: din Chrome headless condus prin protocolul DevTools, la 1440×900, cu `prefers-reduced-motion: reduce` și `prefers-color-scheme` emulate, cu `--lang=ro-RO` și cu ora Bucureștiului, pe build-ul de producție servit cu `/api` trimis la API, ca în grupul 33. `7.10-chat` e conversația despre facturi, derulată la capăt: al doilea răspuns, cu sursele PORT-3, „În fișierul cerinte-pdf-factura.md”, și PORT-2, „Într-un comentariu · Dan Ionescu · 12.11.2026”, iar sub câmp „Chat-ul ține minte ultimele 5 întrebări din conversația aceasta.”
+- **axe-core** 4.14, cu regulile din 19b și cu `label-content-name-mismatch` pornită explicit, pe captură, în ambele teme, și pe stările care nu sunt în ea: „Cum a căutat” deschis pe al doilea răspuns, cu „5 găsite · 3 în comentarii · 1 într-un fișier”, și conversația nouă (`/chat`), care spune că chat-ul caută în task-uri „cu comentariile și fișierele lor”.
+
+| Ecranul                                                         | Light       | Dark        |
+| --------------------------------------------------------------- | ----------- | ----------- |
+| 7.10 Chat (`/chat/:id`), cu surse dintr-un comentariu și fișier | 0 încălcări | 0 încălcări |
+| „Cum a căutat” deschis, cu cele găsite în comentarii și fișiere | 0 încălcări | 0 încălcări |
+| Conversația nouă, care numește fișierele                        | 0 încălcări | 0 încălcări |
+
+Găsită și reparată tot atunci, din capturi, primele cu două întrebări într-o conversație: o conversație mai lungă decât fereastra creștea pagina în loc să se deruleze în cardul ei, iar câmpul ieșea din fereastră. Rândul grilei lua înălțimea conversației, pentru că cardul ei avea `min-height: auto`; acum are `min-height: 0`, iar rândul e cât îl lasă pagina. `scripts/check-chat-measure.sh` 6 verifică regula, pe care specurile din jsdom n-o pot vedea.
+
+Mișcarea: grupul n-a adăugat nicio tranziție sau animație; rândul mai înalt al unei surse găsite e doar layout.

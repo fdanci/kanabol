@@ -288,7 +288,7 @@ textarea.kb-field {
   cursor: pointer;
   transition: background-color var(--kb-dur-fast) var(--kb-ease);
 
-  &:hover:not([aria-pressed='true']) {
+  &:hover:not([aria-pressed='true'], :disabled) {
     background: color-mix(in srgb, var(--kb-navy-900) 4%, var(--kb-surface-0));
   }
 
@@ -296,6 +296,12 @@ textarea.kb-field {
     border-color: var(--kb-fill-accent);
     background: var(--kb-fill-accent);
     color: #fff;
+  }
+
+  // Off as a field is (6.0.1), such as the chat's while it takes no question.
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 }
 

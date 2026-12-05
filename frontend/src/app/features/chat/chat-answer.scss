@@ -1,0 +1,180 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kb-space-2);
+  min-width: 0;
+}
+
+.note {
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-1);
+  margin: 0;
+
+  .material-symbols-outlined {
+    font-size: 16px;
+  }
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.label {
+  margin: 0;
+  font-weight: 600;
+  color: var(--kb-text-600);
+}
+
+// The sources, one 28px row each: a button that opens the task's panel (docs/UI_UX_SPEC.md §7.10). A task found in a
+// comment or a file has a second line under its title, aligned with it, and its row grows to 44px (group 30).
+.sources {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.source {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  align-content: center;
+  column-gap: var(--kb-space-2);
+  box-sizing: border-box;
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--kb-space-2);
+  margin-left: calc(-1 * var(--kb-space-2));
+  border: 0;
+  border-radius: var(--kb-radius-sm);
+  background: transparent;
+  color: var(--kb-text-700);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: color-mix(in srgb, var(--kb-navy-900) 5%, transparent);
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--kb-focus-ring);
+  }
+}
+
+.source.found {
+  height: 44px;
+}
+
+.key {
+  font-family: var(--kb-font-mono);
+  font-size: 13px;
+  color: var(--kb-accent-600);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-2);
+  min-width: 0;
+}
+
+.where {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-1);
+  min-width: 0;
+  color: var(--kb-text-500);
+
+  .material-symbols-outlined {
+    flex: none;
+    font-size: 16px;
+  }
+}
+
+.where-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.project {
+  flex: none;
+  color: var(--kb-text-500);
+}
+
+.none {
+  margin: 0;
+  color: var(--kb-text-500);
+}
+
+// "Cum a căutat": a text button, closed at first.
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--kb-space-1);
+  align-self: flex-start;
+  padding: 2px var(--kb-space-1) 2px 0;
+  border: 0;
+  border-radius: var(--kb-radius-sm);
+  background: transparent;
+  color: var(--kb-text-600);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+
+  .material-symbols-outlined {
+    font-size: 16px;
+    transition: transform var(--kb-dur-fast) var(--kb-ease);
+  }
+
+  &.open .material-symbols-outlined {
+    transform: rotate(180deg);
+  }
+
+  &:hover {
+    color: var(--kb-text-700);
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--kb-focus-ring);
+  }
+}
+
+.details {
+  padding-left: 20px;
+
+  .label:not(:first-child) {
+    margin-top: var(--kb-space-2);
+  }
+
+  li {
+    overflow-wrap: anywhere;
+  }
+}
+
+// The model and the tokens, one line each, apart from the lists above them.
+.model,
+.tokens {
+  margin: var(--kb-space-2) 0 0;
+}
+
+.model + .tokens,
+.details > :is(.model, .tokens):first-child {
+  margin-top: 0;
+}

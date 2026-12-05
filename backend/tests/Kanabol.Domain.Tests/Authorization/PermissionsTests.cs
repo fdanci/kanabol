@@ -17,7 +17,10 @@ public sealed class PermissionsTests
             "tasks.archive",
             "reports.view",
             "settings.manage",
-            "columns.manage");
+            "columns.manage",
+            "chat.use",
+            "chat.costs",
+            "chat.choose_model");
 
     [Fact]
     public void All_WhenRead_HasNoDuplicates() =>

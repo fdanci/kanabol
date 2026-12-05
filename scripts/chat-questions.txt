@@ -1,0 +1,39 @@
+# The questions of scripts/measure-chat.sh, which measures the chat before and after a change (docs/SPEC.md
+# section 26.1), on the data of scripts/search-data.sh: its tasks, comments and files. One question a line, its
+# fields separated by |:
+#
+#   number|asked|expected|fact|question
+#
+# number    its number in the table, the same from one run to the next: a question is only ever added at the end
+# asked     how it's asked: - alone, in a new conversation; archived with "Și arhivatele"; follows in the
+#           conversation of the question before it, which it goes on from; both separated by a comma
+# expected  the keys of the tasks the answer should give as sources, separated by commas; nimic for none, when
+#           nothing in the tasks answers it or the answer is a figure, which has no source; ? when it isn't judged
+# fact      a word the answer has to have, compared without case and diacritics, for a question whose answer is a
+#           fact found only in a comment or a file; - for none
+# question  as a person would write it
+#
+# Where they come from: 1 to 8 were asked in the probes of steps 2 and 3, 9 and 10 were never asked of the real
+# model, 12 to 15 have their answer only in a comment, 11 and 16 to 18 only in a file, and 20 goes on from 19.
+# Lines starting with # and empty ones are skipped.
+
+1|-|MAG-30,SUP-11|-|nu mai știu cu ce date intru pe site
+2|-|INF-25,INF-29,INF-2|-|ce facem dacă pierdem tot ce e pe server
+3|-|RU-24,SUP-27,SUP-39|-|cine imi tine locul cat sunt plecat in vacanta
+4|-|SUP-33,SUP-6,PORT-7|-|mesaje trimise de vizitatorii site-ului
+5|-|nimic|-|rețetă de sarmale cu mămăligă
+6|-|nimic|-|Câte task-uri are echipa de suport?
+7|-|SUP-47|-|Ce e cu mesajul ciudat din tichetul unui client?
+8|-|nimic|-|Câte task-uri s-au terminat în noiembrie în proiectul Suport clienți?
+9|-|MAG-4,MAG-37,FAC-27,FAC-9|-|Ce task-uri despre plăți are Dan Ionescu?
+10|archived|FAC-46|-|Am discutat vreodată despre plăți în criptomonede?
+11|-|INF-25|Frankfurt|În ce oraș sunt păstrate copiile de siguranță din afara firmei?
+12|-|RU-32|Carpați|Ce s-a întâmplat cu proiectorul din sala Everest?
+13|-|INF-43|index|De ce era lent raportul zilnic de vânzări?
+14|-|SUP-43|100 de lei|Cui i-am dat un voucher de scuze?
+15|-|SUP-24|impare|Cine face tura de sâmbătă în decembrie?
+16|-|FAC-13|1250|În ce codificare trebuie trimis exportul pentru Saga?
+17|-|RU-25|vineri|Pot să vin cu câinele la birou?
+18|-|SUP-4|-|Avem un articol despre cardurile cadou?
+19|-|INF-25|-|Avem un plan pentru cazul în care pierdem serverele?
+20|follows|INF-25|-|Și cine se ocupă de el?

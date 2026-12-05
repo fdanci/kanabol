@@ -45,6 +45,12 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
+# The frontend's notes: frontend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+frontend_notes=$scratch/frontend-notes.md
+cat frontend/CLAUDE.md .claude/rules/frontend-*.md >"$frontend_notes"
 check_db="kanabol_reports_check_$$"
 api_dir=backend/src/Kanabol.Api
 api_port=5285
@@ -669,7 +675,7 @@ task_1() {
   check "the tasks overdue are today's, whatever the interval" overdue_is_todays_state
   check "a project and a person narrow them, and an archived project has nothing overdue" the_deadlines_follow_the_filter
   check "deadlines takes the same interval and refuses the same mistakes" deadlines_intervals_are_refused
-  check "backend/CLAUDE.md lists the endpoints" in_file '`GET /api/reports/deadlines' backend/CLAUDE.md
+  check "the backend notes list the endpoints" in_file '`GET /api/reports/deadlines' "$backend_notes"
 }
 
 # ---- 18.2: who reads them.
@@ -799,7 +805,7 @@ task_2() {
   check "a project that doesn't exist answers 404 Project.NotFound, whoever asks" an_unknown_project_is_404_for_anyone
   check "the permission's name is in the log's warning, not in the answer" the_permission_is_named_only_in_the_log
   check "an owner deactivated since reads nothing with the token they still hold" a_deactivated_owner_reads_nothing
-  check "backend/CLAUDE.md says who reads them" in_file '`reports.view`, or an owner or `projects.manage` of `projectId`' backend/CLAUDE.md
+  check "the backend notes say who reads them" in_file '`reports.view`, or an owner or `projects.manage` of `projectId`' "$backend_notes"
 }
 
 # ---- 18.3: the page and kb-chart.
@@ -1063,8 +1069,8 @@ task_3() {
   check "chart.js is in a chunk of its own, and neither it nor the page is in the initial bundle" chart_js_stays_out_of_the_first_bundle
   check "the tab keeps the page in its own chunk, out of the projects' one" the_tab_keeps_the_page_in_its_chunk
   [ -f "$scratch/build.log" ] && printf '        %s\n' "$(plain "$scratch/build.log" | grep -F 'Initial total' | tr -s ' ')"
-  check "frontend/CLAUDE.md says how the reports work, and the project's tab" eval \
-    "in_file '\`ReportsStore\`' frontend/CLAUDE.md && in_file '\`projectFixed\`' frontend/CLAUDE.md"
+  check "the frontend notes say how the reports work, and the project's tab" eval \
+    "in_file '\`ReportsStore\`' $frontend_notes && in_file '\`projectFixed\`' $frontend_notes"
 }
 
 # ---- 18.4: the group's flows end to end.

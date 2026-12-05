@@ -10,6 +10,9 @@ export const PERMISSIONS = {
   reportsView: 'reports.view',
   settingsManage: 'settings.manage',
   columnsManage: 'columns.manage',
+  chatUse: 'chat.use',
+  chatCosts: 'chat.costs',
+  chatChooseModel: 'chat.choose_model',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

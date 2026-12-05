@@ -80,6 +80,17 @@ export const routes: Routes = [
             (notifications) => notifications.NOTIFICATIONS_ROUTES,
           ),
       },
+      ...withPermission(PERMISSIONS.chatCosts, {
+        path: 'chat/costs',
+        title: $localize`Costuri chat · Kanabol`,
+        loadChildren: () =>
+          import('./features/chat/chat.routes').then((chat) => chat.CHAT_COSTS_ROUTES),
+      }),
+      ...withPermission(PERMISSIONS.chatUse, {
+        path: 'chat',
+        title: $localize`Chat · Kanabol`,
+        loadChildren: () => import('./features/chat/chat.routes').then((chat) => chat.CHAT_ROUTES),
+      }),
       ...withPermission(PERMISSIONS.usersManage, {
         path: 'users',
         title: $localize`Utilizatori · Kanabol`,

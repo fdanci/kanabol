@@ -3,7 +3,7 @@ using Kanabol.Application.Features.Projects;
 
 namespace Kanabol.Application.Tests.Features.Projects;
 
-/// <summary>Written out, as the frontend and backend/CLAUDE.md know them: a wrong type here would pass every handler test.</summary>
+/// <summary>Written out, as the frontend and the backend notes know them: a wrong type here would pass every handler test.</summary>
 public sealed class ProjectErrorsTests
 {
     public static TheoryData<Error, string, ErrorType> Errors => new()

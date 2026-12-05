@@ -17,6 +17,24 @@ public static class Permissions
     /// <summary>Adding, renaming, moving and deleting a board's columns, for a real member of the project (group 23).</summary>
     public const string ColumnsManage = "columns.manage";
 
+    /// <summary>
+    /// The search by meaning and, from step 2, the chat (group 25, SPEC section 19.6). It reads over every project
+    /// on its own, without projects.view_all, so it's for whoever may see everything.
+    /// </summary>
+    public const string ChatUse = "chat.use";
+
+    /// <summary>
+    /// What the chat and the vectorization have cost, and the monthly limit (group 28, SPEC section 4.4). It shows
+    /// no text of any question: only models, tokens and dollars.
+    /// </summary>
+    public const string ChatCosts = "chat.costs";
+
+    /// <summary>
+    /// Choosing the chat model of a new conversation (group 33, SPEC section 25.7). Only with chat.use, which opens the
+    /// chat: alone it opens no route. Without it, a question goes to the default model.
+    /// </summary>
+    public const string ChatChooseModel = "chat.choose_model";
+
     public static IReadOnlyList<string> All { get; } =
     [
         UsersManage,
@@ -29,5 +47,8 @@ public static class Permissions
         ReportsView,
         SettingsManage,
         ColumnsManage,
+        ChatUse,
+        ChatCosts,
+        ChatChooseModel,
     ];
 }

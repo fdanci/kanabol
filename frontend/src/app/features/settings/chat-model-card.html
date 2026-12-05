@@ -1,0 +1,68 @@
+<section class="card" aria-labelledby="kb-chat-model" [attr.aria-busy]="state() === 'loading'">
+  <h2 id="kb-chat-model" class="kb-title" i18n>Model de chat</h2>
+  @switch (state()) {
+    @case ('loading') {
+      <kb-skeleton width="80%" />
+      <kb-skeleton width="60%" />
+    }
+    @case ('error') {
+      <p class="lead" i18n>Nu am putut încărca modelul de chat.</p>
+      <div>
+        <button matButton="outlined" class="kb-bezel kb-sm" type="button" (click)="load()" i18n>
+          Reîncearcă
+        </button>
+      </div>
+    }
+    @default {
+      @if (!enabled()) {
+        <p class="lead" i18n>Chat-ul e oprit din configurația serverului.</p>
+      } @else {
+        <p class="lead" i18n>
+          Modelul cu care răspunde chat-ul când omul nu alege altul. Se aplică la conversațiile noi;
+          cele începute își păstrează modelul.
+        </p>
+
+        <div class="kb-form-group">
+          <div class="kb-form-row">
+            <span id="kb-chat-model-label" class="kb-form-label" i18n>Model prestabilit</span>
+            <div>
+              <mat-select
+                class="kb-field kb-select"
+                panelClass="kb-menu"
+                aria-labelledby="kb-chat-model-label"
+                [value]="chosen()"
+                [attr.aria-invalid]="modelError() !== null"
+                [attr.aria-describedby]="modelError() !== null ? 'kb-chat-model-error' : null"
+                (selectionChange)="choose($event.value)"
+              >
+                @for (model of models(); track model.id) {
+                  <mat-option [value]="model.id">{{ model.name }}</mat-option>
+                }
+              </mat-select>
+              @if (modelError(); as error) {
+                <p id="kb-chat-model-error" class="kb-field-error">{{ error }}</p>
+              }
+              @if (prices(); as prices) {
+                <p class="kb-caption prices">{{ prices }}</p>
+              }
+              <p class="kb-form-help" i18n>Modelele se schimbă din configurația serverului.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button
+            matButton="filled"
+            class="kb-default"
+            type="button"
+            [disabled]="!changed() || saving()"
+            (click)="save()"
+            i18n
+          >
+            Salvează
+          </button>
+        </div>
+      }
+    }
+  }
+</section>

@@ -11,6 +11,9 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 VAULT=${KANABOL_VAULT:-"$HOME/Documents/Obsidian Vault/Efforts/Projects/Kanban pe steroizi"}
 failures=0
 scratch=$(mktemp -d)
+# The frontend's notes: frontend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+frontend_notes=$scratch/frontend-notes.md
+cat frontend/CLAUDE.md .claude/rules/frontend-*.md >"$frontend_notes"
 trap 'rm -rf "$scratch"' EXIT
 
 check() { # check <description> <command...>
@@ -75,10 +78,10 @@ task_1() {
   check "the brand preview image is the vault's" image_matches_the_vault logo/brand-preview.png docs/images/brand-preview.png
   check "CLAUDE.md points to it" in_file 'docs/UI_UX_SPEC.md' CLAUDE.md
   check "CLAUDE.md says it wins on visuals" in_file 'wins over `docs/SPEC.md` on anything visual' CLAUDE.md
-  check "frontend/CLAUDE.md points to it" in_file 'docs/UI_UX_SPEC.md' frontend/CLAUDE.md
-  check "frontend/CLAUDE.md has the tokens rule" in_file 'var(--kb-*)' frontend/CLAUDE.md
-  check "frontend/CLAUDE.md has the ng-deep rule" in_file '::ng-deep' frontend/CLAUDE.md
-  check "frontend/CLAUDE.md has the no-CDN rule" in_file 'self-hosted' frontend/CLAUDE.md
+  check "the frontend notes point to it" in_file 'docs/UI_UX_SPEC.md' "$frontend_notes"
+  check "the frontend notes have the tokens rule" in_file 'var(--kb-*)' "$frontend_notes"
+  check "the frontend notes have the ng-deep rule" in_file '::ng-deep' "$frontend_notes"
+  check "the frontend notes have the no-CDN rule" in_file 'self-hosted' "$frontend_notes"
   check "the frontend notes pass Prettier" sh -c 'cd frontend && npx prettier --check CLAUDE.md'
   check "Tasks.md points to it" vault_note_mentions 'docs/UI_UX_SPEC.md' Tasks.md
   check "_Architecture.md links to it" vault_note_mentions 'Atasamente/UI_UX_SPEC' _Architecture.md

@@ -18,6 +18,9 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 root=$(pwd -W 2>/dev/null || pwd)
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
 check_db="kanabol_check_$$"
 api_dir=backend/src/Kanabol.Api
 api_port=5290
@@ -142,7 +145,7 @@ trap 'exit 130' INT TERM
 backend_copy() { # backend_copy <folder>
   mkdir -p "$1"
   cp .editorconfig "$1/"
-  git archive "$(git write-tree)" backend | tar -x -C "$1"
+  git archive "$(git write-tree)" backend database | tar -x -C "$1"
 }
 
 # What the API needs to start, none of it real. Later settings in the environment win.
@@ -348,7 +351,7 @@ task_1() {
   check "the solution keeps Release|Any CPU" grep -qF 'Release|Any CPU = Release|Any CPU' backend/Kanabol.sln
   check "the solution builds with warnings as errors" solution_builds
   check "dotnet format is clean" formatting_is_clean
-  check "the backend notes run the moved project" grep -qF 'dotnet run --project src/Kanabol.Api' backend/CLAUDE.md
+  check "the backend notes run the moved project" grep -qF 'dotnet run --project src/Kanabol.Api' "$backend_notes"
   check "the lint checks follow the move" not_in_file 'backend/Kanabol.Api' scripts/check-lint.sh
   check "the foundation checks follow the move" not_in_file 'backend/Kanabol.Api' scripts/check-foundation.sh
 }
@@ -469,8 +472,8 @@ var invalid = Error.Validation(fields);
 Check.That(invalid.Type == ErrorType.Validation, "a validation error has the Validation type");
 Check.That(invalid.Errors["Title"].Single() == "Required.", "a validation error keeps its fields");
 
-string[] expected = ["Validation", "NotFound", "Conflict", "Forbidden", "Unauthorized", "Failure"];
-Check.That(Enum.GetNames<ErrorType>().Order().SequenceEqual(expected.Order()), "ErrorType has the spec's six values");
+string[] expected = ["Validation", "NotFound", "Conflict", "Forbidden", "Unauthorized", "Failure", "Unavailable"];
+Check.That(Enum.GetNames<ErrorType>().Order().SequenceEqual(expected.Order()), "ErrorType has the spec's seven values");
 
 Check.That(Unit.Value == default, "Unit has one value");
 
@@ -1200,17 +1203,17 @@ await database.Run(async db =>
     await db.Database.MigrateAsync();
 
     var tables = await db.Database.SqlQueryRaw<string>("SELECT table_name AS \"Value\" FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1").ToListAsync();
-    string[] expected = ["__EFMigrationsHistory", "attachments", "board_columns", "comments", "notifications", "permissions", "project_members", "projects", "refresh_tokens", "role_permissions", "roles", "task_assignees", "task_history_entries", "task_items", "users", "work_schedules"];
+    string[] expected = ["__EFMigrationsHistory", "attachment_texts", "attachments", "board_columns", "chat_calls", "chat_conversations", "chat_questions", "chat_settings", "comments", "embedding_calls", "notifications", "permissions", "project_members", "projects", "refresh_tokens", "role_permissions", "roles", "task_assignees", "task_embeddings", "task_history_entries", "task_items", "users", "work_schedules"];
     Check.That(tables.SequenceEqual(expected), $"the tables are the expected ones: {string.Join(", ", tables)}");
 
     var booleans = await db.Database.SqlQueryRaw<string>("SELECT DISTINCT column_name AS \"Value\" FROM information_schema.columns WHERE table_schema = 'public' AND data_type = 'boolean' ORDER BY 1").ToListAsync();
-    Check.That(booleans.SequenceEqual(["is_active", "is_system", "must_change_password"]), $"booleans: {string.Join(", ", booleans)}");
+    Check.That(booleans.SequenceEqual(["include_archived", "is_active", "is_cut", "is_system", "must_change_password"]), $"booleans: {string.Join(", ", booleans)}");
 
     var keys = await db.Database.SqlQueryRaw<string>("SELECT DISTINCT data_type AS \"Value\" FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'id'").ToListAsync();
     Check.That(keys.SequenceEqual(["uuid"]), "every id is a uuid");
 
-    var enums = await db.Database.SqlQueryRaw<string>("SELECT data_type AS \"Value\" FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('priority', 'role', 'type', 'kind')").ToListAsync();
-    Check.That(enums.Count == 4 && enums.All(type => type == "text"), "enums are text columns");
+    var enums = await db.Database.SqlQueryRaw<string>("SELECT data_type AS \"Value\" FROM information_schema.columns WHERE table_schema = 'public' AND column_name IN ('priority', 'role', 'type', 'kind', 'outcome')").ToListAsync();
+    Check.That(enums.Count == 5 && enums.All(type => type == "text"), "enums are text columns");
 });
 CS
 }
@@ -1453,8 +1456,8 @@ task_11() {
   check "the backend builds" build_backend
   check "Development starts from user secrets and its settings file" development_starts_from_its_own_settings
   check "the local settings file overrides, in Development only" local_settings_override_development_only
-  check "the backend notes explain user secrets" grep -qF 'dotnet user-secrets' backend/CLAUDE.md
-  check "the backend notes explain the local settings file" grep -qF 'appsettings.Development.local.json' backend/CLAUDE.md
+  check "the backend notes explain user secrets" grep -qF 'dotnet user-secrets' "$backend_notes"
+  check "the backend notes explain the local settings file" grep -qF 'appsettings.Development.local.json' "$backend_notes"
 }
 
 correlation_header() { # correlation_header [curl-arguments...]: the id the API answers with
@@ -2038,12 +2041,12 @@ task_15() {
 
   seeded=$(fresh_database seeded)
   password=only-for-these-checks-1
-  permissions='columns.manage,projects.create,projects.manage,projects.view_all,reports.view,roles.manage,settings.manage,tasks.archive,tasks.create,users.manage'
+  permissions='chat.choose_model,chat.costs,chat.use,columns.manage,projects.create,projects.manage,projects.view_all,reports.view,roles.manage,settings.manage,tasks.archive,tasks.create,users.manage'
   check "the first start seeds a new database" seed_once "$seeded" "$password"
   check "the permissions come from the constants" query_is "$seeded" 'SELECT name FROM permissions ORDER BY name' "$permissions"
   check "there's one role, Admin, and it's a system role" query_is "$seeded" 'SELECT name, is_system FROM roles' 'Admin|True'
-  # Ten since group 23, with columns.manage.
-  check "Admin has every permission" query_is "$seeded" 'SELECT count(*) FROM role_permissions' 10
+  # Thirteen since group 33, with chat.choose_model.
+  check "Admin has every permission" query_is "$seeded" 'SELECT count(*) FROM role_permissions' 13
   check "there's one user" query_is "$seeded" 'SELECT count(*) FROM users' 1
   check "the user has the Admin role" query_is "$seeded" 'SELECT r.name FROM users u JOIN roles r ON r.id = u.role_id' Admin
   check "the user has to change the password" query_is "$seeded" 'SELECT must_change_password, is_active FROM users' 'True|True'
@@ -2055,7 +2058,7 @@ task_15() {
   check "the stored hash verifies against the password" hash_verifies_stored_password "$stored_hash" "$password"
 
   check "the next start needs no admin password" seed_once "$seeded"
-  check "it adds no permission" query_is "$seeded" 'SELECT count(*) FROM permissions' 10
+  check "it adds no permission" query_is "$seeded" 'SELECT count(*) FROM permissions' 13
   check "it adds no role" query_is "$seeded" 'SELECT count(*) FROM roles' 1
   check "it adds no user" query_is "$seeded" 'SELECT count(*) FROM users' 1
   check "it leaves the password alone" query_is "$seeded" 'SELECT password_hash FROM users' "$stored_hash"
@@ -2069,12 +2072,12 @@ task_15() {
 }
 
 notes_have() { # notes_have <text>
-  grep -qF -- "$1" backend/CLAUDE.md
+  grep -qF -- "$1" "$backend_notes"
 }
 
 task_16() {
   echo "2.16 The backend notes"
-  check "the notes no longer say there's no database" not_in_file 'No database' backend/CLAUDE.md
+  check "the notes no longer say there's no database" not_in_file 'No database' "$backend_notes"
   check "they say how to restore dotnet-ef" notes_have 'dotnet tool restore'
   check "they say how to add a migration" notes_have 'dotnet ef migrations add <Name> -p src/Kanabol.Infrastructure -s src/Kanabol.Api -o Persistence/Migrations'
   check "they say how to read a migration's SQL" notes_have 'dotnet ef migrations script -p src/Kanabol.Infrastructure -s src/Kanabol.Api'

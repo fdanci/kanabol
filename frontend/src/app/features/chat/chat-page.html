@@ -1,0 +1,306 @@
+<kb-page-header [title]="heading" [crumbs]="crumbs">
+  <a matButton="outlined" class="kb-bezel kb-regular" routerLink="/chat">
+    <mat-icon>add</mat-icon>
+    <ng-container i18n>Conversație nouă</ng-container>
+  </a>
+</kb-page-header>
+
+@switch (store.availability()) {
+  @case ('off') {
+    <kb-banner class="status" variant="info"><span i18n>Chat-ul e oprit.</span></kb-banner>
+  }
+  @case ('limitReached') {
+    <kb-banner class="status" variant="warning" icon="block"
+      ><span i18n>Chat-ul e oprit până luna viitoare: s-a atins limita lunară.</span></kb-banner
+    >
+  }
+}
+
+<div class="layout">
+  <section class="list" aria-labelledby="kb-chat-list">
+    <h2 id="kb-chat-list" class="kb-visually-hidden" i18n>Conversații</h2>
+    @switch (store.listState()) {
+      @case ('loading') {
+        <div class="rows" aria-busy="true">
+          @for (row of [1, 2, 3, 4, 5]; track row) {
+            <div class="row placeholder">
+              <kb-skeleton width="75%" />
+              <kb-skeleton width="45%" height="12px" />
+            </div>
+          }
+        </div>
+      }
+      @case ('error') {
+        <div class="list-state">
+          <p class="kb-caption" i18n>Nu am putut încărca conversațiile.</p>
+          <button
+            matButton="outlined"
+            class="kb-bezel kb-sm"
+            type="button"
+            (click)="store.readConversations()"
+            i18n
+          >
+            Reîncearcă
+          </button>
+        </div>
+      }
+      @default {
+        @if (store.conversations().length === 0) {
+          <p class="kb-caption list-state empty" i18n>Nicio conversație încă.</p>
+        } @else {
+          <ul class="rows">
+            @for (summary of store.conversations(); track summary.id) {
+              <li class="row" [class.open]="summary.id === store.conversationId()">
+                <a
+                  class="link"
+                  [routerLink]="['/chat', summary.id]"
+                  [attr.aria-current]="summary.id === store.conversationId() ? 'page' : null"
+                >
+                  <span class="kb-body-strong row-title" [matTooltip]="summary.title">{{
+                    summary.title
+                  }}</span>
+                  <span class="kb-caption row-meta"
+                    ><span [matTooltip]="fullDate(summary.lastAskedAt)">{{
+                      summary.lastAskedAt | relativeTime
+                    }}</span>
+                    · {{ questionCount(summary.questionCount) }}</span
+                  >
+                </a>
+                <button
+                  matIconButton
+                  class="kb-row-actions"
+                  type="button"
+                  [matMenuTriggerFor]="rowActions"
+                  [matMenuTriggerData]="{ summary }"
+                  [attr.aria-label]="actionsLabel(summary)"
+                >
+                  <mat-icon>more_vert</mat-icon>
+                </button>
+              </li>
+            }
+          </ul>
+          @if (store.hasMore()) {
+            <button
+              matButton="outlined"
+              class="kb-bezel kb-sm more"
+              type="button"
+              [disabled]="store.loadingMore()"
+              (click)="store.loadMore()"
+              i18n
+            >
+              Încarcă mai multe
+            </button>
+          }
+        }
+      }
+    }
+  </section>
+
+  <section class="conversation" aria-labelledby="kb-chat-conversation">
+    <div #scroller class="questions">
+      @if (store.title(); as title) {
+        <h2 id="kb-chat-conversation" class="kb-subtitle title">{{ title }}</h2>
+      } @else if (store.state() === 'new') {
+        <h2 id="kb-chat-conversation" class="kb-visually-hidden" i18n>Conversație nouă</h2>
+      } @else {
+        <h2 id="kb-chat-conversation" class="kb-visually-hidden" i18n>Conversația</h2>
+      }
+
+      @switch (store.state()) {
+        @case ('notFound') {
+          <kb-empty-state icon="search_off" [title]="notFoundTitle">
+            <p i18n>Poate a fost ștearsă.</p>
+            <a kbEmptyAction matButton="outlined" class="kb-bezel" routerLink="/chat" i18n
+              >Conversație nouă</a
+            >
+          </kb-empty-state>
+        }
+        @case ('error') {
+          <kb-empty-state icon="error" [title]="loadFailed">
+            <p i18n>Verifică conexiunea și reîncearcă.</p>
+            <button
+              kbEmptyAction
+              matButton="outlined"
+              class="kb-bezel"
+              type="button"
+              (click)="store.reload()"
+              i18n
+            >
+              Reîncearcă
+            </button>
+          </kb-empty-state>
+        }
+        @case ('loading') {
+          <div class="exchanges" aria-busy="true">
+            @for (row of [1, 2]; track row) {
+              <div class="exchange">
+                <div class="question"><kb-skeleton width="45%" height="36px" /></div>
+                <div class="answer">
+                  <kb-skeleton width="90%" />
+                  <kb-skeleton width="75%" />
+                  <kb-skeleton width="40%" />
+                </div>
+              </div>
+            }
+          </div>
+        }
+        @default {
+          @if (store.questions().length === 0 && !store.pending()) {
+            <!-- No example questions yet: they come once the chat is done (docs/SPEC.md §24.6). -->
+            <kb-empty-state class="start" icon="forum" [title]="startTitle">
+              @if (store.filesInSearch()) {
+                <p i18n>
+                  Chat-ul caută în task-urile tuturor proiectelor, cu comentariile și fișierele lor,
+                  și îți arată pe ce task-uri se sprijină răspunsul.
+                </p>
+              } @else {
+                <p i18n>
+                  Chat-ul caută în task-urile tuturor proiectelor, cu comentariile lor, și îți arată
+                  pe ce task-uri se sprijină răspunsul.
+                </p>
+              }
+            </kb-empty-state>
+          }
+          <div class="exchanges">
+            @for (asked of store.questions(); track $index) {
+              <article class="exchange">
+                <div class="question">
+                  <p class="bubble">{{ asked.question }}</p>
+                  <p class="kb-caption when">
+                    <span [matTooltip]="fullDate(asked.askedAt)">{{
+                      asked.askedAt | relativeTime
+                    }}</span>
+                    @if (asked.includeArchived) {
+                      <kb-chip kind="archived" i18n>cu arhivate</kb-chip>
+                    }
+                  </p>
+                </div>
+                <kb-chat-answer class="answer" [question]="asked" />
+              </article>
+            }
+            @if (store.pending(); as pending) {
+              <article class="exchange">
+                <div class="question">
+                  <p class="bubble">{{ pending.question }}</p>
+                  <p class="kb-caption when">
+                    <span [matTooltip]="fullDate(pending.askedAt)">{{
+                      pending.askedAt | relativeTime
+                    }}</span>
+                    @if (pending.includeArchived) {
+                      <kb-chip kind="archived" i18n>cu arhivate</kb-chip>
+                    }
+                  </p>
+                </div>
+                <p class="waiting" aria-hidden="true" i18n>Caută în task-uri…</p>
+              </article>
+            }
+          </div>
+        }
+      }
+      <p class="kb-visually-hidden" aria-live="polite">{{ announcement() }}</p>
+    </div>
+
+    <div class="ask">
+      <label class="kb-visually-hidden" for="kb-chat-question" i18n>Întrebarea</label>
+      <textarea
+        #field
+        id="kb-chat-question"
+        class="kb-field question-field"
+        rows="2"
+        [attr.maxlength]="max"
+        placeholder="Întreabă despre task-uri și proiecte…"
+        i18n-placeholder
+        [value]="draft()"
+        [disabled]="fieldOff()"
+        [attr.aria-invalid]="fieldError() !== null"
+        [attr.aria-describedby]="describedBy()"
+        (input)="typed(field.value)"
+        (keydown.enter)="enter($event)"
+      ></textarea>
+      @if (fieldError(); as error) {
+        <p id="kb-chat-question-error" class="kb-field-error">{{ error }}</p>
+      }
+      <div class="controls">
+        <span class="options">
+          <button
+            type="button"
+            class="kb-filter-chip"
+            [attr.aria-pressed]="store.includeArchived()"
+            [disabled]="fieldOff()"
+            (click)="store.includeArchived.set(!store.includeArchived())"
+            i18n
+          >
+            Și arhivatele
+          </button>
+          @if (choosingModel()) {
+            <button
+              matButton="outlined"
+              class="kb-bezel kb-sm model"
+              type="button"
+              [matMenuTriggerFor]="modelMenu"
+              [disabled]="fieldOff()"
+              [attr.aria-label]="modelLabel()"
+            >
+              {{ modelName(store.model()!) }}
+              <mat-icon iconPositionEnd>expand_more</mat-icon>
+            </button>
+          } @else if (modelNote(); as note) {
+            <span class="kb-caption model-note" [matTooltip]="modelHint">{{ note }}</span>
+          }
+        </span>
+        @if (counted()) {
+          <span class="kb-caption count">{{ draft().length }}/{{ max }}</span>
+        }
+        <button
+          matButton="filled"
+          class="kb-default send"
+          type="button"
+          [disabled]="!canSend()"
+          (click)="send()"
+        >
+          <!-- While waiting, the spinner takes the label's place, and the button keeps its width (§6.8). -->
+          <mat-icon class="send-icon" [class.hidden]="asking()">send</mat-icon>
+          <span [class.hidden]="asking()" i18n>Trimite</span>
+          @if (asking()) {
+            <span class="spinner" aria-hidden="true"></span>
+          }
+        </button>
+      </div>
+      <div id="kb-chat-hints" class="kb-caption hints">
+        <p i18n>Chat-ul ține minte ultimele 5 întrebări din conversația aceasta.</p>
+        <p i18n>Enter trimite. Shift+Enter face rând nou.</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- The models in the server's order; the chosen one checked, the default one said (docs/UI_UX_SPEC.md §7.10). -->
+<mat-menu #modelMenu="matMenu" class="kb-menu">
+  @for (model of store.models(); track model.id) {
+    <button
+      mat-menu-item
+      role="menuitemradio"
+      type="button"
+      [attr.aria-checked]="model.id === store.model()?.id"
+      (click)="store.chooseModel(model.id)"
+    >
+      <!-- Its place kept on the others, so the names line up. -->
+      <mat-icon [class.hidden]="model.id !== store.model()?.id">check</mat-icon>
+      <span
+        >{{ modelName(model) }}
+        @if (model.id === store.defaultModel()) {
+          <span class="kb-caption default-model" i18n>prestabilit</span>
+        }
+      </span>
+    </button>
+  }
+</mat-menu>
+
+<mat-menu #rowActions="matMenu" class="kb-menu" xPosition="before">
+  <ng-template matMenuContent let-summary="summary">
+    <button mat-menu-item class="kb-menu-danger" type="button" (click)="remove(summary)">
+      <mat-icon>delete</mat-icon>
+      <span i18n>Șterge conversația</span>
+    </button>
+  </ng-template>
+</mat-menu>

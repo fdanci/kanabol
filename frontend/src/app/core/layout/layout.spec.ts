@@ -1,6 +1,6 @@
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Location } from '@angular/common';
-import { signal } from '@angular/core';
+import { ApplicationRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatMenuHarness } from '@angular/material/menu/testing';
 import { MatSlideToggleHarness } from '@angular/material/slide-toggle/testing';
@@ -124,6 +124,27 @@ describe('layout', () => {
       expect(element.querySelectorAll('h2')[1].textContent).toBe('Administrare');
     });
 
+    // docs/UI_UX_SPEC.md §5 (group 29): "Chat" in Lucru after Notificări, for chat.use, /chat.
+    it('adds Chat after Notificări for chat.use', async () => {
+      auth.held.set(['chat.use']);
+
+      const element = await sidenav();
+
+      expect(labels(element)).toEqual([
+        'Panou principal',
+        'Proiectele mele',
+        'Task-urile mele',
+        'Notificări',
+        'Chat',
+      ]);
+      expect(element.querySelectorAll('h2')).toHaveLength(1);
+      const link = [...element.querySelectorAll('a')].find((found) =>
+        found.textContent.includes('Chat'),
+      )!;
+      expect(link.getAttribute('href')).toBe('/chat');
+      expect(link.querySelector('.material-symbols-outlined')?.textContent.trim()).toBe('forum');
+    });
+
     // docs/UI_UX_SPEC.md §5 (group 22): "Setări generale" last in Administrare, for settings.manage, /settings.
     it('adds Setări generale last in Administrare for settings.manage', async () => {
       auth.held.set(['reports.view', 'settings.manage']);
@@ -136,6 +157,40 @@ describe('layout', () => {
       )!;
       expect(link.getAttribute('href')).toBe('/settings');
       expect(link.querySelector('.material-symbols-outlined')?.textContent.trim()).toBe('settings');
+    });
+
+    // docs/UI_UX_SPEC.md §5, §7.11 (group 29): "Costuri chat" after Rapoarte, for chat.costs, /chat/costs.
+    it('adds Costuri chat after Rapoarte in Administrare for chat.costs', async () => {
+      auth.held.set(['reports.view', 'chat.costs', 'settings.manage']);
+
+      const element = await sidenav();
+
+      expect(labels(element).slice(-3)).toEqual(['Rapoarte', 'Costuri chat', 'Setări generale']);
+      const link = [...element.querySelectorAll('a')].find((found) =>
+        found.textContent.includes('Costuri chat'),
+      )!;
+      expect(link.getAttribute('href')).toBe('/chat/costs');
+      expect(link.querySelector('.material-symbols-outlined')?.textContent.trim()).toBe('payments');
+    });
+
+    it('marks Costuri chat, not Chat, on /chat/costs, and Chat on a conversation', async () => {
+      auth.held.set(['chat.use', 'chat.costs']);
+      const router = TestBed.inject(Router);
+      await router.navigateByUrl('/chat/costs?by=day');
+
+      const element = await sidenav();
+
+      expect(Array.from(element.querySelectorAll('a.active'), (link) => link.textContent)).toEqual([
+        expect.stringContaining('Costuri chat'),
+      ]);
+
+      await router.navigateByUrl('/chat/0193a5b0-0000-7000-8000-000000000001');
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      const current = element.querySelector('a[aria-current=page]')!;
+      expect(current.textContent).toContain('Chat');
+      expect(current.textContent).not.toContain('Costuri');
+      expect(element.querySelectorAll('a.active')).toHaveLength(1);
     });
 
     it('marks the page the user is on', async () => {
@@ -346,6 +401,33 @@ describe('layout', () => {
       const harness = await RouterTestingHarness.create('/users');
 
       expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Utilizatori');
+    });
+
+    // docs/SPEC.md §24.1 (group 29): /chat for chat.use.
+    it('shows the 403 page on /chat without chat.use', async () => {
+      const harness = await RouterTestingHarness.create('/chat');
+
+      expect(harness.routeNativeElement?.textContent).toContain('Nu ai acces la această pagină');
+      expect(TestBed.inject(Location).path()).toBe('/chat');
+    });
+
+    // docs/SPEC.md §24.7 (group 29): /chat/costs for chat.costs, never a conversation called "costs".
+    it('shows the 403 page on /chat/costs with chat.use only', async () => {
+      auth.held.set(['chat.use']);
+
+      const harness = await RouterTestingHarness.create('/chat/costs');
+
+      expect(harness.routeNativeElement?.textContent).toContain('Nu ai acces la această pagină');
+      expect(TestBed.inject(Location).path()).toBe('/chat/costs');
+    });
+
+    it('opens Costuri chat on /chat/costs with chat.costs, without chat.use', async () => {
+      auth.held.set(['chat.costs']);
+
+      const harness = await RouterTestingHarness.create('/chat/costs');
+
+      expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Costuri chat');
+      expect(document.title).toBe('Costuri chat · Kanabol');
     });
   });
 });

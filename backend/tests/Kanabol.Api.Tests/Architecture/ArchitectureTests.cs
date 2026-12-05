@@ -7,6 +7,7 @@ namespace Kanabol.Api.Tests.Architecture;
 public sealed class ArchitectureTests
 {
     private const string EntityFramework = "Microsoft.EntityFrameworkCore";
+    private const string Pgvector = "Pgvector";
     private const string Application = "Kanabol.Application";
     private const string Infrastructure = "Kanabol.Infrastructure";
     private const string Api = "Kanabol.Api";
@@ -19,6 +20,11 @@ public sealed class ArchitectureTests
     public void Domain_WhenInspected_DoesNotDependOnEntityFramework() =>
         ShouldNotDependOn(_domain, EntityFramework);
 
+    // A vector is a plain list of numbers in the domain; only the EF configuration knows pgvector (SPEC section 19.2).
+    [Fact]
+    public void Domain_WhenInspected_DoesNotDependOnPgvector() =>
+        ShouldNotDependOn(_domain, Pgvector);
+
     [Fact]
     public void Domain_WhenInspected_DoesNotDependOnOuterLayers() =>
         ShouldNotDependOn(_domain, Application, Infrastructure, Api);
@@ -26,6 +32,21 @@ public sealed class ArchitectureTests
     [Fact]
     public void Application_WhenInspected_DoesNotDependOnOuterLayers() =>
         ShouldNotDependOn(_application, Infrastructure, Api);
+
+    // The models are behind IEmbeddingModel: Azure, a local model or a fake one, and Application knows none (SPEC section 19.3).
+    [Fact]
+    public void Application_WhenInspected_DoesNotDependOnAzureOrOpenAi() =>
+        ShouldNotDependOn(_application, "Azure", "OpenAI");
+
+    // The chat model is behind IChatModel: the Claude API or a fake one, and Application knows neither (SPEC section 20.6).
+    [Fact]
+    public void Application_WhenInspected_DoesNotDependOnAnthropic() =>
+        ShouldNotDependOn(_application, "Anthropic");
+
+    // The text of a file comes through IFileText: PdfPig is Infrastructure's, and Application knows it not (SPEC section 26.4).
+    [Fact]
+    public void Application_WhenInspected_DoesNotDependOnPdfPig() =>
+        ShouldNotDependOn(_application, "UglyToad");
 
     [Fact]
     public void Infrastructure_WhenInspected_DoesNotDependOnApi() =>

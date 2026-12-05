@@ -35,6 +35,12 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
+# The frontend's notes: frontend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+frontend_notes=$scratch/frontend-notes.md
+cat frontend/CLAUDE.md .claude/rules/frontend-*.md >"$frontend_notes"
 check_db="kanabol_history_check_$$"
 api_dir=backend/src/Kanabol.Api
 api_port=5298
@@ -522,7 +528,7 @@ task_1() {
   check "an archived task's history is 404 Task.NotFound, but for tasks.archive" an_archived_tasks_history_is_only_for_tasks_archive
   check "an outsider reads nothing, 403 Project.MemberRequired" an_outsider_reads_nothing
   check "a task that doesn't exist is 404 Task.NotFound" a_missing_task_is_404
-  check "backend/CLAUDE.md says how the history works" in_file '`GET /api/tasks/{id}/history' backend/CLAUDE.md
+  check "the backend notes say how the history works" in_file '`GET /api/tasks/{id}/history' "$backend_notes"
 }
 # ---- The frontend.
 
@@ -669,7 +675,7 @@ task_2() {
   check "the lint is clean" frontend_lint_is_clean
   check "the formatting is clean" frontend_formatting_is_clean
   check "the production build passes" built
-  check "frontend/CLAUDE.md says how it works" in_file '`kb-task-timeline`' frontend/CLAUDE.md
+  check "the frontend notes say how it works" in_file '`kb-task-timeline`' "$frontend_notes"
 }
 
 # ---- 16.3: the panel's priority select shows its chip.
@@ -703,7 +709,7 @@ task_3() {
   check "the lint is clean" frontend_lint_is_clean
   check "the formatting is clean" frontend_formatting_is_clean
   check "the production build passes" built
-  check "frontend/CLAUDE.md says how it works" in_file 'the priority select shows its `kb-chip`' frontend/CLAUDE.md
+  check "the frontend notes say how it works" in_file 'the priority select shows its `kb-chip`' "$frontend_notes"
 }
 
 # ---- 16.4: Storage:AllowedExtensions, one value with commas.
@@ -840,7 +846,7 @@ task_4() {
   check "a list by index stops the API at its start, saying why" a_list_by_index_refuses_to_start
   check "the API starts again on the default list" api_is_up
   check "check-comments.sh 2 overrides the list in the new form" check_comments_follows_the_new_form
-  check "backend/CLAUDE.md says how the list is set" in_file '| `Storage__AllowedExtensions` ' backend/CLAUDE.md
+  check "the backend notes say how the list is set" in_file '| `Storage__AllowedExtensions` ' "$backend_notes"
 }
 
 # ---- 16.5: the group's flows end to end.
@@ -1113,7 +1119,7 @@ task_6() {
   check "another task's entry is 404 History.NotFound" another_tasks_entry_is_404
   check "an outsider reads no entry, 403 Project.MemberRequired" an_outsider_reads_no_entry
   check "an archived task's entry is 404 Task.NotFound, but for tasks.archive" an_archived_tasks_entry_is_only_for_tasks_archive
-  check "backend/CLAUDE.md says how the entry works" in_file '`GET /api/tasks/{id}/history/{entryId}`' backend/CLAUDE.md
+  check "the backend notes say how the entry works" in_file '`GET /api/tasks/{id}/history/{entryId}`' "$backend_notes"
   for file in description-diff.ts description-diff.spec.ts; do
     check "features/tasks/$file is tracked" tracked "$tasks_web/$file"
   done
@@ -1127,7 +1133,7 @@ task_6() {
   check "the formatting is clean" frontend_formatting_is_clean
   check "the production build passes" built
   check "jsdiff comes only in the task panel's chunk, never in the initial bundle" jsdiff_comes_with_the_panel_only
-  check "frontend/CLAUDE.md says how it works" in_file '`kb-description-diff`' frontend/CLAUDE.md
+  check "the frontend notes say how it works" in_file '`kb-description-diff`' "$frontend_notes"
 }
 
 if [ "$#" -eq 0 ]; then

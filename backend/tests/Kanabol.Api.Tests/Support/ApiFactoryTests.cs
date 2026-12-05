@@ -1,11 +1,15 @@
 using System.Net;
 using System.Text;
 using Kanabol.Application.Abstractions;
+using Kanabol.Application.Features.Search;
 using Kanabol.Domain.Authorization;
 using Kanabol.Infrastructure.Configuration;
+using Kanabol.Infrastructure.Embeddings;
 using Kanabol.Infrastructure.Persistence;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -63,6 +67,66 @@ public sealed class ApiFactoryTests(ApiFixture api) : ApiTest(api)
 
         auth.RefreshTokenCleanupEnabled.Should().BeFalse();
         auth.RefreshTokenCleanupInterval.Should().Be(TimeSpan.FromDays(1));
+    }
+
+    /// <summary>SPEC section 19.4: the vectorization is off here, as by default, so no model is ever called.</summary>
+    [Fact]
+    public void Embeddings_InTheseTests_AreOff()
+    {
+        Api.Factory.Services.GetRequiredService<IOptions<EmbeddingsOptions>>().Value.Enabled.Should().BeFalse();
+        Api.Factory.Services.GetRequiredService<IEmbeddingModel>().Should().BeOfType<TurnedOffEmbeddingModel>();
+    }
+
+    /// <summary>The search's API: the vectorization on, with the test's model, and no worker making vectors meanwhile.</summary>
+    [Fact]
+    public void Searching_HasTheVectorizationOn_WithTheTestsModel_AndNoWorker()
+    {
+        var services = Api.Searching.Services;
+        using var scope = services.CreateScope();
+
+        services.GetRequiredService<IOptions<EmbeddingsOptions>>().Value.Enabled.Should().BeTrue();
+        scope.ServiceProvider.GetRequiredService<IEmbeddingModel>().Should().BeSameAs(Api.EmbeddingModel);
+        services.GetServices<IHostedService>().Should().NotContain(service => service is EmbeddingsWorker)
+            .And.Contain(service => service is DatabaseInitializer);
+    }
+
+    // Each API keeps its own logger: with the static one, the API started last took the other's logs.
+    [Fact]
+    public async Task Logs_OfEachApi_StayInItsOwnSink_WithBothRunning()
+    {
+        _ = Api.Searching.Services;
+        var marker = $"/api/marker-{Guid.NewGuid():N}";
+        using var client = Api.Factory.CreateClient();
+
+        await client.GetAsync(new Uri(marker, UriKind.Relative));
+
+        bool Mentions(Serilog.Events.LogEvent logEvent) =>
+            logEvent.Properties.Values.Any(value => value.ToString().Contains(marker, StringComparison.Ordinal));
+        Api.Factory.Logs.Events.Where(Mentions).Should().NotBeEmpty("the request was logged by the API that served it");
+        Api.Searching.Logs.Events.Where(Mentions).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// WebApplicationFactory stops the API it disposes, and the stop also wakes Program's own app.RunAsync(), which
+    /// stops the API too and then disposes it (dotnet/aspnetcore#40271): the factory's stop can reach a hosted service
+    /// already disposed, and an error there failed the cleanup of this collection now and then. The worst order, forced:
+    /// the API's own run stops and disposes it, then the factory stops it again.
+    /// </summary>
+    [Fact]
+    public async Task Dispose_AfterTheApisOwnRunStoppedAndDisposedIt_StopsItAgainWithoutAnError()
+    {
+        var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var factory = new ApiFactory(Api.Postgres.ConnectionString);
+
+        // The first hosted service is made first, so it's disposed after every other one.
+        var api = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.Insert(0, ServiceDescriptor.Singleton<IHostedService>(_ => new DisposalProbe(disposed)))));
+        api.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+        await disposed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var dispose = async () => await api.DisposeAsync();
+
+        await dispose.Should().NotThrowAsync();
     }
 
     [Fact]
@@ -141,4 +205,14 @@ public sealed class ApiFactoryTests(ApiFixture api) : ApiTest(api)
             ValidAudience = JwtOptions.Audience,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret)),
         });
+
+    /// <summary>Says when the API's services are disposed: made by the container, so the container disposes it.</summary>
+    private sealed class DisposalProbe(TaskCompletionSource disposed) : IHostedService, IDisposable
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public void Dispose() => disposed.TrySetResult();
+    }
 }

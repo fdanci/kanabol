@@ -1,6 +1,8 @@
 using Kanabol.Domain.Authorization;
+using Kanabol.Domain.Chat;
 using Kanabol.Domain.Notifications;
 using Kanabol.Domain.Projects;
+using Kanabol.Domain.Search;
 using Kanabol.Domain.Settings;
 using Kanabol.Domain.Tasks;
 using Kanabol.Domain.Users;
@@ -37,6 +39,20 @@ public interface IAppDbContext
     DbSet<Notification> Notifications { get; }
 
     DbSet<WorkSchedule> WorkSchedules { get; }
+
+    DbSet<TaskEmbedding> TaskEmbeddings { get; }
+
+    DbSet<AttachmentText> AttachmentTexts { get; }
+
+    DbSet<EmbeddingCall> EmbeddingCalls { get; }
+
+    DbSet<ChatCall> ChatCalls { get; }
+
+    DbSet<ChatConversation> ChatConversations { get; }
+
+    DbSet<ChatQuestion> ChatQuestions { get; }
+
+    DbSet<ChatSettings> ChatSettings { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

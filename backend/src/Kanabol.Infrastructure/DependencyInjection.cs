@@ -1,16 +1,22 @@
 using Kanabol.Application.Abstractions;
+using Kanabol.Application.Features.Chat;
+using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Settings;
 using Kanabol.Infrastructure.Alerts;
 using Kanabol.Infrastructure.Authentication;
+using Kanabol.Infrastructure.Chat;
 using Kanabol.Infrastructure.Configuration;
+using Kanabol.Infrastructure.Embeddings;
 using Kanabol.Infrastructure.Persistence;
 using Kanabol.Infrastructure.Persistence.Interceptors;
+using Kanabol.Infrastructure.Search;
 using Kanabol.Infrastructure.Storage;
 using Kanabol.Infrastructure.Time;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace Kanabol.Infrastructure;
@@ -54,19 +60,41 @@ public static class DependencyInjection
             .Validate(
                 auth => auth.RefreshTokenCleanupInterval <= AuthOptions.MaximumInterval,
                 $"Auth:RefreshTokenCleanupInterval must be at most {AuthOptions.MaximumInterval}.");
+        AddEmbeddingsOptions(services, configuration);
+        AddChatOptions(services, configuration);
 
         services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<ITokenService, JwtTokenService>();
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddSingleton<IAttachmentRules, StorageAttachmentRules>();
+        services.AddSingleton<IFileText>(_ => new FileText(FileText.TimeLimit));
+
+        // Azure only when the vectorization is on; off, nothing can reach a model (SPEC section 19.4). One client
+        // for the app: the SDK's clients are safe to share, and each keeps its connections.
+        services.AddSingleton<IEmbeddingModel>(provider =>
+            provider.GetRequiredService<IOptions<EmbeddingsOptions>>().Value.Enabled
+                ? new AzureEmbeddingModel(
+                    provider.GetRequiredService<IOptions<EmbeddingsOptions>>(),
+                    provider.GetRequiredService<IOptions<AzureEmbeddingsOptions>>())
+                : new TurnedOffEmbeddingModel());
+
+        // The same for the chat model: the Claude API only when the chat is on (SPEC section 20.6).
+        services.AddSingleton<IChatModel>(provider =>
+            provider.GetRequiredService<IOptions<ChatOptions>>().Value.Enabled
+                ? new AnthropicChatModel(
+                    provider.GetRequiredService<IOptions<ChatOptions>>(),
+                    provider.GetRequiredService<IOptions<AnthropicChatOptions>>())
+                : new TurnedOffChatModel());
         services.AddScoped<AuditingInterceptor>();
         services.AddScoped<DomainEventsInterceptor>();
 
         services.AddDbContext<AppDbContext>((provider, options) => options
             // A restart of PostgreSQL leaves the pool's connections dead, and the first command on each failed
             // with 57P01: the strategy runs the operation again on another one (SPEC section 5.3).
-            .UseNpgsql(configuration.GetConnectionString("Default"), npgsql => npgsql.EnableRetryOnFailure())
+            // UseVector() maps pgvector's types, and makes EF build its own NpgsqlDataSource for them, with its
+            // own pool: NpgsqlConnection.ClearAllPools() no longer reaches the API's connections.
+            .UseNpgsql(configuration.GetConnectionString("Default"), npgsql => npgsql.EnableRetryOnFailure().UseVector())
             .UseSnakeCaseNamingConvention()
             .AddInterceptors(
                 provider.GetRequiredService<AuditingInterceptor>(),
@@ -78,14 +106,90 @@ public static class DependencyInjection
                 CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning)));
         services.AddScoped<IAppDbContext>(provider => provider.GetRequiredService<AppDbContext>());
         services.AddScoped<ITaskNumbers, TaskNumbers>();
+        services.AddScoped<ITaskSearch, TaskSearch>();
+        services.AddScoped<ICallTotals, CallTotals>();
         services.AddScoped<DatabaseSeeder>();
         services.AddHostedService<DatabaseInitializer>();
 
         // After DatabaseInitializer: hosted services start one after another, so the first runs find the database migrated.
         services.AddHostedService<OverdueTasksWorker>();
         services.AddHostedService<RefreshTokensCleanupWorker>();
+        services.AddHostedService<EmbeddingsWorker>();
 
         return services;
+    }
+
+    // Checked only when the vectorization is on, so a machine without the keys starts (SPEC section 19.4). On, the
+    // model needs its price (section 23.3), as it needs its key. The files in the search need the vectorization on,
+    // and their chunks a limit (section 26.4). The messages name the setting, never its value: the key would end up
+    // in the log of a failed start.
+    private static void AddEmbeddingsOptions(IServiceCollection services, IConfiguration configuration)
+    {
+        const string WhenOn = "when Embeddings:Enabled is true";
+        services.AddValidatedOptions<EmbeddingsOptions>(configuration, EmbeddingsOptions.SectionName)
+            .Validate(
+                embeddings => !embeddings.Enabled || !string.IsNullOrWhiteSpace(embeddings.Model),
+                $"Embeddings:Model is needed {WhenOn}: the name of the model the deployment runs, such as text-embedding-3-small.")
+            .Validate(
+                embeddings => !embeddings.Enabled || embeddings.UsdPerMillionTokens > 0,
+                $"Embeddings:UsdPerMillionTokens is needed {WhenOn}, above 0: what a million tokens cost, in dollars, from the provider's price page.")
+            .Validate(
+                embeddings => !embeddings.Enabled
+                    || (embeddings.Interval >= EmbeddingsOptions.MinimumInterval && embeddings.Interval <= EmbeddingsOptions.MaximumInterval),
+                $"Embeddings:Interval must be between {EmbeddingsOptions.MinimumInterval} and {EmbeddingsOptions.MaximumInterval}.")
+            .Validate(
+                embeddings => !embeddings.Enabled || embeddings.BatchSize is >= 1 and <= EmbeddingsOptions.MaximumBatchSize,
+                $"Embeddings:BatchSize must be between 1 and {EmbeddingsOptions.MaximumBatchSize}.")
+            .Validate(
+                embeddings => !embeddings.FilesEnabled || embeddings.Enabled,
+                "Embeddings:FilesEnabled needs Embeddings:Enabled: the files' text goes into the search by meaning, which is off.")
+            .Validate(
+                embeddings => !embeddings.FilesEnabled || embeddings.MaxFileChunks is >= 1 and <= EmbeddingsOptions.MaximumFileChunks,
+                $"Embeddings:MaxFileChunks must be between 1 and {EmbeddingsOptions.MaximumFileChunks}.");
+        services.AddValidatedOptions<AzureEmbeddingsOptions>(configuration, AzureEmbeddingsOptions.SectionName)
+            .Validate<IOptions<EmbeddingsOptions>>(
+                (azure, embeddings) => !embeddings.Value.Enabled || AzureEmbeddingsOptions.IsAnAllowedAddress(azure.Endpoint),
+                $"Embeddings:Azure:Endpoint is needed {WhenOn}, as an https address, or an http one on this machine.")
+            .Validate<IOptions<EmbeddingsOptions>>(
+                (azure, embeddings) => !embeddings.Value.Enabled || !string.IsNullOrWhiteSpace(azure.Deployment),
+                $"Embeddings:Azure:Deployment is needed {WhenOn}: the name the deployment was given in Azure.")
+            .Validate<IOptions<EmbeddingsOptions>>(
+                (azure, embeddings) => !embeddings.Value.Enabled || !string.IsNullOrWhiteSpace(azure.ApiKey),
+                $"Embeddings:Azure:ApiKey is needed {WhenOn}.");
+    }
+
+    // Checked only when the chat is on, so a machine without the model's key starts (SPEC section 20.6). On, it
+    // needs the vectorization on too, since the chat answers from what the search finds, at least one model, each
+    // with its effort and four prices, its prompt cache's included (sections 23.3 and 25.1), which ChatModelsValidation
+    // checks, and the monthly limit (section 23.5). The messages name the setting, never its value.
+    private static void AddChatOptions(IServiceCollection services, IConfiguration configuration)
+    {
+        const string WhenOn = "when Chat:Enabled is true";
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<ChatOptions>, ChatModelsValidation>());
+        services.AddValidatedOptions<ChatOptions>(configuration, ChatOptions.SectionName)
+            .Validate<IOptions<EmbeddingsOptions>>(
+                (chat, embeddings) => !chat.Enabled || embeddings.Value.Enabled,
+                $"Embeddings:Enabled must be true {WhenOn}: the chat answers from what the search finds.")
+            .Validate(
+                chat => !chat.Enabled || chat.MonthlyLimitUsd > 0,
+                $"Chat:MonthlyLimitUsd is needed {WhenOn}, above 0: the most the calls to the models may cost in a calendar month, in dollars.")
+            .Validate(
+                chat => !chat.Enabled || chat.MaxToolRounds is >= 1 and <= ChatOptions.MaximumToolRounds,
+                $"Chat:MaxToolRounds must be between 1 and {ChatOptions.MaximumToolRounds}.")
+            .Validate(
+                chat => !chat.Enabled
+                    || chat.MaxAnswerTokens is >= ChatOptions.MinimumAnswerTokens and <= ChatOptions.MaximumAnswerTokens,
+                $"Chat:MaxAnswerTokens must be between {ChatOptions.MinimumAnswerTokens} and {ChatOptions.MaximumAnswerTokens}.")
+            .Validate(
+                chat => !chat.Enabled || (chat.Timeout >= ChatOptions.MinimumTimeout && chat.Timeout <= ChatOptions.MaximumTimeout),
+                $"Chat:Timeout must be between {ChatOptions.MinimumTimeout} and {ChatOptions.MaximumTimeout}.");
+        services.AddValidatedOptions<AnthropicChatOptions>(configuration, AnthropicChatOptions.SectionName)
+            .Validate<IOptions<ChatOptions>>(
+                (anthropic, chat) => !chat.Value.Enabled || ModelEndpoint.IsAllowed(anthropic.Endpoint),
+                $"Chat:Anthropic:Endpoint must be an https address, or an http one on this machine, {WhenOn}.")
+            .Validate<IOptions<ChatOptions>>(
+                (anthropic, chat) => !chat.Value.Enabled || !string.IsNullOrWhiteSpace(anthropic.ApiKey),
+                $"Chat:Anthropic:ApiKey is needed {WhenOn}.");
     }
 
     private static OptionsBuilder<TOptions> AddValidatedOptions<TOptions>(

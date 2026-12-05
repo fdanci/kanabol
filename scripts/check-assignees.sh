@@ -17,6 +17,12 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
+# The frontend's notes: frontend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+frontend_notes=$scratch/frontend-notes.md
+cat frontend/CLAUDE.md .claude/rules/frontend-*.md >"$frontend_notes"
 check_db="kanabol_assignees_check_$$"
 api_dir=backend/src/Kanabol.Api
 api_port=5287
@@ -608,12 +614,12 @@ two_changes_at_once_give_one_409() {
 
 the_endpoints_are_written_down() {
   for text in 'PUT /api/tasks/{id}/title' '`…/assignees`' '`assigneeIds`' 'task_assignees' 'first name in alphabetical order'; do
-    in_file "$text" backend/CLAUDE.md || {
-      echo "backend/CLAUDE.md doesn't say $text"
+    in_file "$text" "$backend_notes" || {
+      echo "the backend notes don't say $text"
       return 1
     }
   done
-  lacks '…/assignee`|optionally `columnId`, `assigneeId`' backend/CLAUDE.md
+  lacks '…/assignee`|optionally `columnId`, `assigneeId`' "$backend_notes"
 }
 
 api_tests_pass() {
@@ -642,7 +648,7 @@ task_2() {
   check "the filter, the sort and every view's list of assignees pass" query_tests_pass
   check "the endpoint's tests pass, and the old one is gone" api_tests_pass
   check "every test of the tasks' handlers passes" tests_pass Kanabol.Application.Tests 'FullyQualifiedName~Features.Tasks' 145
-  check "backend/CLAUDE.md lists the endpoint, its list and the rules" the_endpoints_are_written_down
+  check "the backend notes list the endpoint, its list and the rules" the_endpoints_are_written_down
   check "the real API starts in Production, with three members and one from outside" team_is_ready
   check "a task created for two lists both by name, and no single assignee" a_task_is_created_for_two
   check "the task, the board and the list all give both" every_view_lists_them
@@ -732,7 +738,7 @@ notification_tests_pass() {
 }
 
 the_rule_is_written_down() {
-  in_file 'each assignee newly added' backend/CLAUDE.md
+  in_file 'each assignee newly added' "$backend_notes"
 }
 
 task_3() {
@@ -743,7 +749,7 @@ task_3() {
   check "the handler reads who was added, not a single assignee" the_handler_reads_the_added_ones
   check "the tests of those added, those already there and the one who made the change pass" notification_tests_pass
   check "every test of the notification passes" tests_pass Kanabol.Application.Tests 'FullyQualifiedName~TaskAssignedNotificationTests' 14
-  check "backend/CLAUDE.md says who hears of it" the_rule_is_written_down
+  check "the backend notes say who hears of it" the_rule_is_written_down
   check "the real API starts, with a project of three members" creates_the_notified_project
   check "two assigned at once both hear of it, with the message unchanged" two_added_both_hear_of_it
   check "of three, only the one newly added hears of it" only_the_new_one_hears_of_it
@@ -861,7 +867,7 @@ the_texts_are_there() {
 }
 
 the_shared_piece_is_written_down() {
-  in_file '`kb-avatar-stack`' frontend/CLAUDE.md && in_file 'among its assignees' frontend/CLAUDE.md
+  in_file '`kb-avatar-stack`' "$frontend_notes" && in_file 'among its assignees' "$frontend_notes"
 }
 
 task_4() {
@@ -879,7 +885,7 @@ task_4() {
   check "the formatting is clean" frontend_formatting_is_clean
   check "the production build has the stack" bundle_has 'kb-avatar-stack'
   check "the texts are there, Asignați and Neasignat" the_texts_are_there
-  check "frontend/CLAUDE.md names the stack and the filter" the_shared_piece_is_written_down
+  check "the frontend notes name the stack and the filter" the_shared_piece_is_written_down
 }
 
 # ---- 13b.5: the multiple select with avatars in the panel and the sheet, saved once, and the history.
@@ -931,7 +937,7 @@ the_texts_of_the_panel_are_there() {
 }
 
 the_panel_is_written_down() {
-  in_file 'saved once, when the list closes' frontend/CLAUDE.md && in_file '`assigneesChange`' frontend/CLAUDE.md
+  in_file 'saved once, when the list closes' "$frontend_notes" && in_file '`assigneesChange`' "$frontend_notes"
 }
 
 task_5() {
@@ -947,7 +953,7 @@ task_5() {
   check "the formatting is clean" frontend_formatting_is_clean
   check "the production build sends the list to …/assignees" bundle_has '/assignees'
   check "the texts are there" the_texts_of_the_panel_are_there
-  check "frontend/CLAUDE.md says how the panel saves them" the_panel_is_written_down
+  check "the frontend notes say how the panel saves them" the_panel_is_written_down
 }
 
 # ---- 13b.6: the group's tests, and the other checks on the new API and schema.
@@ -966,12 +972,13 @@ migration_tests_pass() {
     AddTaskAssigneesMigrationTests.Migrate_BackFromSeveralAssignees_KeepsTheFirstOneAssignedOfEachTask
 }
 
-# check-tasks.sh and check-board.sh call the new API, and check-backend.sh probes the new schema.
+# check-tasks.sh and check-board.sh call the new API, and check-backend.sh probes the new schema. Its list of the
+# migrated tables is looked up by its first table, since later tables come in beside task_assignees.
 the_other_checks_follow() {
   lacks '/assignee"|\\"assigneeId\\":\\"|"assigneeId":null|assignee_id FROM task_items|"assignee":' scripts/check-tasks.sh scripts/check-board.sh &&
     lacks 'fk_task_items_users_assignee_id|AssigneeId' scripts/check-backend.sh &&
     in_file 'Has("CREATE TABLE task_assignees (");' scripts/check-backend.sh &&
-    in_file '"roles", "task_assignees", "task_history_entries"' scripts/check-backend.sh &&
+    grep -qE 'string\[\] expected = \["__EFMigrationsHistory", .*"task_assignees"' scripts/check-backend.sh &&
     in_file 'PUT "/api/tasks/$edt_task/assignees"' scripts/check-tasks.sh
 }
 

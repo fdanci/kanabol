@@ -25,17 +25,7 @@ public sealed class GetTaskByKeyQueryHandler(
             return allowed.Error;
         }
 
-        if (!TaskKey.TryParse(query.Key, out var projectKey, out var number))
-        {
-            return TaskErrors.NotFound;
-        }
-
-        var found = await (
-                from task in db.Tasks(query.IncludeArchived)
-                join project in db.Projects.IgnoreQueryFilters() on task.ProjectId equals project.Id
-                where project.Key == projectKey && task.Number == number
-                select new { task.Id, task.ProjectId })
-            .FirstOrDefaultAsync(ct);
+        var found = await db.FindByKey(query.Key, query.IncludeArchived, ct);
         if (found is null)
         {
             return TaskErrors.NotFound;

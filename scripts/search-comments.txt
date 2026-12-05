@@ -1,0 +1,25 @@
+# The comments of scripts/search-data.sh, for trying the search in the tasks' comments (docs/SPEC.md section 26.2):
+# on tasks of scripts/search-data.txt that exist already, some with an answer that's only in them, written as people
+# write them, some without diacritics, some with a colleague's whole name. One comment a line, its fields separated
+# by |:
+#
+#   task|author|text
+#
+# task    the key of an open task: an archived one takes no comment
+# author  admin, ana or dan, members of every project of the script; not Ioana Marin, whose first password, from
+#         scripts/demo-data.sh, waits for her to change it
+# text    \n starts a new line
+#
+# Comments are never deleted, so a task with n comments has the first n of its lines here: a comment is only ever
+# added after the last line of its task, and running the script again adds nothing twice. Lines starting with # and
+# empty ones are skipped.
+
+RU-32|dan|Proiectorul din sala Everest e defect de două săptămâni. Până vine cel nou, ședințele cu clienți le mutăm în sala Carpați.
+RU-32|ana|Am comandat proiectorul nou, ajunge pe 15.
+INF-43|dan|Vinovatul era raportul zilnic de vânzări: pornea la 9 fix și citea toate comenzile din ultimul an, fără index pe data comenzii. L-am mutat la 6 dimineața și am pus indexul, iar de luni baza răspunde normal.
+SUP-43|ana|Am vorbit cu clientul afectat și i-am dat un voucher de 100 de lei, ca scuze. Datele trimise greșit au fost doar numele și numărul comenzii, nu și adresa.
+SUP-24|ana|Din decembrie, tura de sâmbătă o face Dan Ionescu în săptămânile impare și Ioana Marin în cele pare.
+FAC-8|dan|Banca Transilvania a trecut in noiembrie la noua versiune a formatului, cu alt camp pentru referinta platii, asa ca importul de la ei pica din 12 noiembrie. Am cerut un fisier de proba.
+MAG-4|dan|problema apare doar la cardurile Revolut, pagina de confirmare se deschide intr-un iframe pe care aplicatia lor il blocheaza. trecem pe redirect complet
+INF-29|admin|Am semnat contractul pentru stocarea din altă regiune. Primul transfer complet a durat 9 ore.
+SUP-11|dan|Linkul de resetare expira după 15 minute, dar emailul ajunge uneori după 20. L-am lungit la o oră.

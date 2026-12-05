@@ -10,6 +10,9 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
 trap 'rm -rf "$scratch"' EXIT
 test_projects="Kanabol.Domain.Tests Kanabol.Application.Tests Kanabol.Api.Tests"
 
@@ -66,7 +69,7 @@ formatting_is_clean() {
 backend_copy() { # backend_copy <folder>
   mkdir -p "$1"
   cp .editorconfig "$1/"
-  git archive "$(git write-tree)" backend | tar -x -C "$1"
+  git archive "$(git write-tree)" backend database | tar -x -C "$1"
 }
 
 fluent_assertions_is_the_free_version() {
@@ -167,8 +170,45 @@ task_6() {
   check "EF in Domain is caught" architecture_tests_catch domain-ef Kanabol.Domain/Probe.cs \
     'namespace Kanabol.Domain; public sealed class Probe(Microsoft.EntityFrameworkCore.DbContext context) { public object Context { get; } = context; }' \
     Microsoft.EntityFrameworkCore
+  check "Pgvector in Domain is caught" architecture_tests_catch domain-pgvector Kanabol.Domain/Probe.cs \
+    'namespace Kanabol.Domain; public sealed class Probe { public Pgvector.Vector Numbers { get; } = new(new float[] { 1f }); }' \
+    Pgvector.EntityFrameworkCore
   check "Infrastructure in Application is caught" architecture_tests_catch application-infrastructure Kanabol.Application/Probe.cs \
     'namespace Kanabol.Infrastructure.Probing { public sealed class Thing; } namespace Kanabol.Application { public sealed class Probe { public Kanabol.Infrastructure.Probing.Thing? Used { get; set; } } }'
+  check "OpenAI in Application is caught (docs/SPEC.md §19.3)" architecture_tests_catch application-openai Kanabol.Application/Probe.cs \
+    'namespace OpenAI.Probing { public sealed class Client; } namespace Kanabol.Application { public sealed class Probe { public OpenAI.Probing.Client? Used { get; set; } } }'
+  check "Anthropic in Application is caught (docs/SPEC.md §20.6)" architecture_tests_catch application-anthropic Kanabol.Application/Probe.cs \
+    'namespace Anthropic.Probing { public sealed class Client; } namespace Kanabol.Application { public sealed class Probe { public Anthropic.Probing.Client? Used { get; set; } } }'
+  check "the fake model's tests pass: same text same vector, given vectors, order, calls, failure, token limit" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~FakeEmbeddingModelTests' 8
+  check "the fake chat model's tests pass: lined-up replies, calls kept, tokens growing, failure, the rules of tool use" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~FakeChatModelTests' 13
+  check "the Azure model's tests pass on a fake answer: what it sends, order, tokens, failures without a key, 8191 tokens" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~AzureEmbeddingModelTests' 16
+  check "the probe on the real Azure is skipped without KANABOL_AZURE_PROBE=1" azure_probe_is_skipped
+  check "the Claude API model's tests pass on fake answers: what it sends, the reply sent back as it came, tokens, failures without the key" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~AnthropicChatModelTests' 19
+  check "the probe on the real chat model is skipped without KANABOL_CLAUDE_PROBE=1" claude_probe_is_skipped
+}
+
+# The same for the chat model (docs/SPEC.md §20.6).
+claude_probe_is_skipped() {
+  KANABOL_CLAUDE_PROBE= dotnet test backend/tests/Kanabol.Api.Tests/Kanabol.Api.Tests.csproj --nologo \
+    --filter 'FullyQualifiedName~AnthropicChatModelProbe' >"$scratch/claude-probe.log" 2>&1 || {
+    tail -n 15 "$scratch/claude-probe.log"
+    return 1
+  }
+  grep -qE 'Skipped: +1,' "$scratch/claude-probe.log" && grep -qE 'Passed: +0,' "$scratch/claude-probe.log"
+}
+
+# CI has no keys: the probe has to stay out unless someone runs it by hand (docs/SPEC.md §19.3).
+azure_probe_is_skipped() {
+  KANABOL_AZURE_PROBE= dotnet test backend/tests/Kanabol.Api.Tests/Kanabol.Api.Tests.csproj --nologo \
+    --filter 'FullyQualifiedName~AzureEmbeddingModelProbe' >"$scratch/azure-probe.log" 2>&1 || {
+    tail -n 15 "$scratch/azure-probe.log"
+    return 1
+  }
+  grep -qE 'Skipped: +1,' "$scratch/azure-probe.log" && grep -qE 'Passed: +0,' "$scratch/azure-probe.log"
 }
 
 docker_is_running() {
@@ -210,13 +250,42 @@ tests_notice_a_broken_reset() {
   }
 }
 
+# Npgsql only drops the annotation going back, so the migration drops the extension itself (docs/SPEC.md §19.1).
+vector_migration_drops_it() {
+  migration=$(ls backend/src/Kanabol.Infrastructure/Persistence/Migrations/*_AddVectorExtension.cs 2>/dev/null)
+  [ -n "$migration" ] && in_file 'DROP EXTENSION IF EXISTS vector' "$migration"
+}
+
 task_2() {
   echo "3.2 PostgreSQL with Testcontainers and Respawn"
   check "Docker is running" docker_is_running
   check "the fixture is tracked" tracked backend/tests/Shared/Database/PostgresFixture.cs
-  check "it uses the image compose uses" in_file 'postgres:17-alpine' backend/tests/Shared/Database/PostgresFixture.cs
+  check "it uses the image compose uses" in_file '"kanabol-postgres:17.11-pgvector0.8.7"' backend/tests/Shared/Database/PostgresFixture.cs
+  check "it builds that image from database/Dockerfile" in_file 'var database = Path.Combine(folder, "database");' backend/tests/Shared/Database/PostgresFixture.cs
   check "the fixture's tests pass on a real PostgreSQL" tests_pass Kanabol.Application.Tests 'FullyQualifiedName~PostgresFixtureTests' 5
   check "they notice when the reset does nothing" tests_notice_a_broken_reset
+  check "the API's context maps pgvector's types" in_file '.UseVector())' backend/src/Kanabol.Infrastructure/DependencyInjection.cs
+  check "the model has the vector extension" in_file 'HasPostgresExtension("vector")' backend/src/Kanabol.Infrastructure/Persistence/AppDbContext.cs
+  check "AddVectorExtension drops it going back" vector_migration_drops_it
+  check "the migration's tests pass: created, then dropped" tests_pass Kanabol.Application.Tests 'FullyQualifiedName~AddVectorExtensionMigrationTests' 2
+  check "the restart tests pass with the API's own pool" tests_pass Kanabol.Api.Tests 'FullyQualifiedName~DatabaseRestartTests' 2
+  check "CI's PostgreSQL gets pgvector" in_file 'postgresql-17-pgvector' .github/actions/setup/action.yml
+  check "the vectorization's settings: off by default, checked only when on, never printing a value" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~EmbeddingsOptionsTests' 21
+  check "the chat's settings: off by default, checked only when on, the vectorization needed, never printing a value" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~ChatOptionsTests' 19
+  check "task_embeddings keeps a vector of any length, one row per text of its own, comment or file chunk, each source with its own columns, gone with the task, with <=> in SQL" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~TaskEmbeddingPersistenceTests' 11
+  check "a call to the model keeps its purpose, model, number of texts and tokens, and refuses wrong counts" \
+    tests_pass Kanabol.Domain.Tests 'FullyQualifiedName~EmbeddingCallTests' 6
+  check "the vectorization makes the missing and stale vectors in batches, keeps them when the model fails, cuts long texts, records each call's tokens, the comments after the tasks" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~EmbedTasks' 21
+  check "the worker runs the vectorization at start and every interval, logs a failed run and goes on, stops cleanly" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~EmbeddingsWorkerTests' 7
+  check "the search finds the nearest tasks first, with the filters, the configured model only, records the question's call, and says which comment found a task" \
+    tests_pass Kanabol.Application.Tests 'FullyQualifiedName~SearchTasks' 24
+  check "POST /api/search/tasks: chat.use, 409 when off, 503 when the model fails, 400 without a question, nothing in the logs" \
+    tests_pass Kanabol.Api.Tests 'FullyQualifiedName~SearchEndpointTests' 7
   check "the solution builds with warnings as errors" solution_builds
   check "dotnet format is clean" formatting_is_clean
 }
@@ -240,7 +309,7 @@ tests_catch_a_wrong_signing_key() {
 task_3() {
   echo "3.3 WebApplicationFactory on the container, with test tokens"
   check "the factory is tracked" tracked backend/tests/Kanabol.Api.Tests/Support/ApiFactory.cs
-  check "the factory's tests pass" tests_pass Kanabol.Api.Tests 'FullyQualifiedName~ApiFactoryTests' 6
+  check "the factory's tests pass" tests_pass Kanabol.Api.Tests 'FullyQualifiedName~ApiFactoryTests' 9
   check "they catch tokens the API's settings wouldn't accept" tests_catch_a_wrong_signing_key
   check "the solution builds with warnings as errors" solution_builds
   check "dotnet format is clean" formatting_is_clean
@@ -407,10 +476,10 @@ test_all_passes() {
 # The script has to stop at a failing test, on either side.
 test_all_copy() {
   copy="$scratch/test-all-copy"
-  rm -rf "$copy/backend" "$copy/frontend/src" "$copy/scripts"
+  rm -rf "$copy/backend" "$copy/database" "$copy/frontend/src" "$copy/scripts"
   mkdir -p "$copy"
   cp .editorconfig "$copy/"
-  git archive "$(git write-tree)" backend frontend scripts | tar -x -C "$copy"
+  git archive "$(git write-tree)" backend database frontend scripts | tar -x -C "$copy"
   [ -d "$copy/.git" ] || git init -q "$copy"
   [ -d "$copy/frontend/node_modules" ] || (cd "$copy/frontend" && npm ci --no-audit --no-fund) >/dev/null 2>&1
 }
@@ -457,10 +526,10 @@ task_8() {
   check "it runs green, back and front" test_all_passes
   check "it stops on a failing backend test" test_all_stops_on_a_failing_backend_test
   check "it stops on a failing frontend spec" test_all_stops_on_a_failing_frontend_spec
-  check "the backend notes say how to run the tests" in_file 'dotnet test Kanabol.sln' backend/CLAUDE.md
-  check "the backend notes say the tests need Docker" in_file 'Docker Desktop' backend/CLAUDE.md
-  check "the backend notes point to the whole suite" in_file 'scripts/test-all.sh' backend/CLAUDE.md
-  check "the backend notes no longer say there are no tests" not_in_file 'no test projects yet' backend/CLAUDE.md
+  check "the backend notes say how to run the tests" in_file 'dotnet test Kanabol.sln' "$backend_notes"
+  check "the backend notes say the tests need Docker" in_file 'Docker Desktop' "$backend_notes"
+  check "the backend notes point to the whole suite" in_file 'scripts/test-all.sh' "$backend_notes"
+  check "the backend notes no longer say there are no tests" not_in_file 'no test projects yet' "$backend_notes"
 }
 
 if [ "$#" -eq 0 ]; then

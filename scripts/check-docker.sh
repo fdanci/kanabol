@@ -18,6 +18,12 @@ docker() {
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
+# The frontend's notes: frontend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+frontend_notes=$scratch/frontend-notes.md
+cat frontend/CLAUDE.md .claude/rules/frontend-*.md >"$frontend_notes"
 run_id="kanabol-check-$$"
 network="$run_id-net"
 api_image="kanabol-check-api:$$"
@@ -105,13 +111,25 @@ on_network() {
   docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network" >/dev/null
 }
 
+# The database image, built from database/Dockerfile as compose builds it (docs/SPEC.md §19.1).
+postgres_image="kanabol-check-postgres:$$"
+
+postgres_image_built() {
+  docker image inspect "$postgres_image" >/dev/null 2>&1 && return 0
+  docker build -t "$postgres_image" database >"$scratch/postgres-build.log" 2>&1 || {
+    tail -n 25 "$scratch/postgres-build.log"
+    return 1
+  }
+}
+
 start_postgres() { # A database on the check's network, under the name compose gives it.
   on_network || return 1
   docker ps -q --filter "name=^$run_id-postgres$" | grep -q . && return 0
+  postgres_image_built || return 1
   docker run -d --label "$run_id" --name "$run_id-postgres" --network "$network" --network-alias postgres \
     -e POSTGRES_DB=kanabol -e POSTGRES_USER=kanabol -e POSTGRES_PASSWORD=check \
     --health-cmd 'pg_isready -U kanabol -d kanabol' --health-interval 2s --health-retries 30 \
-    postgres:17-alpine >/dev/null || return 1
+    "$postgres_image" >/dev/null || return 1
   health_becomes "$run_id-postgres" healthy 60
 }
 
@@ -482,6 +500,38 @@ compose_as() { # compose_as <project> <arguments...>
   docker compose -p "$project" --env-file "$(native "$scratch/check.env")" "$@"
 }
 
+# Each variable compose reads for the chat, as a commented line: .env.example holds no values. The models come in
+# three slots of seven values each (docs/SPEC.md §25.1).
+env_example_names_the_chat() {
+  names='CHAT_ENABLED CHAT_MONTHLY_LIMIT_USD CHAT_ANTHROPIC_API_KEY'
+  for slot in 1 2 3; do
+    for value in ID NAME EFFORT INPUT_USD_PER_MILLION_TOKENS OUTPUT_USD_PER_MILLION_TOKENS CACHE_WRITE_USD_PER_MILLION_TOKENS \
+      CACHE_READ_USD_PER_MILLION_TOKENS; do
+      names="$names CHAT_MODEL_${slot}_$value"
+    done
+  done
+  for name in $names; do
+    grep -qx "# $name=" .env.example || {
+      echo ".env.example has no '# $name='"
+      return 1
+    }
+  done
+  ! grep -qE '^# CHAT_(MODEL|INPUT_USD_PER_MILLION_TOKENS|OUTPUT_USD_PER_MILLION_TOKENS|CACHE_WRITE_USD_PER_MILLION_TOKENS|CACHE_READ_USD_PER_MILLION_TOKENS)=' .env.example || {
+    echo ".env.example still names the one chat model before group 33"
+    return 1
+  }
+}
+
+# Each variable compose reads for the vectorization, as a commented line: .env.example holds no values.
+env_example_names_the_embeddings() {
+  for name in EMBEDDINGS_ENABLED EMBEDDINGS_MODEL EMBEDDINGS_USD_PER_MILLION_TOKENS EMBEDDINGS_AZURE_ENDPOINT EMBEDDINGS_AZURE_DEPLOYMENT EMBEDDINGS_AZURE_API_KEY EMBEDDINGS_FILES_ENABLED; do
+    grep -qx "# $name=" .env.example || {
+      echo ".env.example has no '# $name='"
+      return 1
+    }
+  done
+}
+
 # Judges what compose really makes of the files. "services" is what the expression gets to look at.
 config_satisfies() { # config_satisfies <-f arguments, or nothing for the default files> <JS expression>
   # shellcheck disable=SC2086 # the file arguments are meant to split
@@ -499,6 +549,29 @@ config_satisfies() { # config_satisfies <-f arguments, or nothing for the defaul
 
 base='-f compose.yaml'
 prod='-f compose.yaml -f compose.prod.yaml'
+
+# Each price, each value of a model and the monthly limit, given a value of its own, reach the setting of their name
+# and no other: two of them swapped in compose would cost every call at the wrong price, or ask the wrong model, and
+# the checks with all of them empty can't see it (docs/SPEC.md §23.3, §23.5, §23.7, §25.1). Slot N of .env is item
+# N-1 of Chat:Models. The values come from the shell, in a subshell, so the other checks still find them empty.
+prices_reach_their_settings() (
+  export EMBEDDINGS_USD_PER_MILLION_TOKENS=0.025 CHAT_MONTHLY_LIMIT_USD=10
+  expected="env('api').Embeddings__UsdPerMillionTokens === '0.025' && env('api').Chat__MonthlyLimitUsd === '10'"
+  for slot in 1 2 3; do
+    item=$((slot - 1))
+    export "CHAT_MODEL_${slot}_ID=model-$slot" "CHAT_MODEL_${slot}_NAME=Model $slot" "CHAT_MODEL_${slot}_EFFORT=effort-$slot" \
+      "CHAT_MODEL_${slot}_INPUT_USD_PER_MILLION_TOKENS=$slot.1" "CHAT_MODEL_${slot}_OUTPUT_USD_PER_MILLION_TOKENS=$slot.2" \
+      "CHAT_MODEL_${slot}_CACHE_WRITE_USD_PER_MILLION_TOKENS=$slot.3" "CHAT_MODEL_${slot}_CACHE_READ_USD_PER_MILLION_TOKENS=$slot.4"
+    expected="$expected
+     && env('api').Chat__Models__${item}__Id === 'model-$slot' && env('api').Chat__Models__${item}__Name === 'Model $slot'
+     && env('api').Chat__Models__${item}__Effort === 'effort-$slot'
+     && env('api').Chat__Models__${item}__InputUsdPerMillionTokens === '$slot.1'
+     && env('api').Chat__Models__${item}__OutputUsdPerMillionTokens === '$slot.2'
+     && env('api').Chat__Models__${item}__CacheWriteUsdPerMillionTokens === '$slot.3'
+     && env('api').Chat__Models__${item}__CacheReadUsdPerMillionTokens === '$slot.4'"
+  done
+  config_satisfies "$base" "$expected"
+)
 
 # The version the sidebar shows, APP_VERSION in sidenav.ts. The commit a version tags sets it, and the
 # default tag of compose.prod.yaml with it (docs/SPEC.md §13.5).
@@ -704,6 +777,9 @@ services:
 EOF
   docker image inspect "kanabol-api:check-$$" >/dev/null 2>&1 || docker build -q -t "kanabol-api:check-$$" backend || return 1
   docker image inspect "kanabol-web:check-$$" >/dev/null 2>&1 || docker build -q -t "kanabol-web:check-$$" frontend || return 1
+  # The database's tag is compose.yaml's, which release.sh builds on the server: here, if it isn't built yet.
+  database_image=$(sed -n -E 's/^ +image: (kanabol-postgres:[^ ]+)$/\1/p' compose.yaml | tr -d '\r')
+  docker image inspect "$database_image" >/dev/null 2>&1 || docker build -q -t "$database_image" database || return 1
   prod_stack up -d --no-build --wait --wait-timeout 180 >"$scratch/prod.log" 2>&1 || {
     tail -n 15 "$scratch/prod.log"
     prod_stack logs --tail 15 web api 2>&1
@@ -746,7 +822,9 @@ task_3() {
   check "compose.yaml alone publishes nothing" config_satisfies "$base" \
     "Object.values(services).every((s) => !s.ports)"
   check "it uses PostgreSQL 17 and Seq" config_satisfies "$base" \
-    "services.postgres.image === 'postgres:17-alpine' && services.seq.image === 'datalust/seq:latest'"
+    "services.postgres.image === 'kanabol-postgres:17.11-pgvector0.8.7' && services.seq.image === 'datalust/seq:latest'"
+  check "it builds the database from database/Dockerfile" config_satisfies "$base" \
+    "/[\\\\/]database$/.test(services.postgres.build.context) && services.postgres.build.dockerfile === 'Dockerfile'"
   check "the API gets its settings" config_satisfies "$base" \
     "env('api').ConnectionStrings__Default === 'Host=postgres;Database=kanabol;Username=kanabol;Password=check-database-password'
      && env('api').Jwt__Secret === '$secret'
@@ -756,6 +834,20 @@ task_3() {
      && env('api').ASPNETCORE_ENVIRONMENT === 'Production'"
   check "the API gets the first admin's password" config_satisfies "$base" \
     "env('api').Admin__InitialPassword === 'check-admin-password'"
+  check "the vectorization is off unless .env turns it on, with no key or price in compose (docs/SPEC.md §19.4, §23.3)" config_satisfies "$base" \
+    "env('api').Embeddings__Enabled === 'false'
+     && ['Model', 'UsdPerMillionTokens', 'Azure__Endpoint', 'Azure__Deployment', 'Azure__ApiKey'].every((name) => env('api')['Embeddings__' + name] === '')"
+  check ".env.example names the vectorization's settings, commented out" env_example_names_the_embeddings
+  check "the chat is off unless .env turns it on, with no key, model, price or limit in compose (docs/SPEC.md §20.6, §23.3, §23.5, §25.1)" config_satisfies "$base" \
+    "env('api').Chat__Enabled === 'false'
+     && ['MonthlyLimitUsd', 'Anthropic__ApiKey'].every((name) => env('api')['Chat__' + name] === '')
+     && [0, 1, 2].every((item) => ['Id', 'Name', 'Effort', 'InputUsdPerMillionTokens', 'OutputUsdPerMillionTokens',
+       'CacheWriteUsdPerMillionTokens', 'CacheReadUsdPerMillionTokens'].every((name) => env('api')['Chat__Models__' + item + '__' + name] === ''))
+     && !('Chat__Models__3__Id' in env('api'))
+     && !['Model', 'InputUsdPerMillionTokens', 'OutputUsdPerMillionTokens', 'CacheWriteUsdPerMillionTokens', 'CacheReadUsdPerMillionTokens']
+       .some((name) => ('Chat__' + name) in env('api'))"
+  check ".env.example names the chat's settings, commented out" env_example_names_the_chat
+  check "each price, each value of a model and the monthly limit reach their own setting, not another's (docs/SPEC.md §23.3, §23.5, §25.1)" prices_reach_their_settings
   check "the API waits for a healthy database" config_satisfies "$base" \
     "services.api.depends_on.postgres.condition === 'service_healthy'"
   check "data lives in named volumes" config_satisfies "$base" \
@@ -766,7 +858,10 @@ task_3() {
   check "dev publishes the API on 8080" config_satisfies '' "published('api') === '127.0.0.1:8080:8080'"
   check "dev publishes nginx on 4200" config_satisfies '' "published('web') === '127.0.0.1:4200:80'"
 
-  check "prod builds nothing" config_satisfies "$prod" "!services.api.build && !services.web.build"
+  check "prod builds nothing, the database included" config_satisfies "$prod" \
+    "Object.values(services).every((s) => !s.build)"
+  check "prod runs the database's image of compose.yaml" config_satisfies "$prod" \
+    "services.postgres.image === 'kanabol-postgres:17.11-pgvector0.8.7'"
   check "prod uses the images tagged with the version the sidebar shows (APP_VERSION)" prod_uses_the_app_version
   check "prod restarts everything" config_satisfies "$prod" \
     "Object.values(services).every((s) => s.restart === 'unless-stopped')"
@@ -911,8 +1006,8 @@ task_4() {
   check "/hubs upgrades to a WebSocket" ng_serve_upgrades_hubs
   check "control: without the proxy, /api doesn't reach it" ng_serve_without_the_proxy_misses_the_stub
   stop_host_processes
-  check "the frontend notes say how it connects" in_file 'proxy.conf.json' frontend/CLAUDE.md
-  check "they no longer say it isn't connected" not_in_file 'Not connected to the backend' frontend/CLAUDE.md
+  check "the frontend notes say how it connects" in_file 'proxy.conf.json' "$frontend_notes"
+  check "they no longer say it isn't connected" not_in_file 'Not connected to the backend' "$frontend_notes"
   check "Prettier accepts the files" sh -c 'cd frontend && npx prettier --check proxy.conf.json angular.json'
 }
 
@@ -1058,9 +1153,9 @@ task_5() {
   check "there's still one policy" retention_is_30_days
   check "the retention survives a restart" retention_survives_a_restart
   stop_host_processes
-  check "the backend notes explain .env" in_file '.env.example' backend/CLAUDE.md
-  check "they say how to set the retention" in_file 'seq-retention.sh' backend/CLAUDE.md
-  check "they no longer wait for compose.yaml" not_in_file 'Once `compose.yaml` exists' backend/CLAUDE.md
+  check "the backend notes explain .env" in_file '.env.example' "$backend_notes"
+  check "they say how to set the retention" in_file 'seq-retention.sh' "$backend_notes"
+  check "they no longer wait for compose.yaml" not_in_file 'Once `compose.yaml` exists' "$backend_notes"
 }
 
 # The script, in a folder of its own, so the real certs/ stays out of this.
@@ -1169,6 +1264,47 @@ docs_explain() { # docs_explain <text>
   grep -qF -- "$1" docs/tls.md
 }
 
+psql_in() { # psql_in <container> <sql>: one value per line
+  docker exec "$1" psql -U kanabol -d kanabol -tAc "$2"
+}
+
+has_the_vector_extension() {
+  psql_in "$run_id-postgres" 'CREATE EXTENSION IF NOT EXISTS vector' >/dev/null || return 1
+  is 0.8.7 "$(psql_in "$run_id-postgres" "SELECT extversion FROM pg_extension WHERE extname = 'vector'")"
+}
+
+# The cosine distance: 0 for the same direction, 1 at a right angle.
+measures_the_distance() {
+  is '0 1' "$(psql_in "$run_id-postgres" \
+    "SELECT ('[1,2,3]'::vector <=> '[2,4,6]'::vector)::text || ' ' || ('[1,0]'::vector <=> '[0,1]'::vector)::text")"
+}
+
+# The Romanian order the collation's tests expect (docs/SPEC.md §5.3), on this image as on the official one.
+keeps_the_romanian_order() {
+  is 'Ana Ăla Âncă Iarnă Înger Sare Șir Tren Țară' "$(psql_in "$run_id-postgres" \
+    "SELECT string_agg(w, ' ' ORDER BY w COLLATE \"ro-x-icu\")
+     FROM unnest(array['Țară','Tren','Șir','Sare','Înger','Iarnă','Ăla','Ana','Âncă']) AS w")"
+}
+
+leaves_no_compilers() {
+  left=$(docker exec "$run_id-postgres" sh -c 'for c in gcc clang-21 git make; do command -v "$c"; done')
+  is '' "$left"
+}
+
+task_7() {
+  echo "4.7 database/Dockerfile: PostgreSQL with pgvector"
+  check "Docker is running" docker_is_running
+  check "database/Dockerfile is tracked" tracked database/Dockerfile
+  check "the base is pinned to a version, not to 17-alpine" in_file 'FROM postgres:17.11-alpine3.24' database/Dockerfile
+  check "pgvector is pinned to a version" in_file 'ARG PGVECTOR_VERSION=0.8.7' database/Dockerfile
+  check "it turns off -march=native" in_file 'OPTFLAGS=""' database/Dockerfile
+  check "the image builds and the database becomes healthy" start_postgres
+  check "the vector extension is there, at 0.8.7" has_the_vector_extension
+  check "it measures the cosine distance" measures_the_distance
+  check "ro-x-icu keeps the Romanian order" keeps_the_romanian_order
+  check "the compilers left the image" leaves_no_compilers
+}
+
 task_6() {
   echo "4.6 make-certs.sh and importing the CA"
   check "scripts/make-certs.sh is tracked" tracked scripts/make-certs.sh
@@ -1198,7 +1334,7 @@ task_6() {
 }
 
 if [ "$#" -eq 0 ]; then
-  set -- 1 2 3 4 5 6
+  set -- 1 2 3 4 5 6 7
 fi
 
 for task in "$@"; do

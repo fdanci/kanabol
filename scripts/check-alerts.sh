@@ -36,6 +36,12 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
+# The frontend's notes: frontend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+frontend_notes=$scratch/frontend-notes.md
+cat frontend/CLAUDE.md .claude/rules/frontend-*.md >"$frontend_notes"
 check_db="kanabol_alerts_check_$$"
 api_dir=backend/src/Kanabol.Api
 api_port=5291
@@ -565,7 +571,7 @@ task_1() {
   check "no run of the check failed" no_run_failed
   check "an interval under a minute stops the API at its start, saying why" an_interval_under_a_minute_refuses_to_start
   check "the check turned off tells nobody, and says so" the_check_turned_off_alerts_nobody
-  check "backend/CLAUDE.md says how the check is set" in_file '| `Alerts__OverdueCheckInterval` ' backend/CLAUDE.md
+  check "the backend notes say how the check is set" in_file '| `Alerts__OverdueCheckInterval` ' "$backend_notes"
 }
 
 # ---- 17.2: the notifications' endpoints.
@@ -732,7 +738,7 @@ task_2() {
   check "someone else's is 404 Notification.NotFound, and stays unread" anothers_is_404
   check "read-all answers how many it marked, then none, and leaves the admin's" read_all_counts_what_it_marked
   check "without a token they are 401" without_a_token_is_401
-  check "backend/CLAUDE.md lists the endpoints" in_file '`POST /api/notifications/read-all`' backend/CLAUDE.md
+  check "the backend notes list the endpoints" in_file '`POST /api/notifications/read-all`' "$backend_notes"
 }
 
 # ---- 17.3: the bell, its menu and the notifications page.
@@ -939,7 +945,7 @@ task_3() {
   check "the production build passes" built
   check "the build warns only of the budget" the_build_warns_only_of_the_budget
   check "SignalR stays out of the initial bundle, in a chunk the board and the bell share" signalr_stays_out_of_the_initial_bundle
-  check "frontend/CLAUDE.md says how the bell works" in_file '`kb-notification-bell`' frontend/CLAUDE.md
+  check "the frontend notes say how the bell works" in_file '`kb-notification-bell`' "$frontend_notes"
 }
 
 # ---- A SignalR client as a browser is one: the JSON protocol over a WebSocket, the token only in the

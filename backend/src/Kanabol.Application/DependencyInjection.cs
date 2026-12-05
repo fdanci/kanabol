@@ -4,8 +4,11 @@ using Kanabol.Application.Abstractions;
 using Kanabol.Application.Abstractions.Messaging;
 using Kanabol.Application.Common.Decorators;
 using Kanabol.Application.Features.Auth;
+using Kanabol.Application.Features.Chat;
+using Kanabol.Application.Features.Chat.Tools;
 using Kanabol.Application.Features.Projects;
 using Kanabol.Application.Features.Reports;
+using Kanabol.Application.Features.Search;
 using Kanabol.Application.Features.Tasks;
 using Kanabol.Application.Features.Users;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +29,23 @@ public static class DependencyInjection
             .AddScoped<WorkedTime>()
             .AddScoped<TaskVisibility>()
             .AddScoped<ReportAccess>()
+            .AddScoped<CompletedReport>()
+            .AddScoped<CycleTimeReport>()
+            .AddScoped<DeadlinesReport>()
+            .AddScoped<WorkTimeReport>()
+            .AddScoped<TaskCountsReport>()
+            .AddScoped<TaskFinder>()
+            .AddScoped<ChatMonthlyLimit>()
+            .AddScoped<ToolNames>()
+            .AddScoped<SearchTasksTool>()
+            .AddScoped<ReportTool>()
+            .AddScoped<CountTasksTool>()
+            .AddScoped<GetTaskTool>()
+            // The tools the chat model is offered, in the order it reads them (SPEC section 21.1).
+            .AddScoped<IChatTool>(provider => provider.GetRequiredService<SearchTasksTool>())
+            .AddScoped<IChatTool>(provider => provider.GetRequiredService<ReportTool>())
+            .AddScoped<IChatTool>(provider => provider.GetRequiredService<CountTasksTool>())
+            .AddScoped<IChatTool>(provider => provider.GetRequiredService<GetTaskTool>())
             .AddHandlersFrom(typeof(DependencyInjection).Assembly);
 
     public static IServiceCollection AddHandlersFrom(this IServiceCollection services, Assembly assembly)

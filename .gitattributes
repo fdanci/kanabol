@@ -5,3 +5,7 @@
 # Shell scripts break on CRLF, so they stay LF even if the rule above changes.
 scripts/** text eol=lf
 .husky/** text eol=lf
+
+# The search's trial files are kept byte for byte: a line end changed in a PDF or a docx breaks it.
+*.pdf binary
+*.docx binary

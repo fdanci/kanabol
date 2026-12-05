@@ -15,6 +15,9 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 
 failures=0
 scratch=$(mktemp -d)
+# The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
+backend_notes=$scratch/backend-notes.md
+cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
 check_db="kanabol_board_check_$$"
 api_dir=backend/src/Kanabol.Api
 api_port=5289
@@ -458,8 +461,8 @@ the_endpoints_are_written_down() {
   for endpoint in 'GET /api/projects/{id}/board-columns' 'POST /api/projects/{id}/board-columns' \
     'PUT /api/projects/{id}/board-columns/{columnId}' 'PATCH /api/projects/{id}/board-columns/{columnId}/position' \
     'DELETE /api/projects/{id}/board-columns/{columnId}'; do
-    in_file "$endpoint" backend/CLAUDE.md || {
-      echo "backend/CLAUDE.md doesn't list $endpoint"
+    in_file "$endpoint" "$backend_notes" || {
+      echo "the backend notes don't list $endpoint"
       return 1
     }
   done
@@ -484,7 +487,7 @@ task_2() {
   check "the handlers' column tests pass" tests_pass Kanabol.Application.Tests 'FullyQualifiedName~BoardColumnCommandHandlerTests' 30
   check "Gata completing a task, a move and a delete racing, and two additions at once" column_tests_pass
   check "the endpoints' tests pass" tests_pass Kanabol.Api.Tests 'FullyQualifiedName~BoardColumnsEndpointTests|FullyQualifiedName~EndpointPermissionsTests' 14
-  check "backend/CLAUDE.md lists the endpoints" the_endpoints_are_written_down
+  check "the backend notes list the endpoints" the_endpoints_are_written_down
   check "the real API starts in Production, with a member without permissions" dan_is_ready
   check "a project is created, with Dan as a member" creates_the_board_project
   check "a column of the project's own comes right before Gata, with its Location" a_column_is_added_at_the_end

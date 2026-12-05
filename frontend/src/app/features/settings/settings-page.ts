@@ -7,6 +7,7 @@ import { EmptyState } from '../../shared/ui/empty-state';
 import { Crumb, PageHeader } from '../../shared/ui/page-header';
 import { Skeleton } from '../../shared/ui/skeleton';
 import { Snackbar } from '../../shared/ui/snackbar';
+import { ChatModelCard } from './chat-model-card';
 import { SettingsApi, WorkScheduleDto } from './settings-api';
 
 /** The days of the week, ISO, as the chips name them (docs/UI_UX_SPEC.md §7.9). */
@@ -26,12 +27,13 @@ type SettingsState = 'loading' | 'ready' | 'error';
  * "Setări generale" (docs/UI_UX_SPEC.md §7.9), for settings.manage: the card "Program de lucru", its work
  * days as seven chips, its hours "De la" and "Până la", the time zone of the server's configuration to read,
  * and "Salvează", on only once something changed. Saved, it says so; changed meanwhile by someone else (409
- * Settings.ChangedMeanwhile, which the interceptor says), it reads the schedule again.
+ * Settings.ChangedMeanwhile, which the interceptor says), it reads the schedule again. Under it, the card "Model de
+ * chat" (group 33), which reads and saves on its own.
  */
 @Component({
   selector: 'kb-settings-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EmptyState, MatButton, MatTooltip, PageHeader, Skeleton],
+  imports: [ChatModelCard, EmptyState, MatButton, MatTooltip, PageHeader, Skeleton],
   templateUrl: './settings-page.html',
   styleUrl: './settings-page.scss',
 })

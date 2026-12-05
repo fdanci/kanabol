@@ -1,0 +1,268 @@
+<kb-page-header [title]="heading" [crumbs]="crumbs">
+  <kb-segmented-nav [segments]="segments" [label]="stepLabel" />
+</kb-page-header>
+
+<div class="content">
+  @switch (state()) {
+    @case ('error') {
+      <kb-empty-state icon="error" [title]="loadFailed">
+        <p i18n>Verifică conexiunea și reîncearcă.</p>
+        <button
+          kbEmptyAction
+          matButton="outlined"
+          class="kb-bezel"
+          type="button"
+          (click)="load()"
+          i18n
+        >
+          Reîncearcă
+        </button>
+      </kb-empty-state>
+    }
+    @case ('loading') {
+      <div class="placeholder" aria-busy="true">
+        <div class="tiles">
+          @for (tile of [1, 2, 3]; track tile) {
+            <kb-skeleton height="96px" />
+          }
+        </div>
+        <kb-skeleton class="block" height="200px" />
+        <kb-skeleton class="block" height="300px" />
+        <kb-skeleton class="block" height="240px" />
+      </div>
+    }
+    @default {
+      @if (month(); as month) {
+        <section class="month" aria-labelledby="kb-costs-month">
+          <h2 id="kb-costs-month" class="kb-visually-hidden" i18n>Luna aceasta</h2>
+          <div class="tiles">
+            <kb-stat-tile
+              class="this-month"
+              i18n-label
+              label="Luna aceasta"
+              [value]="month.cost"
+              [caption]="month.name"
+            />
+            <kb-stat-tile
+              class="limit"
+              i18n-label
+              label="Limita lunară"
+              [value]="month.limit"
+              [caption]="month.limitCaption"
+            />
+            <kb-stat-tile
+              class="left"
+              i18n-label
+              label="Rămas"
+              [value]="month.left"
+              [caption]="month.leftCaption"
+              [danger]="month.reached"
+              [captionIcon]="month.reached ? 'block' : null"
+            />
+          </div>
+          <div class="kb-caption notes">
+            <p i18n>Estimare din tokeni, nu factura.</p>
+            <p i18n>Zilele și lunile sunt în fusul {{ timeZone() }}.</p>
+          </div>
+        </section>
+      }
+
+      <section class="card" aria-labelledby="kb-costs-models">
+        <h2 id="kb-costs-models" class="kb-title">{{ modelsTitle() }}</h2>
+        <div class="scroll">
+          <table
+            mat-table
+            class="kb-table models"
+            [dataSource]="models()"
+            aria-labelledby="kb-costs-models"
+          >
+            <ng-container matColumnDef="model">
+              <th mat-header-cell *matHeaderCellDef i18n>Model</th>
+              <td mat-cell *matCellDef="let model">
+                @if (model.name) {
+                  {{ model.name }}
+                } @else {
+                  <!-- A model that left the server's list, by its id (docs/UI_UX_SPEC.md §7.11). -->
+                  <span class="kb-mono">{{ model.id }}</span>
+                }
+              </td>
+              <td mat-footer-cell *matFooterCellDef i18n>Total chat</td>
+            </ng-container>
+            <ng-container matColumnDef="calls">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Apeluri</th>
+              <td mat-cell *matCellDef="let model" class="number">{{ count(model.calls) }}</td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.calls ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="input">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Intrare</th>
+              <td mat-cell *matCellDef="let model" class="number">
+                {{ count(model.inputTokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.inputTokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="output">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Ieșire</th>
+              <td mat-cell *matCellDef="let model" class="number">
+                {{ count(model.outputTokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.outputTokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="cacheWrite">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Scriși în cache</th>
+              <td mat-cell *matCellDef="let model" class="number">
+                {{ count(model.cacheWriteTokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.cacheWriteTokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="cacheRead">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Citiți din cache</th>
+              <td mat-cell *matCellDef="let model" class="number">
+                {{ count(model.cacheReadTokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.cacheReadTokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="cost">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Cost</th>
+              <td mat-cell *matCellDef="let model" class="number">{{ money(model.costUsd) }}</td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ money(total()?.chat?.costUsd ?? 0) }}
+              </td>
+            </ng-container>
+            <tr mat-header-row *matHeaderRowDef="modelColumns"></tr>
+            <tr mat-row *matRowDef="let model; columns: modelColumns" class="kb-table-row"></tr>
+            <tr mat-footer-row *matFooterRowDef="modelColumns" class="total"></tr>
+          </table>
+        </div>
+        <p class="kb-caption note models-note" i18n>
+          Căutarea și vectorizarea folosesc alt model și nu intră aici.
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="kb-costs-chart">
+        <h2 id="kb-costs-chart" class="kb-title">{{ chartTitle() }}</h2>
+        @if (noCalls()) {
+          <p class="kb-caption none" i18n>Niciun apel la modele în această perioadă.</p>
+        } @else {
+          @defer (on idle) {
+            <kb-chart
+              [label]="chartTitle()"
+              [labels]="chartLabels()"
+              [series]="chartSeries()"
+              [stacked]="true"
+              [formatValue]="money"
+              [formatTick]="money"
+            />
+          } @placeholder {
+            <kb-skeleton class="block" height="240px" />
+          }
+        }
+      </section>
+
+      <section class="card" aria-labelledby="kb-costs-table">
+        <h2 id="kb-costs-table" class="kb-title">{{ tableTitle() }}</h2>
+        <div class="scroll">
+          <table
+            mat-table
+            class="kb-table periods"
+            [dataSource]="rows()"
+            aria-labelledby="kb-costs-table"
+          >
+            <ng-container matColumnDef="period">
+              <th mat-header-cell *matHeaderCellDef i18n>Perioada</th>
+              <td mat-cell *matCellDef="let period">{{ periodName(period) }}</td>
+              <td mat-footer-cell *matFooterCellDef i18n>Total</td>
+            </ng-container>
+            <ng-container matColumnDef="chatCalls">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Apeluri chat</th>
+              <td mat-cell *matCellDef="let period" class="number">
+                {{ count(period.chat.calls) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.calls ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="input">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Intrare</th>
+              <td mat-cell *matCellDef="let period" class="number">
+                {{ count(period.chat.inputTokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.inputTokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="output">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Ieșire</th>
+              <td mat-cell *matCellDef="let period" class="number">
+                {{ count(period.chat.outputTokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.outputTokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="cacheWrite">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Scriși în cache</th>
+              <td mat-cell *matCellDef="let period" class="number">
+                {{ count(period.chat.cacheWriteTokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.cacheWriteTokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="cacheRead">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Citiți din cache</th>
+              <td mat-cell *matCellDef="let period" class="number">
+                {{ count(period.chat.cacheReadTokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.chat?.cacheReadTokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="search">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Căutare</th>
+              <td mat-cell *matCellDef="let period" class="number">
+                {{ count(period.search.tokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.search?.tokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="vectorization">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Vectorizare</th>
+              <td mat-cell *matCellDef="let period" class="number">
+                {{ count(period.vectorization.tokens) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ count(total()?.vectorization?.tokens ?? 0) }}
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="cost">
+              <th mat-header-cell *matHeaderCellDef class="number" i18n>Cost</th>
+              <td mat-cell *matCellDef="let period" class="number">
+                {{ money(period.costUsd) }}
+              </td>
+              <td mat-footer-cell *matFooterCellDef class="number">
+                {{ money(total()?.costUsd ?? 0) }}
+              </td>
+            </ng-container>
+            <tr mat-header-row *matHeaderRowDef="columns"></tr>
+            <tr mat-row *matRowDef="let period; columns: columns" class="kb-table-row"></tr>
+            <tr mat-footer-row *matFooterRowDef="columns" class="total"></tr>
+          </table>
+        </div>
+        @if (withoutCost(); as note) {
+          <p class="kb-caption note without-cost">{{ note }}</p>
+        }
+      </section>
+    }
+  }
+</div>

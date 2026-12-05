@@ -22,6 +22,14 @@ import { StatTile } from './stat-tile';
       caption="de luni încoace"
     />
     <kb-stat-tile class="text" label="Lead time mediu" [value]="lead()" caption="mediana 1 z 2 h" />
+    <kb-stat-tile
+      class="warned"
+      label="Rămas"
+      value="0,00 USD"
+      caption="chat-ul e oprit până luna viitoare"
+      captionIcon="block"
+      [danger]="true"
+    />
   `,
 })
 class Host {
@@ -90,5 +98,22 @@ describe('StatTile', () => {
     host.lead.set('–');
     await detect();
     expect(tile.querySelector('.value')?.textContent.trim()).toBe('–');
+  });
+
+  // docs/UI_UX_SPEC.md §7.11: a caption that warns, with its icon.
+  it('says a warning in its caption, with an icon a screen reader skips', async () => {
+    const { element } = await render();
+    const caption = element.querySelector('.warned .caption')!;
+
+    expect(caption.querySelector('.material-symbols-outlined')?.textContent).toBe('block');
+    expect(caption.textContent.replace('block', '').trim()).toBe(
+      'chat-ul e oprit până luna viitoare',
+    );
+    expect(caption.classList).toContain('danger');
+    expect(caption.querySelector('.material-symbols-outlined')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    );
+    expect(element.querySelector('.plain .caption')?.classList).not.toContain('danger');
+    expect(element.querySelector('.plain .caption .material-symbols-outlined')).toBeNull();
   });
 });
