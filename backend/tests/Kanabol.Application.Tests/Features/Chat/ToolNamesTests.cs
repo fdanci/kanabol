@@ -70,7 +70,10 @@ public sealed class ToolNamesTests(PostgresFixture postgres) : TaskHandlerTest(p
         content["error"]!.GetValue<string>().Should().Be("project_not_found");
         content["asked"]!.GetValue<string>().Should().Be("Contabilitate");
         content["projects"]!.AsArray().Select(one => $"{one!["name"]} ({one["key"]})").Should().Equal("Magazin (MAG)", "Suport clienți (SUP)");
-        content["message"]!.GetValue<string>().Should().EndWith(NothingRan);
+        content["alike"]!.GetValue<bool>().Should().BeFalse();
+        content["message"]!.GetValue<string>().Should()
+            .Contain("Proiectele de mai jos sunt primele din listă: niciunul nu are vreun cuvânt din numele cerut.")
+            .And.EndWith(NothingRan);
     }
 
     [Fact]
@@ -114,8 +117,33 @@ public sealed class ToolNamesTests(PostgresFixture postgres) : TaskHandlerTest(p
 
         var found = await Find(person: "Zoltan");
 
-        var people = JsonNode.Parse(found.NotFound!)!["people"]!.AsArray().Select(name => name!.GetValue<string>()).ToList();
+        var content = JsonNode.Parse(found.NotFound!)!;
+        var people = content["people"]!.AsArray().Select(name => name!.GetValue<string>()).ToList();
         people.Should().HaveCount(ToolNames.MaxOffered);
         people.Should().StartWith("Om 01").And.BeInAscendingOrder();
+        content["alike"]!.GetValue<bool>().Should().BeFalse();
+        content["message"]!.GetValue<string>().Should().Contain("sunt primii din listă: niciunul nu are vreun cuvânt din numele cerut");
+    }
+
+    // SPEC section 26.8: the model gets the people as aliases, so the tool says what it can't see, that the names
+    // offered look like the one asked for.
+    [Fact]
+    public async Task Find_WithANameMisspelled_OffersTheNamesThatShareAWord_SayingTheyLookAlike()
+    {
+        await CreateUserNamed("Dan Ionescu", "dan@example.com");
+        await CreateUserNamed("Ioana Rus", "ioana@example.com");
+        await AProject("SUP", "Suport clienți");
+
+        var person = JsonNode.Parse((await Find(person: "Dan Ionesc")).NotFound!)!;
+        var project = JsonNode.Parse((await Find(project: "Suport client")).NotFound!)!;
+
+        person["people"]!.AsArray().Select(name => name!.GetValue<string>()).Should().Equal("Dan Ionescu");
+        person["alike"]!.GetValue<bool>().Should().BeTrue();
+        person["message"]!.GetValue<string>().Should()
+            .Contain("Oamenii de mai jos au un cuvânt din numele cerut: poate fi unul dintre ei, scris altfel, dar nu e sigur.")
+            .And.EndWith(NothingRan);
+        project["alike"]!.GetValue<bool>().Should().BeTrue();
+        project["message"]!.GetValue<string>().Should()
+            .Contain("Proiectele de mai jos au un cuvânt din numele cerut: poate fi unul dintre ele, scris altfel, dar nu e sigur.");
     }
 }

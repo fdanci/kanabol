@@ -10,7 +10,9 @@ namespace Kanabol.Application.Features.Chat.Tools;
 /// tool. The model never sends an id: a project comes by key or by name, a person by name, in any case and with or
 /// without diacritics. A name that isn't found, or that two people share, goes back to the model as not found, with
 /// the names that exist, and the tool runs nothing: an answer without the filter asked for would answer another
-/// question. Archived projects are found only when the person asked for the archived ones.
+/// question. It says whether those names share a word with the one asked for (alike), since the model gets each
+/// person as an alias and can't see it (SPEC section 26.8). Archived projects are found only when the person asked
+/// for the archived ones.
 /// </summary>
 public sealed class ToolNames(IAppDbContext db)
 {
@@ -33,12 +35,14 @@ public sealed class ToolNames(IAppDbContext db)
                 .ToListAsync(ct);
             if ((foundProject = Match(project, projects, byKey: true)) is null)
             {
+                var (offered, alike) = Offered(project, projects);
                 return ToolNamesFound.Without(ToolJson.Write(new
                 {
                     error = "project_not_found",
                     asked = project,
-                    projects = Offered(project, projects).Select(one => new { one.Key, one.Name }),
-                    message = $"Niciun proiect cu această cheie sau cu acest nume. {nothingRan}",
+                    projects = offered.Select(one => new { one.Key, one.Name }),
+                    alike,
+                    message = $"Niciun proiect cu această cheie sau cu acest nume. {Alike(alike, people: false)} {nothingRan}",
                 }));
             }
         }
@@ -49,12 +53,14 @@ public sealed class ToolNames(IAppDbContext db)
             var people = await db.Users.OrderBy(user => user.DisplayName).Select(user => new ToolName(user.Id, user.DisplayName, null)).ToListAsync(ct);
             if ((foundPerson = Match(person, people, byKey: false)) is null)
             {
+                var (offered, alike) = Offered(person, people);
                 return ToolNamesFound.Without(ToolJson.Write(new
                 {
                     error = "person_not_found",
                     asked = person,
-                    people = Offered(person, people).Select(one => one.Name),
-                    message = $"Niciun om sau mai mulți oameni cu acest nume. {nothingRan}",
+                    people = offered.Select(one => one.Name),
+                    alike,
+                    message = $"Niciun om sau mai mulți oameni cu acest nume. {Alike(alike, people: true)} {nothingRan}",
                 }));
             }
         }
@@ -82,13 +88,25 @@ public sealed class ToolNames(IAppDbContext db)
         return exact.Count == 0 && partial.Count == 1 ? partial[0] : null;
     }
 
-    /// <summary>The names that share a word with the one asked for; when none does, the first ones in order.</summary>
-    private static List<ToolName> Offered(string asked, IReadOnlyList<ToolName> all)
+    /// <summary>
+    /// The names that share a word with the one asked for, alike; when none does, the first ones in order, which
+    /// aren't. A word asked for that is part of a word of the name counts: "Ionesc" shares one with "Ionescu".
+    /// </summary>
+    private static (List<ToolName> Offered, bool Alike) Offered(string asked, IReadOnlyList<ToolName> all)
     {
         var words = Plain(asked).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var close = all.Where(one => words.Any(word => Plain(one.Name).Contains(word, StringComparison.Ordinal))).ToList();
-        return [.. (close.Count > 0 ? close : all).Take(MaxOffered)];
+        return close.Count > 0 ? ([.. close.Take(MaxOffered)], true) : ([.. all.Take(MaxOffered)], false);
     }
+
+    /// <summary>What the model can't see behind an alias: whether the names offered look like the one asked for.</summary>
+    private static string Alike(bool alike, bool people) => (alike, people) switch
+    {
+        (true, true) => "Oamenii de mai jos au un cuvânt din numele cerut: poate fi unul dintre ei, scris altfel, dar nu e sigur.",
+        (true, false) => "Proiectele de mai jos au un cuvânt din numele cerut: poate fi unul dintre ele, scris altfel, dar nu e sigur.",
+        (false, true) => "Oamenii de mai jos sunt primii din listă: niciunul nu are vreun cuvânt din numele cerut.",
+        (false, false) => "Proiectele de mai jos sunt primele din listă: niciunul nu are vreun cuvânt din numele cerut.",
+    };
 
     /// <summary>Lower case, without diacritics and with single spaces, so "Stefan" finds "Ștefan".</summary>
     private static string Plain(string text)
