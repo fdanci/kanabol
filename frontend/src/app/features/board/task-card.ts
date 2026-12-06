@@ -14,7 +14,8 @@ export type CardTask = Omit<BoardTaskDto, 'position'>;
 
 /**
  * A card on the board (docs/UI_UX_SPEC.md §7.4): the key and the priority, the title on at most two
- * lines, in În pauză the pause's reason on one line, then the deadline, with an estimate the time worked
+ * lines, in În pauză the pause's reason on one line, and for a task back before În lucru the return's (group 32),
+ * on the board only, then the deadline, with an estimate the time worked
  * against it as of the board's last read, the counts and everyone it's assigned to. The column makes it
  * draggable and opens it; the card only shows it. The look is on an inner box, because the CDK moves the dragged
  * copy with a transform on the host, and the tilt of a picked-up card needs one of its own.
@@ -39,6 +40,12 @@ export type CardTask = Omit<BoardTaskDto, 'position'>;
       @if (kind() === 'Paused' && task().pauseReason; as reason) {
         <p class="reason" [matTooltip]="reason">
           <span class="material-symbols-outlined" aria-hidden="true">pause_circle</span>
+          <span class="reason-text">{{ reason }}</span>
+        </p>
+      }
+      @if (archivedAt() === null && task().returnReason; as reason) {
+        <p class="reason returned" [matTooltip]="reason">
+          <span class="material-symbols-outlined" aria-hidden="true">undo</span>
           <span class="reason-text">{{ reason }}</span>
         </p>
       }
@@ -228,6 +235,10 @@ export type CardTask = Omit<BoardTaskDto, 'position'>;
       flex: none;
       font-size: 14px;
       color: var(--kb-warning-600);
+    }
+
+    .reason.returned .material-symbols-outlined {
+      color: var(--kb-text-500);
     }
 
     .reason-text {

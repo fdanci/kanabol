@@ -49,7 +49,11 @@ describe('TaskPanel', () => {
   let comments: Record<string, ReturnType<typeof vi.fn>>;
   let confirmation: { ask: ReturnType<typeof vi.fn>; discardChanges: ReturnType<typeof vi.fn> };
   let snackbar: { show: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
-  let questions: { estimate: ReturnType<typeof vi.fn>; pauseReason: ReturnType<typeof vi.fn> };
+  let questions: {
+    estimate: ReturnType<typeof vi.fn>;
+    pauseReason: ReturnType<typeof vi.fn>;
+    returnReason: ReturnType<typeof vi.fn>;
+  };
   const held = signal<string[]>([]);
   let harness: RouterTestingHarness;
   let overlay: HarnessLoader;
@@ -102,6 +106,7 @@ describe('TaskPanel', () => {
     questions = {
       estimate: vi.fn(() => Promise.resolve(60)),
       pauseReason: vi.fn(() => Promise.resolve('Aștept clientul')),
+      returnReason: vi.fn(() => Promise.resolve('Clientul a schimbat cerința')),
     };
 
     TestBed.configureTestingModule({
@@ -600,20 +605,47 @@ describe('TaskPanel', () => {
       expect(api['move']).toHaveBeenCalledWith('t1', 'c2', undefined, {});
     });
 
-    it('turns off the columns before În lucru for a started task', async () => {
+    // docs/UI_UX_SPEC.md §7.5 (group 32): no column is off, and going back before În lucru asks why.
+    it('leaves every column on for a started task, and asks why it goes back before În lucru', async () => {
       task = { ...task, columnId: 'c2', columnName: 'În lucru', estimatedMinutes: 60 };
+      api['move'] = answer({
+        columnId: 'c1',
+        columnName: 'De făcut',
+        returnReason: 'Clientul a schimbat cerința',
+      });
       await open();
 
       const column = await select('kb-task-column');
       await column.open();
-      const options = await column.getOptions();
       const states = await Promise.all(
-        options.map(
+        (await column.getOptions()).map(
           async (option) => `${await option.getText()} ${String(await option.isDisabled())}`,
         ),
       );
+      expect(states).toEqual(['De făcut false', 'În lucru false', 'Gata false']);
+      await column.clickOptions({ text: 'De făcut' });
+      await settle();
 
-      expect(states).toEqual(['De făcut true', 'În lucru false', 'Gata false']);
+      expect(questions.returnReason).toHaveBeenCalledWith('KAN-1', 'De făcut');
+      expect(questions.estimate).not.toHaveBeenCalled();
+      expect(api['move']).toHaveBeenCalledWith('t1', 'c1', undefined, {
+        returnReason: 'Clientul a schimbat cerința',
+      });
+      expect(property('Motivul întoarcerii')?.querySelector('dd')?.textContent.trim()).toBe(
+        'Clientul a schimbat cerința',
+      );
+    });
+
+    it('puts the select back, asking the API nothing, when the return is turned down', async () => {
+      questions.returnReason.mockReturnValue(Promise.resolve(null));
+      task = { ...task, columnId: 'c2', columnName: 'În lucru', estimatedMinutes: 60 };
+      await open();
+
+      await (await select('kb-task-column')).clickOptions({ text: 'De făcut' });
+      await settle();
+
+      expect(api['move']).not.toHaveBeenCalled();
+      expect(await (await select('kb-task-column')).getValueText()).toBe('În lucru');
     });
 
     it('edits the estimate in place: Enter saves it in minutes, with a comma', async () => {

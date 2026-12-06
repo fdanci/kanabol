@@ -38,6 +38,8 @@ export interface BoardTaskDto {
   workedSeconds: number;
   isWorking: boolean;
   pauseReason: string | null;
+  /** Why it went back before În lucru, while it stays in the column it went back to (group 32). */
+  returnReason: string | null;
 }
 
 /**
@@ -72,12 +74,13 @@ export interface BoardMemberDto {
 }
 
 /**
- * What a move into În lucru or În pauză asks for first (docs/SPEC.md §4.4): the estimate, in minutes, of a
- * task that starts without one, and the reason of every pause.
+ * What a move asks for first (docs/SPEC.md §4.4): the estimate, in minutes, of a task that starts without
+ * one, the reason of every pause, and the reason of a task going back before În lucru (group 32).
  */
 export interface MoveAnswers {
   estimatedMinutes?: number;
   pauseReason?: string;
+  returnReason?: string;
 }
 
 /**

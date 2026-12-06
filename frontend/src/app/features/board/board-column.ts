@@ -15,7 +15,7 @@ import { MatIcon } from '@angular/material/icon';
 import { MatMenu, MatMenuItem, MatMenuTrigger } from '@angular/material/menu';
 import { ColumnKind } from '../../shared/models/column-kind';
 import { ColumnNaming, reservedColumnName } from './board-store';
-import { ArchivedTaskDto, BoardColumnDto, BoardTaskDto } from './models';
+import { BoardColumnDto, BoardTaskDto } from './models';
 import { TaskCard } from './task-card';
 
 /** A title as long as the API takes (docs/SPEC.md §5.1). */
@@ -150,7 +150,6 @@ const KIND_ICONS: Partial<Record<ColumnKind, string>> = {
         cdkDropList
         [cdkDropListData]="column()"
         [cdkDropListDisabled]="!canMove()"
-        [cdkDropListEnterPredicate]="accepts"
         (cdkDropListDropped)="dropped.emit($event)"
       >
         @for (task of cards(); track task.id) {
@@ -373,10 +372,6 @@ export class BoardColumn {
   /** A column of the project's own, with room before Gata or after Backlog. */
   readonly canMoveLeft = input(false);
   readonly canMoveRight = input(false);
-  /** Before În lucru: a card that already started doesn't come back here (docs/UI_UX_SPEC.md §7.4). */
-  readonly beforeInProgress = input(false);
-  /** The columns from În lucru on, where a task has started. */
-  readonly startedColumnIds = input<ReadonlySet<string>>(new Set());
   readonly renamed = output<string>();
   /** -1 to the left, 1 to the right. */
   readonly moved = output<-1 | 1>();
@@ -385,20 +380,18 @@ export class BoardColumn {
   protected readonly adding = signal(false);
   protected readonly icon = computed(() => KIND_ICONS[this.column().kind] ?? null);
 
-  /** The key and the title, as on the card, and in În pauză its reason too (docs/UI_UX_SPEC.md §7.4). */
+  /**
+   * The key and the title, as on the card, and in În pauză its reason too, or for a task back before În lucru
+   * the return's (docs/UI_UX_SPEC.md §7.4, group 32).
+   */
   protected cardLabel(task: BoardTaskDto): string {
-    return this.column().kind === 'Paused' && task.pauseReason
-      ? $localize`${task.key}:key: ${task.title}:title:. Pe pauză: ${task.pauseReason}:reason:`
+    if (this.column().kind === 'Paused' && task.pauseReason) {
+      return $localize`${task.key}:key: ${task.title}:title:. Pe pauză: ${task.pauseReason}:reason:`;
+    }
+    return task.returnReason
+      ? $localize`${task.key}:key: ${task.title}:title:. Motivul întoarcerii: ${task.returnReason}:reason:`
       : `${task.key} ${task.title}`;
   }
-  /**
-   * Kept out while dragged, so the column takes no target border; the page says why when it's let go there.
-   * A card of Arhivate comes in anywhere: it goes back to its own column.
-   */
-  protected readonly accepts = (drag: CdkDrag<BoardTaskDto | ArchivedTaskDto>): boolean =>
-    'archivedAt' in drag.data ||
-    !this.beforeInProgress() ||
-    !this.startedColumnIds().has(drag.data.columnId);
   protected readonly maxTitleLength = MAX_TITLE_LENGTH;
   protected readonly maxNameLength = MAX_NAME_LENGTH;
   protected readonly renaming = signal(false);

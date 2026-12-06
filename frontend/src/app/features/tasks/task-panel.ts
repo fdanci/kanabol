@@ -295,8 +295,9 @@ export class TaskPanel {
   }
 
   /**
-   * The rules of a move (docs/UI_UX_SPEC.md §7.5): În lucru for a task without an estimate, and every
-   * pause, ask first in the board's sheets; one turned down puts the select back, asking the API nothing.
+   * The rules of a move (docs/UI_UX_SPEC.md §7.5): În lucru for a task without an estimate, every pause, and
+   * a started task going back before În lucru (group 32) ask first in the board's sheets; one turned down puts
+   * the select back, asking the API nothing.
    */
   protected async move(select: MatSelect, columnId: string): Promise<void> {
     const task = this.store.task();
@@ -304,7 +305,7 @@ export class TaskPanel {
     if (!task || !column) {
       return;
     }
-    let answers: { estimatedMinutes?: number; pauseReason?: string } = {};
+    let answers: { estimatedMinutes?: number; pauseReason?: string; returnReason?: string } = {};
     if (column.kind === 'InProgress' && task.estimatedMinutes === null) {
       const minutes = await this.questions.estimate(task.key);
       if (minutes === null) {
@@ -319,12 +320,19 @@ export class TaskPanel {
         return;
       }
       answers = { pauseReason: reason };
+    } else if (this.goesBack(task, column)) {
+      const reason = await this.questions.returnReason(task.key, column.name);
+      if (reason === null) {
+        select.value = task.columnId;
+        return;
+      }
+      answers = { returnReason: reason };
     }
     this.revertIfRefused(select, task.columnId, await this.store.move(columnId, answers));
   }
 
-  /** A started task doesn't go back before În lucru (docs/SPEC.md §4.4): those columns are off. */
-  protected goesBack(task: TaskItemDto, column: TaskColumnDto): boolean {
+  /** A task in În lucru or after it, sent to a column before it, which asks why (docs/SPEC.md §4.4, group 32). */
+  private goesBack(task: TaskItemDto, column: TaskColumnDto): boolean {
     const current = this.store.columns().find((found) => found.id === task.columnId);
     return (
       current !== undefined &&

@@ -61,8 +61,8 @@ public sealed class BoardColumn : AuditableEntity
 
     /// <summary>
     /// Whether a move takes a task in În lucru, or in a column after it, back to a column before În lucru,
-    /// Backlog or one of the project's own (SPEC section 4.4): never, whatever the task went through before.
-    /// The board's columns say where În lucru is.
+    /// Backlog or one of the project's own (SPEC section 4.4): a return, which asks for a reason (group 32),
+    /// whatever the task went through before. The board's columns say where În lucru is.
     /// </summary>
     public static bool GoesBackBeforeInProgress(BoardColumn from, BoardColumn to, IEnumerable<BoardColumn> board)
     {

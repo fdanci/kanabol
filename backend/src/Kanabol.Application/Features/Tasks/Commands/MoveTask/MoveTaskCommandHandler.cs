@@ -13,8 +13,8 @@ namespace Kanabol.Application.Features.Tasks.Commands.MoveTask;
 /// saved with its version, so of two moves through the same column at once the second gets 409
 /// Task.ChangedMeanwhile and changes nothing (SPEC sections 5.3 and 6.3). Only the moved task writes
 /// history, and only when its column changes. The checks go in the order of SPEC section 4.4: the request's
-/// form, the access, a column on the board, then Task.CannotMoveBack, then what the column asks for (an
-/// estimate to enter În lucru, a reason to enter În pauză), then the versions.
+/// form, the access, a column on the board, then what the move asks for (an estimate to enter În lucru, a reason
+/// to enter În pauză, a reason to go back before În lucru from it or a column after it, group 32), then the versions.
 /// </summary>
 public sealed class MoveTaskCommandHandler(
     IAppDbContext db,
@@ -37,11 +37,6 @@ public sealed class MoveTaskCommandHandler(
         if (column is null)
         {
             return TaskErrors.ColumnNotInProject;
-        }
-
-        if (BoardColumn.GoesBackBeforeInProgress(board.Single(found => found.Id == task.ColumnId), column, board))
-        {
-            return TaskErrors.CannotMoveBack;
         }
 
         var now = clock.UtcNow;
@@ -67,6 +62,12 @@ public sealed class MoveTaskCommandHandler(
             return TaskErrors.PauseReasonRequired;
         }
 
+        var returning = BoardColumn.GoesBackBeforeInProgress(board.Single(found => found.Id == task.ColumnId), column, board);
+        if (returning && !TaskItem.IsAReturnReason(command.ReturnReason))
+        {
+            return TaskErrors.ReturnReasonRequired;
+        }
+
         var neighbours = await db.TaskItems
             .Where(other => (other.ColumnId == task.ColumnId || other.ColumnId == column.Id) && other.Id != task.Id)
             .OrderBy(other => other.Position)
@@ -84,7 +85,7 @@ public sealed class MoveTaskCommandHandler(
         }
 
         var hours = task.IsWorking && column.Id != task.ColumnId ? await workedTime.Hours(ct) : null;
-        task.MoveTo(column, place, currentUser.Id, now, command.PauseReason, hours);
+        task.MoveTo(column, place, currentUser.Id, now, command.PauseReason, hours, returning ? command.ReturnReason : null);
 
         try
         {

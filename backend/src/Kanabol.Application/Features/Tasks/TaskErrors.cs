@@ -23,10 +23,6 @@ public static class TaskErrors
         ["ColumnId"] = ["A new task starts in Backlog."],
     });
 
-    /// <summary>A task in În lucru, or in a column after it, never goes back to one before it (SPEC section 4.4).</summary>
-    public static readonly Error CannotMoveBack =
-        Error.Conflict("Task.CannotMoveBack", "A task started in În lucru doesn't go back to a column before it.");
-
     /// <summary>A task without an estimate enters În lucru only with one (SPEC section 4.4).</summary>
     public static readonly Error EstimateRequired = Error.Validation(new Dictionary<string, string[]>
     {
@@ -48,6 +44,15 @@ public static class TaskErrors
     public static readonly Error PauseReasonRequired = Error.Validation(new Dictionary<string, string[]>
     {
         ["PauseReason"] = ["A task enters În pauză with a reason: one line of 1 to 500 characters."],
+    });
+
+    /// <summary>
+    /// A task in În lucru, or in a column after it, goes back to one before it with its reason, one line of 1 to 500
+    /// characters (SPEC section 4.4, group 32). Until group 32 it didn't go back at all: 409 Task.CannotMoveBack.
+    /// </summary>
+    public static readonly Error ReturnReasonRequired = Error.Validation(new Dictionary<string, string[]>
+    {
+        ["ReturnReason"] = ["A task goes back before În lucru with a reason: one line of 1 to 500 characters."],
     });
 
     public static readonly Error AssigneeNotAMember = Error.Validation(new Dictionary<string, string[]>

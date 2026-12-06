@@ -5,11 +5,12 @@ import { PRIORITIES, TaskHistoryEntryDto, TaskPriority, priorityLabel } from './
  * A change as the timeline writes it (docs/UI_UX_SPEC.md §7.5): «**Florin** a schimbat *Prioritate*:
  * Medium → High». Most fields are 'changed', with the field's label and old → new; the description,
  * an archiving and a restoring are sentences of their own, the description without its texts, and so are
- * a first estimate («a estimat task-ul la 4 h») and a pause with its reason (group 22).
+ * a first estimate («a estimat task-ul la 4 h»), a pause with its reason (group 22) and a return with its
+ * reason (group 32).
  */
 export interface HistoryLine {
   who: string;
-  kind: 'changed' | 'description' | 'archived' | 'restored' | 'estimated' | 'paused';
+  kind: 'changed' | 'description' | 'archived' | 'restored' | 'estimated' | 'paused' | 'returned';
   field: string;
   change: string;
 }
@@ -51,6 +52,8 @@ export function historyLine(entry: TaskHistoryEntryDto): HistoryLine {
         : changed($localize`Estimarea`, minutesText);
     case 'PauseReason':
       return { who, kind: 'paused', field: '', change: entry.newValue ?? '' };
+    case 'ReturnReason':
+      return { who, kind: 'returned', field: '', change: entry.newValue ?? '' };
     case 'Description':
       return { who, kind: 'description', field: '', change: '' };
     case 'ArchivedAt':

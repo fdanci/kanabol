@@ -31,6 +31,8 @@ export interface TaskItemDto {
   position: number;
   /** Why the task is in În pauză, while it's there (docs/SPEC.md §4.4). */
   pauseReason: string | null;
+  /** Why it went back before În lucru, while it stays in the column it went back to (group 32). */
+  returnReason: string | null;
   /** The schedule's seconds in În lucru, the open interval counted up to now (docs/SPEC.md §4.4). */
   workedSeconds: number;
   /** In În lucru and not archived: the counter runs. */

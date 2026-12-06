@@ -46,6 +46,7 @@ export function aCard(
     workedSeconds: 0,
     isWorking: false,
     pauseReason: null,
+    returnReason: null,
     ...extra,
   };
 }

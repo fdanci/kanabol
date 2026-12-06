@@ -8,6 +8,26 @@ export function cardsIn(tasks: readonly BoardTaskDto[], columnId: string): Board
 }
 
 /**
+ * Whether a move takes a card in În lucru or after it back to a column before În lucru (docs/SPEC.md §4.4):
+ * a return, which asks for a reason (group 32). The columns' positions say where În lucru is.
+ */
+export function goesBack(
+  columns: readonly BoardColumnDto[],
+  fromColumnId: string,
+  toColumnId: string,
+): boolean {
+  const inProgress = columns.find((column) => column.kind === 'InProgress')?.position ?? 0;
+  const from = columns.find((column) => column.id === fromColumnId);
+  const to = columns.find((column) => column.id === toColumnId);
+  return (
+    from !== undefined &&
+    to !== undefined &&
+    from.position >= inProgress &&
+    to.position < inProgress
+  );
+}
+
+/**
  * The board after one card moved, as the API will have it (docs/SPEC.md §6.3): the card at its place
  * in the column, past the end meaning last, and the cards of the column it left and of the one it
  * entered at 0, 1, 2... Entering a done column completes it, leaving one opens it (§5.1).
@@ -36,11 +56,12 @@ export function moveCard(
       .filter((task) => task.id !== taskId)
       .forEach((task, index) => placed.set(task.id, { position: index }));
   }
-  // docs/SPEC.md §4.4: leaving a column forgets the pause's reason, and the counter runs only in În lucru.
+  // docs/SPEC.md §4.4: leaving a column forgets the pause's or the return's reason, and the counter runs only
+  // in În lucru.
   const left =
     moving.columnId === columnId
       ? {}
-      : { pauseReason: null, isWorking: column.kind === 'InProgress' };
+      : { pauseReason: null, returnReason: null, isWorking: column.kind === 'InProgress' };
   placed.set(taskId, {
     columnId,
     position: place,

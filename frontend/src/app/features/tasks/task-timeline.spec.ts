@@ -172,6 +172,31 @@ describe('TaskTimeline', () => {
     ]);
   });
 
+  // docs/UI_UX_SPEC.md §7.5 (group 32): a return before În lucru with its reason, next to its move.
+  it('writes a return before În lucru with its reason, next to the change of Stare', async () => {
+    api.history.mockReturnValueOnce(
+      of(
+        pageOf([
+          anEntry({ id: 'h2', field: 'ReturnReason', newValue: 'Clientul a schimbat cerința' }),
+          anEntry({
+            id: 'h1',
+            field: 'ColumnId',
+            oldValue: 'c2',
+            newValue: 'c1',
+            names: { c2: 'În lucru', c1: 'Backlog' },
+          }),
+        ]),
+      ),
+    );
+
+    await shown();
+
+    expect(entries().map((entry) => text(entry.querySelector('.what')!))).toEqual([
+      'a întors task-ul: «Clientul a schimbat cerința»',
+      'a schimbat Stare: În lucru → Backlog',
+    ]);
+  });
+
   it('reads the history again from Reîncarcă, the button off and turning while it reads', async () => {
     await shown();
     const answer = new Subject<Page<TaskHistoryEntryDto>>();

@@ -170,9 +170,7 @@
                     (selectionChange)="move(columnSelect, $event.value)"
                   >
                     @for (column of store.columns(); track column.id) {
-                      <mat-option [value]="column.id" [disabled]="goesBack(task, column)">{{
-                        column.name
-                      }}</mat-option>
+                      <mat-option [value]="column.id">{{ column.name }}</mat-option>
                     }
                   </mat-select>
                 } @else {
@@ -184,6 +182,13 @@
             @if (task.pauseReason; as reason) {
               <div class="property">
                 <dt i18n>Motivul pauzei</dt>
+                <dd class="reason">{{ reason }}</dd>
+              </div>
+            }
+
+            @if (task.returnReason; as reason) {
+              <div class="property">
+                <dt i18n>Motivul întoarcerii</dt>
                 <dd class="reason">{{ reason }}</dd>
               </div>
             }

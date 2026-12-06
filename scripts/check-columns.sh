@@ -24,9 +24,10 @@
 #   2  the moves: the tests (the order of the columns, the moves and the creations, their endpoints); then the
 #      real API in Production: a task starts in Backlog, any other column of the project (the project's own
 #      too) or another project's answers 400 on columnId and takes no number; a task in În lucru, În pauză
-#      or Gata goes back neither to Backlog nor to a column of the project's own before În lucru (409
-#      Task.CannotMoveBack, nothing moved, no history), but goes from Gata to În lucru, open again, and
-#      between the columns before În lucru both ways; a column of another project is 400 before the 409. The
+#      or Gata goes back neither to Backlog nor to a column of the project's own before În lucru without a
+#      reason (400 on returnReason since group 32, nothing moved, no history; 409 Task.CannotMoveBack until
+#      then, and scripts/check-backlog-return.sh has the return), goes from Gata to În lucru, open again, and
+#      between the columns before În lucru both ways; a column of another project is 400 before the reason. The
 #      estimate: a task without one enters În lucru only with one (400 on estimatedMinutes otherwise,
 #      nothing moved), 15 to 60,000 minutes, which writes EstimatedMinutes next to the move, at its moment;
 #      sent on any other move it's ignored, whatever it holds; optional at creation, without history; PUT
@@ -63,8 +64,9 @@
 #   5  the frontend: the fixed columns' bars and icons at 3:1 at least on the column, in light and in dark,
 #      computed from _tokens.scss, which has no token since the group's base; the board's fixed columns with
 #      their bar and icon, the ⋮ only on the project's own, "+ Task" only in Backlog, the project's own
-#      moved only between Backlog and Gata, a started card kept out of the columns before În lucru, by the
-#      mouse and the keyboard, and the board's specs; the estimate's sheet before a task without one starts
+#      moved only between Backlog and Gata, a started card let into every column, by the mouse and the
+#      keyboard, and asked why it goes back before În lucru (group 32; kept out of them until then), and the
+#      board's specs; the estimate's sheet before a task without one starts
 #      and the pause's before every pause, by the mouse and the keyboard, their texts, the card waiting in its
 #      new column while they ask and back in its place when they're turned down, the chip "lucrat / estimat"
 #      and the pause's reason on the card, and their specs; Arhivate, for tasks.archive, last, closed at first
@@ -72,7 +74,8 @@
 #      board archived by a drop on it after the question, one of its own restored into its column by a drop
 #      anywhere or by its ⋮, untouched by the filters, and their specs; the task's panel with "Estimare" edited
 #      in place, "Timp lucrat" counting now in În lucru against the estimate, "Motivul pauzei", the "Stare"
-#      select asking the board's sheets and keeping a started task from the columns before În lucru, the
+#      select asking the board's sheets, the return's too (group 32; it kept a started task from the columns
+#      before În lucru until then), the
 #      "Reîncarcă" of Atașamente and Istoric, the history's lines of the estimate and the pause, and their
 #      specs; the lists on columnKind; "Setări generale" at /settings for settings.manage, in the sidebar
 #      and with its group on the roles screen, its card's texts and specs; the production build without a
@@ -696,15 +699,17 @@ another_column_is_refused_and_takes_no_number() {
   is '3|2' "$(in_db "SELECT next_task_number, (SELECT count(*) FROM task_items WHERE project_id = '$mut') FROM projects WHERE id = '$mut'")"
 }
 
-# From each column at or after În lucru, back to Backlog and to Analiză: 409, the task where it was, no history.
-no_task_goes_back_before_in_progress() {
+# From each column at or after În lucru, back to Backlog and to Analiză without a reason: 400 on returnReason
+# (group 32; 409 Task.CannotMoveBack until then), the task where it was, no history.
+no_task_goes_back_without_a_reason() {
   a_board_to_move_on || return 1
   for from in "$mut_InProgress" "$mut_Paused" "$mut_review" "$mut_Done"; do
     new_task_in 'Înapoi' || return 1
     task=$new_task
     moved_to "$task" "$from" 200 || return 1
     for back in "$mut_Backlog" "$mut_analysis"; do
-      code_is 409 Task.CannotMoveBack "$(as "$admin_token" PATCH "/api/tasks/$task/position" "{\"columnId\":\"$back\",\"position\":0}")" || return 1
+      status_is 400 "$(as "$admin_token" PATCH "/api/tasks/$task/position" "{\"columnId\":\"$back\",\"position\":0}")" || return 1
+      is true "$(json "'returnReason' in b.errors")" || return 1
     done
     is "$from|1" "$(in_db "SELECT column_id, (SELECT count(*) FROM task_history_entries WHERE task_id = '$task' AND field = 'ColumnId') FROM task_items WHERE id = '$task'")" || return 1
   done
@@ -722,13 +727,15 @@ it_goes_forward_and_back_to_in_progress() {
   moved_to "$task" "$mut_Paused" 200 && moved_to "$task" "$mut_InProgress" 200 && moved_to "$task" "$mut_review" 200
 }
 
-a_wrong_column_is_said_before_the_409() {
+a_wrong_column_is_said_before_the_reason() {
   a_board_to_move_on || return 1
   new_task_in 'Ordinea' || return 1
   moved_to "$new_task" "$mut_InProgress" 200 || return 1
   other=$(in_db "SELECT id FROM board_columns WHERE project_id <> '$mut' LIMIT 1")
   status_is 400 "$(as "$admin_token" PATCH "/api/tasks/$new_task/position" "{\"columnId\":\"$other\"}")" || return 1
-  status_is 400 "$(as "$admin_token" PATCH "/api/tasks/$new_task/position" "{\"columnId\":\"$mut_Backlog\",\"position\":-1}")"
+  is columnId "$(json "Object.keys(b.errors).join(',')")" || return 1
+  status_is 400 "$(as "$admin_token" PATCH "/api/tasks/$new_task/position" "{\"columnId\":\"$mut_Backlog\",\"position\":-1}")" || return 1
+  is position "$(json "Object.keys(b.errors).join(',')")"
 }
 
 estimate_of() { # estimate_of <task id>: its minutes, empty for none
@@ -904,9 +911,9 @@ task_2() {
   check "the real API in Production makes MUT, with columns of its own before and after În lucru" a_board_to_move_on
   check "a task starts in Backlog, given or not" a_task_starts_in_backlog
   check "any other column is 400 on columnId, the project's own too, and takes no number" another_column_is_refused_and_takes_no_number
-  check "from În lucru or after, never back before it: 409 Task.CannotMoveBack, no history" no_task_goes_back_before_in_progress
+  check "from În lucru or after, back before it only with a reason: 400 on returnReason, no history" no_task_goes_back_without_a_reason
   check "before În lucru both ways, and out of Gata to În lucru, open again" it_goes_forward_and_back_to_in_progress
-  check "a column of another project, or a wrong place, is 400 before the 409" a_wrong_column_is_said_before_the_409
+  check "a column of another project, or a wrong place, is 400 on it before the reason" a_wrong_column_is_said_before_the_reason
   check "În lucru asks a task without an estimate for one, 15 to 60,000, written next to the move" in_progress_asks_for_an_estimate
   check "an estimate sent on another move is ignored" an_estimate_elsewhere_is_ignored
   check "an estimate at creation writes no history, and the task enters În lucru without another" an_estimate_at_creation_writes_no_history
@@ -1328,8 +1335,7 @@ the_fixed_columns_wear_their_kind() {
     in_file 'class="material-symbols-outlined kind-icon" aria-hidden="true"' "$board/board-column.ts" &&
     in_file "@if (canManageColumns() && column().kind === 'Custom')" "$board/board-column.ts" &&
     in_file "[canCreate]=\"store.canCreate() && column.kind === 'Backlog'\"" "$board/board-page.html" &&
-    in_file '[cdkDropListEnterPredicate]="accepts"' "$board/board-column.ts" &&
-    in_file 'Un task început nu se mai întoarce înainte de «În lucru».' "$board/board-page.ts"
+    in_file 'const reason = await this.questions.returnReason(task.key, column.name);' "$board/board-page.ts"
 }
 
 the_board_specs_pass() {
@@ -1339,10 +1345,9 @@ the_board_specs_pass() {
     'offers "+ Task" in Backlog only' \
     'moves a column of its own only between Backlog and Gata' \
     'offers to delete only an empty column of its own, and asks first' \
-    'keeps a started card out of the columns before În lucru while it is dragged' \
-    'puts a started card let go before În lucru back where it was, saying why' \
-    'says why when the CDK hands back a started card let go over Analiză' \
-    'stops a started card at În lucru from the keyboard' || return 1
+    'lets a started card into every column while it is dragged' \
+    'moves a started card between the columns from În lucru on, and an unstarted one before it' \
+    'takes a started card past În lucru to the left from the keyboard' || return 1
   specs_pass 'src/app/features/board/*.spec.ts' 94
 }
 
@@ -1436,7 +1441,7 @@ the_panel_is_as_the_spec_says() {
     in_file 'Se numără acum, în programul de lucru.' "$tasks_web/task-panel.html" &&
     in_file 'din {{ formatHoursMinutes(task.estimatedMinutes) }} estimate' "$tasks_web/task-panel.html" &&
     in_file 'Motivul pauzei</dt>' "$tasks_web/task-panel.html" &&
-    in_file '[disabled]="goesBack(task, column)"' "$tasks_web/task-panel.html" &&
+    in_file 'const reason = await this.questions.returnReason(task.key, column.name);' "$tasks_web/task-panel.ts" &&
     in_file 'await this.questions.estimate(task.key)' "$tasks_web/task-panel.ts" &&
     in_file 'await this.questions.pauseReason(task.key)' "$tasks_web/task-panel.ts" &&
     in_file 'matTooltip="Reîncarcă"' "$app/shared/ui/refresh-button.ts" &&
@@ -1454,7 +1459,7 @@ the_panel_specs_pass() {
     'asks for an estimate before a task without one goes into În lucru, and moves with it' \
     'puts the select back, asking the API nothing, when the estimate is turned down' \
     'asks why before a pause, and shows the reason under Stare' \
-    'turns off the columns before În lucru for a started task' \
+    'leaves every column on for a started task, and asks why it goes back before În lucru' \
     'edits the estimate in place: Enter saves it in minutes, with a comma' \
     'refuses an estimate out of limits under its field, and Esc goes back without closing' \
     'shows the time worked, counting now in În lucru, against the estimate, danger once over' \
@@ -2221,7 +2226,7 @@ the_reserved_name_is_said_under_the_field() {
 
 the_column_with_tasks_says_why() {
   in_file 'Coloana «${column.name}:column:» are task-uri' "$board/board-page.ts" &&
-    in_file 'O coloană cu task-uri nu poate trece peste «În lucru», pentru că un task început nu se mai întoarce înaintea ei. Mută întâi task-urile în altă coloană.' "$board/board-page.ts" &&
+    in_file 'O coloană cu task-uri nu poate trece peste «În lucru»: task-urile ei ar trece dincolo fără estimarea sau motivul pe care le cere mutarea. Mută întâi task-urile în altă coloană.' "$board/board-page.ts" &&
     in_file 'Am înțeles' "$board/board-page.ts" &&
     in_file "{ context: handledHere('Column.CrossesInProgress') }," "$board/board-api.ts" &&
     in_file '@if (!request.tellOnly) {' "$app/shared/ui/confirm-dialog.ts" &&

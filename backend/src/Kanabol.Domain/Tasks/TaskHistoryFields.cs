@@ -19,4 +19,7 @@ public static class TaskHistoryFields
 
     /// <summary>The reason a task entered În pauză with, written next to that move (group 22).</summary>
     public const string PauseReason = nameof(TaskItem.PauseReason);
+
+    /// <summary>The reason a task went back before În lucru with, written next to that move (group 32).</summary>
+    public const string ReturnReason = nameof(TaskItem.ReturnReason);
 }

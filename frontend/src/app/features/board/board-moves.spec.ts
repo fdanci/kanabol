@@ -1,4 +1,11 @@
-import { cardsIn, crossesInProgress, moveCard, placeAmong, placeColumn } from './board-moves';
+import {
+  cardsIn,
+  crossesInProgress,
+  goesBack,
+  moveCard,
+  placeAmong,
+  placeColumn,
+} from './board-moves';
 import { COLUMNS, OWN_COLUMNS, aBoard, aCard, titlesByColumn } from './board-testing';
 import { BoardTaskDto } from './models';
 
@@ -83,6 +90,16 @@ describe('board moves', () => {
       expect(reordered.pauseReason).toBe('Aștept clientul');
     });
 
+    // Group 32: the return's reason as well, which a reorder keeps.
+    it('forgets the return reason of a card leaving its column, and keeps it in a reorder', () => {
+      tasks.push(aCard('KAN-6', 'c1', 3, { title: 'R', returnReason: 'Mai târziu' }));
+
+      expect(moved('R', 'c1', 0).find((task) => task.title === 'R')!.returnReason).toBe(
+        'Mai târziu',
+      );
+      expect(moved('R', 'c2', 0).find((task) => task.title === 'R')!.returnReason).toBeNull();
+    });
+
     it('changes nothing for a card or a column it does not know, nor the list it was given', () => {
       const before = structuredClone(tasks);
 
@@ -149,6 +166,31 @@ describe('board moves', () => {
       expect(crossesInProgress(OWN_COLUMNS, 'c4', 2)).toBe(true);
       expect(crossesInProgress(OWN_COLUMNS, 'c6', 3)).toBe(false);
       expect(crossesInProgress(OWN_COLUMNS, 'c4', 1)).toBe(false);
+    });
+  });
+
+  // docs/SPEC.md §4.4 (group 32): from În lucru or a column after it to one before it is a return, which asks why.
+  describe('goesBack', () => {
+    it.each([
+      ['c2', 'c1'],
+      ['c2', 'c4'],
+      ['c5', 'c1'],
+      ['c6', 'c4'],
+      ['c3', 'c1'],
+    ])('is a return from %s to %s', (from, to) => {
+      expect(goesBack(OWN_COLUMNS, from, to)).toBe(true);
+    });
+
+    it.each([
+      ['c1', 'c4'],
+      ['c4', 'c1'],
+      ['c1', 'c2'],
+      ['c2', 'c5'],
+      ['c3', 'c2'],
+      ['c2', 'c2'],
+      ['c2', 'c9'],
+    ])('is no return from %s to %s', (from, to) => {
+      expect(goesBack(OWN_COLUMNS, from, to)).toBe(false);
     });
   });
 });

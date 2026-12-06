@@ -6,6 +6,7 @@ using Kanabol.Application.Features.Tasks;
 using Kanabol.Application.Features.Tasks.Commands.ArchiveTask;
 using Kanabol.Application.Features.Tasks.Commands.MoveTask;
 using Kanabol.Application.Features.Tasks.Commands.RestoreTask;
+using Kanabol.Application.Features.Tasks.Queries.GetArchivedTasks;
 using Kanabol.Application.Features.Tasks.Queries.GetBoard;
 using Kanabol.Application.Features.Tasks.Queries.GetMyTasks;
 using Kanabol.Application.Features.Tasks.Queries.GetProjectTasks;
@@ -160,6 +161,48 @@ public sealed class WorkedTimeHandlerTests(PostgresFixture postgres) : TaskHandl
         var restored = (await Handle<RestoreTaskCommand, TaskItemDto>(new RestoreTaskCommand(task.Id))).Value;
 
         restored.Should().BeEquivalentTo(new { IsWorking = false, WorkedSeconds = 0L, PauseReason = "Aștept clientul" });
+    }
+
+    // Group 32: back in Backlog from În lucru, the counter stops and the estimate stays; the next entry into
+    // În lucru asks for no estimate and the counter goes on. 14:00 to 15:00, in Backlog until 16:00, back until 16:30.
+    [Fact]
+    public async Task Move_BackToBacklogFromInProgress_StopsTheCounterAndKeepsTheEstimate_AndTheNextEntryGoesOn()
+    {
+        var (_, project, task) = await ATask();
+        await Move(task.Id, Kind(project, ColumnKind.InProgress));
+        At(Now.AddHours(1));
+
+        var back = await Handle<MoveTaskCommand, TaskItemDto>(
+            new MoveTaskCommand(task.Id, Kind(project, ColumnKind.Backlog).Id, null, ReturnReason: "Clientul a schimbat cerința"));
+
+        back.Value.Should().BeEquivalentTo(new { IsWorking = false, WorkedSeconds = 3600L, EstimatedMinutes = 240, ReturnReason = "Clientul a schimbat cerința" });
+        At(Now.AddHours(2));
+        var again = await Handle<MoveTaskCommand, TaskItemDto>(new MoveTaskCommand(task.Id, Kind(project, ColumnKind.InProgress).Id, null));
+        again.Value.Should().BeEquivalentTo(new { IsWorking = true, WorkedSeconds = 3600L, ReturnReason = (string?)null });
+        At(Now.AddHours(2.5));
+        (await Read(task.Id)).Value.WorkedSeconds.Should().Be(5400);
+        (await Stored(task.Id))!.History.Count(entry => entry.Field == "EstimatedMinutes").Should().Be(1);
+    }
+
+    // Group 32: the reason is on the board's card and in the column Arhivate, and a restore brings it back.
+    [Fact]
+    public async Task ATaskBackInBacklog_KeepsItsReasonOnTheBoard_ArchivedAndRestored()
+    {
+        var (_, project, task) = await ATask();
+        await Move(task.Id, Kind(project, ColumnKind.Done));
+        (await Handle<MoveTaskCommand, TaskItemDto>(
+            new MoveTaskCommand(task.Id, Kind(project, ColumnKind.Backlog).Id, null, ReturnReason: "Mai târziu"))).IsSuccess.Should().BeTrue();
+
+        var board = (await Ask<GetBoardQuery, BoardDto>(new GetBoardQuery(project.Id))).Value;
+        board.Tasks.Single(card => card.Id == task.Id).Should().BeEquivalentTo(new { ReturnReason = "Mai târziu", PauseReason = (string?)null, CompletedAt = (DateTimeOffset?)null });
+        (await Handle<ArchiveTaskCommand, Unit>(new ArchiveTaskCommand(task.Id))).IsSuccess.Should().BeTrue();
+        HoldsInToken(Permissions.TasksArchive);
+        var archived = (await Ask<GetArchivedTasksQuery, Page<ArchivedTaskDto>>(new GetArchivedTasksQuery(project.Id))).Value;
+        archived.Items.Single().ReturnReason.Should().Be("Mai târziu");
+
+        var restored = (await Handle<RestoreTaskCommand, TaskItemDto>(new RestoreTaskCommand(task.Id))).Value;
+
+        restored.Should().BeEquivalentTo(new { ColumnName = "Backlog", ReturnReason = "Mai târziu" });
     }
 
     // SPEC section 4.4: an open interval is counted with the schedule of the moment it's read, accepted so. The
