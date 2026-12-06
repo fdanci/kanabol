@@ -1881,7 +1881,7 @@ the_backend_notes_are_up_to_date() {
 the_frontend_notes_are_up_to_date() {
   notes_say "$frontend_notes" '`cdkDropListEnterPredicate`' '`MoveQuestions`' '`EstimateSheet`' '`PauseSheet`' '`kb-archived-column`' \
     '`kb.board.archived`' '`kb-refresh-button`' '`SettingsPage`' '`ReportsStore.workTime`' '`scripts/check-columns.sh 5`' \
-    'is 707 kB after group 22' || return 1
+    '707 kB after groups 22 and 23' || return 1
   lacks 'isDone|LastColumn|Marchează ca terminată|is 706 kB' "$frontend_notes"
 }
 
@@ -2304,7 +2304,7 @@ the_notes_say_group_23() {
     '`archivedCount`' '7 (group 23)' &&
     notes_say "$frontend_notes" '`scripts/check-columns.sh 7`' 'For `canManageColumns`' '"Tragerea coloanelor"' \
     '`div.cards-group`' '`Confirmation.tell`' 'So does `ColumnsChanged`' '`BoardStore.archivedCount`' \
-    '`formatWorkDuration`' 'no `aria-label`, so the name read holds what is seen' 'after group 23' &&
+    '`formatWorkDuration`' 'no `aria-label`, so the name read holds what is seen' '707 kB after groups 22 and 23' &&
     lacks 'For `canManage` \(an owner|their full names in `aria-label`' "$frontend_notes"
 }
 
