@@ -16,8 +16,9 @@
 #      byte for byte and the API still saves new ones; restore.sh --yes fills a new stack whose database
 #      and volume are empty. Since group 25 (docs/SPEC.md §19.1): the dump holds pgvector and a task's
 #      vector, which goes back exactly, in both stacks; and a backup as one from before pgvector (no
-#      extension, no task_embeddings, whose foreign key points at task_items) goes back whole over a
-#      database with vectors, which the API then migrates again. Docker.
+#      extension, no task_embeddings, whose foreign key points at task_items, and since group 32 no
+#      task_items.return_reason) goes back whole over a database with vectors, which the API then migrates
+#      again. Docker.
 #   2  release.sh on a clean clone as the server has it after git pull (main, origin/main on it): it
 #      refuses a version not vX.Y.Z, changes git doesn't have (tracked or not), another branch, a commit
 #      origin/main lacks, a tag of that version on another commit and a missing .env, each before
@@ -586,15 +587,30 @@ older_backup_is_there() {
   status=$?
   in_probe "$run_id-a" up -d --wait api >/dev/null 2>&1
   [ "$status" -eq 0 ] || return 1
-  # The migrations from AddVectorExtension on are group 25's and the chat's: the extension and their tables.
+  # The migrations from AddVectorExtension on are group 25's and the chat's, the extension and their tables,
+  # and group 32's AddTaskReturnReason, task_items.return_reason. Each goes with its history row, or the API's
+  # start would make it again over what is there: a migration not undone here stops the check by name.
   first=$(probe_sql "$run_id-a" "select min(migration_id) from \"__EFMigrationsHistory\"
     where migration_id like '%_AddVectorExtension'" kanabol_older)
   [ -n "$first" ] || {
     echo "no AddVectorExtension migration in the history"
     return 1
   }
+  undone=' AddVectorExtension AddTaskEmbeddings AddEmbeddingCalls AddChatCalls AddChatConversations AddCallCosts '
+  undone="$undone"'AddQuestionCosts AddChatCallCacheTokens AddChatModels AddCommentAndFileEmbeddings AddTaskReturnReason '
+  for migration in $(probe_sql "$run_id-a" "select migration_id from \"__EFMigrationsHistory\"
+    where migration_id >= '$first' order by 1" kanabol_older); do
+    case "$undone" in
+      *" ${migration#*_} "*) ;;
+      *)
+        echo "$migration isn't undone in the older backup: drop what it makes, then name it in undone"
+        return 1
+        ;;
+    esac
+  done
   in_probe "$run_id-a" exec -T postgres psql -X -q -U kanabol -d kanabol_older -v ON_ERROR_STOP=1 \
     -c 'drop table task_embeddings, attachment_texts, embedding_calls, chat_calls, chat_questions, chat_conversations, chat_settings' -c 'drop extension vector' \
+    -c 'alter table task_items drop column return_reason' \
     -c "delete from \"__EFMigrationsHistory\" where migration_id >= '$first'" >/dev/null || return 1
   in_probe "$run_id-a" exec -T -u postgres postgres pg_dump -Fc -U kanabol -d kanabol_older >"$older/db.dump" || return 1
   probe_sql "$run_id-a" 'drop database kanabol_older' postgres >/dev/null || return 1
@@ -613,10 +629,13 @@ older_backup_goes_back() {
   set_url "$run_id-a"
 }
 
-# The API migrated it again at start: the extension and its tables are back, empty, the rest as in the backup.
+# The API migrated it again at start: the extension and its tables are back, empty, task_items.return_reason too,
+# the rest as in the backup.
 older_backup_is_whole() {
   is 0 "$(probe_sql "$run_id-a" "select count(*) from task_embeddings")" || return 1
   is 0.8.7 "$(probe_sql "$run_id-a" "select extversion from pg_extension where extname = 'vector'")" || return 1
+  is 1 "$(probe_sql "$run_id-a" "select count(*) from information_schema.columns
+    where table_name = 'task_items' and column_name = 'return_reason'")" || return 1
   login "$admin_email" "$admin_password" || return 1
   status=$(as "$token" GET '/api/projects?includeArchived=true&pageSize=100')
   status_is 200 "$status" && grep -q '"key":"BKP"' "$scratch/body"
