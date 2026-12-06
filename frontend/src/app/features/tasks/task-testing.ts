@@ -27,6 +27,7 @@ export function aTask(extra: Partial<TaskItemDto> = {}): TaskItemDto {
     columnName: 'De făcut',
     position: 0,
     pauseReason: null,
+    returnReason: null,
     workedSeconds: 0,
     isWorking: false,
     completedAt: null,

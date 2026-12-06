@@ -67,7 +67,11 @@ describe('BoardPage', () => {
     tell: ReturnType<typeof vi.fn>;
     discardChanges: ReturnType<typeof vi.fn>;
   };
-  let questions: { estimate: ReturnType<typeof vi.fn>; pauseReason: ReturnType<typeof vi.fn> };
+  let questions: {
+    estimate: ReturnType<typeof vi.fn>;
+    pauseReason: ReturnType<typeof vi.fn>;
+    returnReason: ReturnType<typeof vi.fn>;
+  };
   let harness: RouterTestingHarness;
 
   beforeEach(() => {
@@ -97,6 +101,7 @@ describe('BoardPage', () => {
     questions = {
       estimate: vi.fn(() => Promise.resolve(60)),
       pauseReason: vi.fn(() => Promise.resolve('Aștept clientul')),
+      returnReason: vi.fn(() => Promise.resolve('Clientul a schimbat cerința')),
     };
 
     TestBed.configureTestingModule({
@@ -661,7 +666,6 @@ describe('BoardPage', () => {
   describe('the columns', () => {
     /** The items' icons, whose ligatures the harness reads as words. */
     const ICONS = /^(edit|arrow_back|arrow_forward|delete)\s*/;
-    const NO_GOING_BACK = 'Un task început nu se mai întoarce înainte de «În lucru».';
 
     beforeEach(() => {
       board.columns = OWN_COLUMNS.map((found) => ({ ...found }));
@@ -698,13 +702,6 @@ describe('BoardPage', () => {
       );
       await menu.close();
       return found;
-    }
-
-    function columnOf(id: string): BoardColumn {
-      return harness.fixture.debugElement
-        .queryAll(By.directive(BoardColumn))
-        .map((found) => found.componentInstance as BoardColumn)
-        .find((found) => found.column().id === id)!;
     }
 
     afterEach(() => {
@@ -1106,7 +1103,7 @@ describe('BoardPage', () => {
       const HAS_TASKS = (name: string) => ({
         title: `Coloana «${name}» are task-uri`,
         message:
-          'O coloană cu task-uri nu poate trece peste «În lucru», pentru că un task început nu se mai întoarce înaintea ei. Mută întâi task-urile în altă coloană.',
+          'O coloană cu task-uri nu poate trece peste «În lucru»: task-urile ei ar trece dincolo fără estimarea sau motivul pe care le cere mutarea. Mută întâi task-urile în altă coloană.',
         confirmLabel: 'Am înțeles',
         icon: 'info',
       });
@@ -1189,8 +1186,9 @@ describe('BoardPage', () => {
       expect(api['deleteColumn']).not.toHaveBeenCalled();
     });
 
-    // docs/UI_UX_SPEC.md §7.4, "Înapoi": a card from În lucru on doesn't enter Backlog, nor Analiză before În lucru.
-    it('keeps a started card out of the columns before În lucru while it is dragged', async () => {
+    // docs/UI_UX_SPEC.md §7.4, "Înapoi" (group 32): every column takes a started card, Backlog and Analiză too,
+    // which then ask why ("what a move asks first").
+    it('lets a started card into every column while it is dragged', async () => {
       await visit();
 
       // The cards' lists: the board itself is the columns' (group 23).
@@ -1202,55 +1200,14 @@ describe('BoardPage', () => {
           return `${list.data.name} ${list.enterPredicate(drag, list) ? 'yes' : 'no'}`;
         });
       expect(takes('C')).toEqual([
-        'Backlog no',
-        'Analiză no',
+        'Backlog yes',
+        'Analiză yes',
         'În lucru yes',
         'În pauză yes',
         'Review yes',
         'Gata yes',
       ]);
-      expect(takes('E')).toContain('Backlog no');
-      expect(takes('A').every((line) => line.endsWith('yes'))).toBe(true);
-    });
-
-    it('puts a started card let go before În lucru back where it was, saying why', async () => {
-      await visit();
-
-      drop(task('C'), 'c2', 'c1', 0, 0);
-      await settle();
-
-      expect(api['move']).not.toHaveBeenCalled();
-      expect(shown()).toBe('A | B | C | D |  | E');
-      expect(snackbar.show).toHaveBeenCalledWith(NO_GOING_BACK);
-    });
-
-    // The CDK hands a card a column refused back to its own, with the point it was let go at.
-    it('says why when the CDK hands back a started card let go over Analiză', async () => {
-      await visit();
-      const analysis = column('Analiză');
-      Object.defineProperty(document, 'elementFromPoint', {
-        configurable: true,
-        value: (): Element | null => analysis.querySelector('.cards'),
-      });
-
-      try {
-        const source = columnOf('c2');
-        source.dropped.emit({
-          item: { data: task('C') },
-          container: { data: source.column() },
-          previousContainer: { data: source.column() },
-          previousIndex: 0,
-          currentIndex: 0,
-          isPointerOverContainer: false,
-          dropPoint: { x: 40, y: 200 },
-        } as unknown as CdkDragDrop<BoardColumnDto, BoardColumnDto, BoardTaskDto>);
-        await settle();
-      } finally {
-        Reflect.deleteProperty(document, 'elementFromPoint');
-      }
-
-      expect(api['move']).not.toHaveBeenCalled();
-      expect(snackbar.show).toHaveBeenCalledWith(NO_GOING_BACK);
+      expect(takes('E').every((line) => line.endsWith('yes'))).toBe(true);
     });
 
     it('moves a started card between the columns from În lucru on, and an unstarted one before it', async () => {
@@ -1266,7 +1223,7 @@ describe('BoardPage', () => {
       expect(snackbar.show).not.toHaveBeenCalled();
     });
 
-    it('stops a started card at În lucru from the keyboard', async () => {
+    it('takes a started card past În lucru to the left from the keyboard', async () => {
       await visit();
       const press = async (title: string, key: string) => {
         card(title).dispatchEvent(
@@ -1278,8 +1235,7 @@ describe('BoardPage', () => {
       await press('C', ' ');
       await press('C', 'ArrowLeft');
 
-      expect(String(announcer.announce.mock.lastCall?.[0])).toBe(NO_GOING_BACK);
-      expect(shown()).toBe('A | B | C | D |  | E');
+      expect(String(announcer.announce.mock.lastCall?.[0])).toBe('«Analiză», poziția 1 din 2');
       await press('C', 'Escape');
       expect(api['move']).not.toHaveBeenCalled();
     });
@@ -1397,6 +1353,101 @@ describe('BoardPage', () => {
 
       expect(questions.pauseReason).not.toHaveBeenCalled();
       expect(api['move']).toHaveBeenCalledWith('id-KAN-6', 'c5', 0);
+    });
+
+    // docs/UI_UX_SPEC.md §7.4, "Înapoi" (group 32): back before În lucru, from it or a column after it.
+    it('asks why a started card goes back to Backlog, sends it with the move and shows it on the card', async () => {
+      await visit();
+
+      drop(task('C'), 'c2', 'c1', 0, 0);
+      await settle();
+
+      expect(questions.returnReason).toHaveBeenCalledWith('KAN-3', 'Backlog');
+      expect(questions.estimate).not.toHaveBeenCalled();
+      expect(api['move']).toHaveBeenCalledWith('id-KAN-3', 'c1', 0, {
+        returnReason: 'Clientul a schimbat cerința',
+      });
+      expect(shown()).toBe('C A |  |  | D F |  | E');
+      const back = card('C');
+      expect(
+        back.querySelector('.reason.returned .material-symbols-outlined')?.textContent.trim(),
+      ).toBe('undo');
+      expect(back.querySelector('.reason-text')?.textContent.trim()).toBe(
+        'Clientul a schimbat cerința',
+      );
+      expect(back.getAttribute('aria-label')).toBe(
+        'KAN-3 C. Motivul întoarcerii: Clientul a schimbat cerința',
+      );
+      expect(
+        harness.fixture.debugElement
+          .query(By.css('[data-task-id="id-KAN-3"] .reason'))
+          .injector.get(MatTooltip).message,
+      ).toBe('Clientul a schimbat cerința');
+      expect(back.querySelector('.worked')?.textContent.trim()).toBe('timer 2 h 10 min / 4 h');
+      expect(back.querySelector('.timer')?.classList).not.toContain('working');
+    });
+
+    it('asks from Gata too, for a column of the project before În lucru, the card no longer done', async () => {
+      await visit();
+
+      drop(task('E'), 'c3', 'c4', 0, 0);
+      await settle();
+
+      expect(questions.returnReason).toHaveBeenCalledWith('KAN-5', 'Analiză');
+      expect(api['move']).toHaveBeenCalledWith('id-KAN-5', 'c4', 0, {
+        returnReason: 'Clientul a schimbat cerința',
+      });
+      expect(shown()).toBe('A | E | C | D F |  | ');
+      expect(card('E').querySelector('.reason-text')?.textContent.trim()).toBe(
+        'Clientul a schimbat cerința',
+      );
+    });
+
+    it('puts the card back and asks the API nothing when the return is turned down', async () => {
+      questions.returnReason.mockReturnValue(Promise.resolve(null));
+      await visit();
+
+      drop(task('C'), 'c2', 'c1', 0, 0);
+      await settle();
+
+      expect(api['move']).not.toHaveBeenCalled();
+      expect(shown()).toBe('A |  | C | D F |  | E');
+      expect(card('C').querySelector('.reason')).toBeNull();
+    });
+
+    it('asks from the keyboard too, for the column the card is let go in', async () => {
+      await visit();
+
+      await press('C', ' ');
+      await press('C', 'ArrowLeft');
+      await press('C', 'ArrowLeft');
+      await press('C', ' ');
+      await settle();
+
+      expect(questions.returnReason).toHaveBeenCalledWith('KAN-3', 'Backlog');
+      expect(api['move']).toHaveBeenCalledWith('id-KAN-3', 'c1', 0, {
+        returnReason: 'Clientul a schimbat cerința',
+      });
+      expect(String(announcer.announce.mock.lastCall?.[0])).toBe(
+        'Mutat în «Backlog», poziția 1 din 2',
+      );
+    });
+
+    it('keeps the reason of a card that went back while it is reordered, and forgets it when it moves on, asking nothing', async () => {
+      board.tasks[0] = aCard('KAN-1', 'c1', 0, { title: 'A', returnReason: 'Mai târziu' });
+      board.tasks.push(aCard('KAN-7', 'c1', 1, { title: 'G' }));
+      await visit();
+
+      drop(task('A'), 'c1', 'c1', 0, 1);
+      await settle();
+      expect(card('A').querySelector('.reason-text')?.textContent.trim()).toBe('Mai târziu');
+      drop(task('A'), 'c1', 'c4', 1, 0);
+      await settle();
+
+      expect(questions.returnReason).not.toHaveBeenCalled();
+      expect(api['move']).toHaveBeenCalledWith('id-KAN-1', 'c1', 1);
+      expect(api['move']).toHaveBeenCalledWith('id-KAN-1', 'c4', 0);
+      expect(card('A').querySelector('.reason')).toBeNull();
     });
 
     it('puts the card back and asks the API nothing when the sheet is turned down', async () => {
@@ -1629,6 +1680,18 @@ describe('BoardPage', () => {
         'arhivat acum 3 zile',
       );
       expect(cards[0].querySelector('kb-deadline-chip')).toBeNull();
+    });
+
+    // docs/UI_UX_SPEC.md §7.4 (group 32): the tasks keep their reasons, which their cards here don't show.
+    it('shows neither a pause nor a return reason on its cards', async () => {
+      archivedCards = [
+        anArchivedCard('KAN-9', 'c5', 'În pauză', { pauseReason: 'Aștept clientul' }),
+        anArchivedCard('KAN-8', 'c1', 'Backlog', { returnReason: 'Mai târziu' }),
+      ];
+      const column = await opened();
+
+      expect(column.querySelectorAll('kb-task-card')).toHaveLength(2);
+      expect(column.querySelector('kb-task-card .reason')).toBeNull();
     });
 
     it('reads 50 at a time, with Încarcă mai multe at the end', async () => {

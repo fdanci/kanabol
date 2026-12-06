@@ -82,8 +82,6 @@
             [canDelete]="canDelete(column)"
             [canMoveLeft]="canMoveLeft(column)"
             [canMoveRight]="canMoveRight(column)"
-            [beforeInProgress]="beforeInProgress(column)"
-            [startedColumnIds]="startedColumnIds()"
             (renamed)="renameColumn(column, $event, columnView)"
             (moved)="moveColumn(column, $event)"
             (deleted)="deleteColumn(column)"

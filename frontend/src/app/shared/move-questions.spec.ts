@@ -8,7 +8,10 @@ import { MoveQuestions } from './move-questions';
 @Component({ changeDetection: ChangeDetectionStrategy.OnPush, template: '' })
 class Page {}
 
-/** docs/UI_UX_SPEC.md §7.4: the estimate's sheet and the pause's, which the board and the task's panel ask. */
+/**
+ * docs/UI_UX_SPEC.md §7.4: the estimate's sheet, the pause's and the return's (group 32), which the board and the
+ * task's panel ask.
+ */
 describe('MoveQuestions', () => {
   async function opened<T>(ask: (questions: MoveQuestions) => Promise<T>) {
     const answer = ask(TestBed.inject(MoveQuestions));
@@ -143,6 +146,73 @@ describe('MoveQuestions', () => {
 
     it('answers null on Renunță', async () => {
       const { answer, sheet } = await opened((questions) => questions.pauseReason('KAN-12'));
+
+      await press(sheet, 'Renunță');
+
+      expect(await answer).toBeNull();
+    });
+  });
+
+  describe('the return (group 32)', () => {
+    it('asks why, naming the column, with the characters counted, the help, Renunță and Întoarce', async () => {
+      const { sheet, element, fixture } = await opened((questions) =>
+        questions.returnReason('KAN-12', 'Backlog'),
+      );
+
+      await type(element, 'Clientul a schimbat cerința', fixture);
+
+      expect(element.querySelector('h2')?.textContent.trim()).toBe(
+        'De ce întorci «KAN-12» în «Backlog»?',
+      );
+      expect(element.querySelector('label')?.textContent.trim()).toBe('Motiv');
+      expect(element.querySelector('input')?.getAttribute('maxlength')).toBe('500');
+      expect(element.querySelector('.count')?.textContent.trim()).toBe('27/500');
+      expect(element.querySelector('#kb-return-help')?.textContent.trim()).toBe(
+        'Timpul lucrat și estimarea rămân.',
+      );
+      expect(element.querySelector('input')?.getAttribute('aria-describedby')).toBe(
+        'kb-return-count kb-return-help',
+      );
+      expect(
+        await Promise.all(
+          (await sheet.getAllHarnesses(MatButtonHarness)).map((button) => button.getText()),
+        ),
+      ).toEqual(['Renunță', 'Întoarce']);
+      expect(await (await sheet.host()).getAttribute('aria-labelledby')).toBe('kb-sheet-title');
+    });
+
+    it('answers the reason, trimmed', async () => {
+      const { answer, sheet, element, fixture } = await opened((questions) =>
+        questions.returnReason('KAN-12', 'Analiză'),
+      );
+
+      await type(element, '  Mai târziu ', fixture);
+      await press(sheet, 'Întoarce');
+
+      expect(await answer).toBe('Mai târziu');
+    });
+
+    it('refuses an empty reason, said under the field', async () => {
+      const { sheet, element, fixture } = await opened((questions) =>
+        questions.returnReason('KAN-12', 'Backlog'),
+      );
+
+      await type(element, '   ', fixture);
+      await press(sheet, 'Întoarce');
+
+      expect(element.querySelector('.kb-field-error')?.textContent.trim()).toBe(
+        'Scrie motivul întoarcerii.',
+      );
+      expect(element.querySelector('input')?.getAttribute('aria-describedby')).toBe(
+        'kb-return-error kb-return-count kb-return-help',
+      );
+      expect(document.querySelector('kb-return-sheet')).not.toBeNull();
+    });
+
+    it('answers null on Renunță', async () => {
+      const { answer, sheet } = await opened((questions) =>
+        questions.returnReason('KAN-12', 'Backlog'),
+      );
 
       await press(sheet, 'Renunță');
 

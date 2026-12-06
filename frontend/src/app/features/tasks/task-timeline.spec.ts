@@ -151,11 +151,13 @@ describe('TaskTimeline', () => {
     expect(text(fixture.nativeElement as HTMLElement)).not.toContain('Veche');
   });
 
-  // docs/UI_UX_SPEC.md §7.5 (group 22): a first estimate, a change of it, and a pause with its reason.
-  it('writes a first estimate, a change of it and a pause with its reason', async () => {
+  // docs/UI_UX_SPEC.md §7.5 (groups 22 and 32): a first estimate, a change of it, a pause with its reason,
+  // and a return before În lucru with its own.
+  it('writes a first estimate, a change of it, a pause and a return with their reasons', async () => {
     api.history.mockReturnValueOnce(
       of(
         pageOf([
+          anEntry({ id: 'h4', field: 'ReturnReason', newValue: 'Clientul a schimbat cerința' }),
           anEntry({ id: 'h3', field: 'PauseReason', newValue: 'Aștept răspunsul clientului' }),
           anEntry({ id: 'h2', field: 'EstimatedMinutes', oldValue: '240', newValue: '360' }),
           anEntry({ id: 'h1', field: 'EstimatedMinutes', newValue: '240' }),
@@ -166,6 +168,7 @@ describe('TaskTimeline', () => {
     await shown();
 
     expect(entries().map((entry) => text(entry.querySelector('.what')!))).toEqual([
+      'a întors task-ul: «Clientul a schimbat cerința»',
       'a pus task-ul pe pauză: «Aștept răspunsul clientului»',
       'a schimbat Estimarea: 4 h → 6 h',
       'a estimat task-ul la 4 h',

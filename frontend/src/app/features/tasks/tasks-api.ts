@@ -164,14 +164,14 @@ export class TasksApi {
   }
 
   /**
-   * Without a position the task goes last in the column. Into În lucru without an estimate, or into În pauză,
-   * with what the move asked for (docs/SPEC.md §4.4).
+   * Without a position the task goes last in the column. Into În lucru without an estimate, into În pauză, or
+   * back before În lucru (group 32), with what the move asked for (docs/SPEC.md §4.4).
    */
   move(
     id: string,
     columnId: string,
     position?: number,
-    answers: { estimatedMinutes?: number; pauseReason?: string } = {},
+    answers: { estimatedMinutes?: number; pauseReason?: string; returnReason?: string } = {},
   ): Observable<TaskItemDto> {
     return this.api.patch<TaskItemDto>(`/tasks/${id}/position`, { columnId, position, ...answers });
   }

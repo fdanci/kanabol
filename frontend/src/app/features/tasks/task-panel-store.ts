@@ -121,7 +121,7 @@ export class TaskPanelStore {
   /** From the panel a task goes last in the column chosen, with what the move asked for. */
   move(
     columnId: string,
-    answers: { estimatedMinutes?: number; pauseReason?: string } = {},
+    answers: { estimatedMinutes?: number; pauseReason?: string; returnReason?: string } = {},
   ): Promise<ChangeOutcome> {
     return this.change((id) => this.api.move(id, columnId, undefined, answers));
   }

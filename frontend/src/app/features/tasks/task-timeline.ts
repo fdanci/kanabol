@@ -75,6 +75,9 @@ import { TaskTimelineStore } from './task-timeline-store';
                           >a pus task-ul pe pauză: «{{ line.change }}»</ng-container
                         >
                       }
+                      @case ('returned') {
+                        <ng-container i18n>a întors task-ul: «{{ line.change }}»</ng-container>
+                      }
                       @default {
                         <ng-container i18n
                           >a schimbat <em>{{ line.field }}</em

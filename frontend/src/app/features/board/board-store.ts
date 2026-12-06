@@ -16,7 +16,7 @@ import { ProjectMessage, TaskMessage, TaskMovedMessage } from '../../core/realti
 import { Realtime } from '../../core/realtime/realtime';
 import { problemIn } from '../../shared/models/problem-details';
 import { BoardApi } from './board-api';
-import { cardsIn, moveCard, placeColumn } from './board-moves';
+import { cardsIn, goesBack, moveCard, placeColumn } from './board-moves';
 import { BoardColumnDto, BoardDto, BoardMemberDto, BoardTaskDto, MoveAnswers } from './models';
 
 export type BoardState = 'loading' | 'ready' | 'error';
@@ -387,8 +387,8 @@ export class BoardStore {
       return;
     }
     this.pulse(message.taskId);
-    const known = this.board()?.tasks.some((task) => task.id === message.taskId) ?? false;
-    if (!known || this.held || this.moving > 0 || untracked(this.loaded.isLoading)) {
+    const before = this.board()?.tasks.find((task) => task.id === message.taskId);
+    if (!before || this.held || this.moving > 0 || untracked(this.loaded.isLoading)) {
       this.readAgain();
       return;
     }
@@ -404,8 +404,12 @@ export class BoardStore {
         ),
       );
     });
-    // The message has no reason (docs/SPEC.md §9): a card paused elsewhere comes with the board.
-    if (this.columns().find((column) => column.id === message.columnId)?.kind === 'Paused') {
+    // The message has no reason (docs/SPEC.md §9): a card paused or sent back before În lucru elsewhere
+    // comes with the board (group 32).
+    if (
+      this.columns().find((column) => column.id === message.columnId)?.kind === 'Paused' ||
+      goesBack(this.columns(), before.columnId, message.columnId)
+    ) {
       this.readAgain();
     }
   }
@@ -424,13 +428,12 @@ export class BoardStore {
     this.pulsed.update((pulses) => new Map(pulses).set(taskId, (pulses.get(taskId) ?? 0) + 1));
   }
 
-  /** The moved card as the API now has it: its estimate, whether it works, and its pause's reason. */
   /** The card back in its place, among whatever else moved meanwhile, as it was before its move. */
   private putBack(board: BoardDto, moving: BoardTaskDto): BoardTaskDto[] {
     if (!board.tasks.some((task) => task.id === moving.id)) {
       return board.tasks;
     }
-    const { completedAt, estimatedMinutes, pauseReason, isWorking } = moving;
+    const { completedAt, estimatedMinutes, pauseReason, returnReason, isWorking } = moving;
     return moveCard(
       board.tasks,
       board.columns,
@@ -440,7 +443,7 @@ export class BoardStore {
       new Date(),
     ).map((task) =>
       task.id === moving.id
-        ? { ...task, completedAt, estimatedMinutes, pauseReason, isWorking }
+        ? { ...task, completedAt, estimatedMinutes, pauseReason, returnReason, isWorking }
         : task,
     );
   }
@@ -459,6 +462,7 @@ export class BoardStore {
             estimatedMinutes: answers.estimatedMinutes ?? task.estimatedMinutes,
             isWorking: kind === 'InProgress',
             pauseReason: kind === 'Paused' ? (answers.pauseReason ?? task.pauseReason) : null,
+            returnReason: answers.returnReason ?? null,
           }
         : task,
     );

@@ -44,7 +44,7 @@ import { ARCHIVED_COLUMN, ArchivedColumn } from './archived-column';
 import { ArchivedStore } from './archived-store';
 import { BoardColumn, NewCard } from './board-column';
 import { cardFilter } from './board-filters';
-import { crossesInProgress, placeAmong } from './board-moves';
+import { crossesInProgress, goesBack, placeAmong } from './board-moves';
 import { BoardStore, reservedColumnName } from './board-store';
 import { ArchivedTaskDto, BoardColumnDto, BoardTaskDto, MoveAnswers } from './models';
 
@@ -58,9 +58,6 @@ interface Lifted {
 
 /** docs/UI_UX_SPEC.md §8: a card someone else moved slides to its place in the reordering's time. */
 const MOVE_MS = 200;
-
-/** The API's Task.CannotMoveBack, said before asking it (docs/UI_UX_SPEC.md §7.4). */
-const NO_GOING_BACK = () => $localize`Un task început nu se mai întoarce înainte de «În lucru».`;
 
 const MOVES: Record<string, [columns: number, places: number] | undefined> = {
   ArrowLeft: [-1, 0],
@@ -132,19 +129,6 @@ export class BoardPage {
     this.store.members().filter((member) => member.isActive),
   );
   protected readonly lifted = signal<Lifted | null>(null);
-  /** Where În lucru is on the board: a task there or after it has started (docs/SPEC.md §4.4). */
-  private readonly inProgressPosition = computed(
-    () => this.store.columns().find((column) => column.kind === 'InProgress')?.position ?? 0,
-  );
-  protected readonly startedColumnIds = computed<ReadonlySet<string>>(
-    () =>
-      new Set(
-        this.store
-          .columns()
-          .filter((column) => column.position >= this.inProgressPosition())
-          .map((column) => column.id),
-      ),
-  );
   protected readonly addingColumn = signal(false);
   /** A name the board keeps, under the field (docs/UI_UX_SPEC.md §7.4, group 24). */
   protected readonly newColumnError = signal<string | null>(null);
@@ -268,13 +252,6 @@ export class BoardPage {
     }
     const task = event.item.data;
     const column = event.container.data;
-    // A column before În lucru keeps a started card out, so the CDK hands it back to where it was:
-    // let go over such a column, it says why (docs/UI_UX_SPEC.md §7.4).
-    const under = event.isPointerOverContainer ? null : this.columnUnder(event.dropPoint);
-    if (this.goesBack(task, under ?? column)) {
-      this.snackbar.show(NO_GOING_BACK());
-      return;
-    }
     if (event.previousContainer === event.container && event.previousIndex === event.currentIndex) {
       return;
     }
@@ -339,10 +316,6 @@ export class BoardPage {
 
   protected canMoveRight(column: BoardColumnDto): boolean {
     return column.kind === 'Custom' && column.position < this.store.columns().length - 2;
-  }
-
-  protected beforeInProgress(column: BoardColumnDto): boolean {
-    return column.position < this.inProgressPosition();
   }
 
   /** Saved, the field closes; a name the board keeps leaves it open, the name written and the error under it. */
@@ -420,7 +393,7 @@ export class BoardPage {
   private tellColumnHasTasks(column: BoardColumnDto): Promise<void> {
     return this.confirmation.tell({
       title: $localize`Coloana «${column.name}:column:» are task-uri`,
-      message: $localize`O coloană cu task-uri nu poate trece peste «În lucru», pentru că un task început nu se mai întoarce înaintea ei. Mută întâi task-urile în altă coloană.`,
+      message: $localize`O coloană cu task-uri nu poate trece peste «În lucru»: task-urile ei ar trece dincolo fără estimarea sau motivul pe care le cere mutarea. Mută întâi task-urile în altă coloană.`,
       confirmLabel: $localize`Am înțeles`,
       icon: 'info',
     });
@@ -482,12 +455,6 @@ export class BoardPage {
     const order = this.store.columns();
     const from = order.findIndex((column) => column.id === lifted.columnId);
     const target = order[Math.max(0, Math.min(order.length - 1, from + columns))];
-    const task = this.store.board()?.tasks.find((found) => found.id === lifted.taskId);
-    // A started card stops at În lucru (docs/UI_UX_SPEC.md §7.4).
-    if (task && this.goesBack(task, target)) {
-      void this.announcer.announce(NO_GOING_BACK());
-      return;
-    }
     const others = this.othersIn(target.id, lifted.taskId).length;
     const index = Math.max(0, Math.min(others, lifted.index + places));
     this.lifted.set({ ...lifted, columnId: target.id, index });
@@ -534,7 +501,8 @@ export class BoardPage {
 
   /**
    * What a move asks first (docs/UI_UX_SPEC.md §7.4): an estimate for a task entering În lucru without one,
-   * a reason for every task entering În pauză; nothing for any other move.
+   * a reason for every task entering În pauză, and one for a task going back before În lucru from it or a
+   * column after it (group 32); nothing for any other move.
    */
   private questionsFor(
     task: BoardTaskDto,
@@ -555,24 +523,13 @@ export class BoardPage {
         return reason === null ? null : { pauseReason: reason };
       };
     }
-    return undefined;
-  }
-
-  /** A task in În lucru or after it, put in a column before it (docs/SPEC.md §4.4, Task.CannotMoveBack). */
-  private goesBack(task: BoardTaskDto, target: BoardColumnDto): boolean {
-    return this.startedColumnIds().has(task.columnId) && this.beforeInProgress(target);
-  }
-
-  /** The board's column under where a card was let go, if any. */
-  private columnUnder(point: { x: number; y: number } | undefined): BoardColumnDto | null {
-    if (!point || typeof document.elementFromPoint !== 'function') {
-      return null;
+    if (goesBack(this.store.columns(), task.columnId, column.id)) {
+      return async () => {
+        const reason = await this.questions.returnReason(task.key, column.name);
+        return reason === null ? null : { returnReason: reason };
+      };
     }
-    const id = document
-      .elementFromPoint(point.x, point.y)
-      ?.closest<HTMLElement>('kb-board-column')
-      ?.getAttribute('data-column-id');
-    return this.store.columns().find((column) => column.id === id) ?? null;
+    return undefined;
   }
 
   /** The place among all the column's cards for one put at shownIndex among the cards it shows. */

@@ -290,6 +290,38 @@ describe('BoardStore', () => {
         isWorking: false,
       });
     });
+
+    // Group 32: a card back before În lucru keeps its reason when the person gives up its next move.
+    it('puts a card that went back down with its return reason when the person gives up its move', async () => {
+      board.columns = structuredClone(OWN_COLUMNS);
+      board.tasks.push(aCard('KAN-6', 'c1', 1, { title: 'R', returnReason: 'Mai târziu' }));
+      await opened();
+
+      const moved = await store.moveTask(id('R'), 'c2', 0, () => Promise.resolve(null));
+
+      expect(moved).toBe(false);
+      expect(store.board()!.tasks.find((task) => task.title === 'R')).toMatchObject({
+        columnId: 'c1',
+        returnReason: 'Mai târziu',
+      });
+    });
+
+    it('shows the return reason the answer gave, and sends it with the move', async () => {
+      board.columns = structuredClone(OWN_COLUMNS);
+      await opened();
+
+      const moved = await store.moveTask(id('D'), 'c1', 0, () =>
+        Promise.resolve({ returnReason: 'Mai târziu' }),
+      );
+
+      expect(moved).toBe(true);
+      expect(api['move']).toHaveBeenCalledWith('id-KAN-4', 'c1', 0, { returnReason: 'Mai târziu' });
+      expect(store.board()!.tasks.find((task) => task.title === 'D')).toMatchObject({
+        columnId: 'c1',
+        returnReason: 'Mai târziu',
+        isWorking: false,
+      });
+    });
   });
 
   describe('creating a card', () => {
@@ -536,6 +568,20 @@ describe('BoardStore', () => {
       expect(reads()).toBe(1);
 
       realtime.send('TaskMoved', about('A', { columnId: 'c5', position: 0 }));
+      await settle();
+      expect(reads()).toBe(2);
+    });
+
+    // Group 32: nor the reason of a card someone else sent back before În lucru.
+    it('reads the board again for a card someone else sent back before În lucru', async () => {
+      board.columns = structuredClone(OWN_COLUMNS);
+      await opened();
+
+      realtime.send('TaskMoved', about('D', { columnId: 'c4', position: 0 }));
+      await settle();
+      expect(reads()).toBe(2);
+
+      realtime.send('TaskMoved', about('A', { columnId: 'c4', position: 0 }));
       await settle();
       expect(reads()).toBe(2);
     });
