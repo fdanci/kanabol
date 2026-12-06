@@ -940,6 +940,11 @@ namespace Kanabol.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("project_id");
 
+                    b.Property<string>("ReturnReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("return_reason");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(300)

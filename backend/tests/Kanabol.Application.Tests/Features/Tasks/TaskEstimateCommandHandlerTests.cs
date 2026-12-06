@@ -123,14 +123,13 @@ public sealed class TaskEstimateCommandHandlerTests(PostgresFixture postgres) : 
         (await Move(second.Id, inProgress, position: 0)).Value.Position.Should().Be(0);
     }
 
-    // SPEC section 4.4, the order: the access, Task.CannotMoveBack, then the fields the column asks for.
+    // SPEC section 4.4, the order: the access, then the fields the move asks for.
     [Fact]
-    public async Task Move_WithoutAccessOrBack_SaysThatBeforeTheEstimate()
+    public async Task Move_WithoutAccess_SaysThatBeforeTheEstimate()
     {
         var (owner, project, task) = await ATaskInBacklog();
         (await Move(task.Id, Kind(project, ColumnKind.Done))).IsSuccess.Should().BeTrue();
 
-        (await Move(task.Id, Kind(project, ColumnKind.Backlog))).Error.Should().Be(TaskErrors.CannotMoveBack);
         await SignInWith(Permissions.ProjectsManage);
         (await Move(task.Id, Kind(project, ColumnKind.InProgress))).Error.Should().Be(ProjectErrors.MemberRequired);
         SignIn(owner);

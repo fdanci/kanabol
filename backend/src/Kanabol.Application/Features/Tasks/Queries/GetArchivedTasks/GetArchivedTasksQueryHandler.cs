@@ -66,6 +66,7 @@ public sealed class GetArchivedTasksQueryHandler(
                     task.EstimatedMinutes,
                     task.WorkedSeconds,
                     task.PauseReason,
+                    task.ReturnReason,
                     ArchivedAt = task.ArchivedAt!.Value,
                     ArchivedBy = db.Users
                         .Where(user => user.Id == task.ArchivedById)
@@ -93,6 +94,7 @@ public sealed class GetArchivedTasksQueryHandler(
                 row.WorkedSeconds,
                 IsWorking: false,
                 row.PauseReason,
+                row.ReturnReason,
                 row.ArchivedAt,
                 row.ArchivedBy))],
             page.Number,

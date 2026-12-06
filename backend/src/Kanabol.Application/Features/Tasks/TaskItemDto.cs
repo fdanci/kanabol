@@ -27,6 +27,7 @@ public sealed record TaskItemDto(
     string ColumnName,
     int Position,
     string? PauseReason,
+    string? ReturnReason,
     long WorkedSeconds,
     bool IsWorking,
     DateTimeOffset? CompletedAt,

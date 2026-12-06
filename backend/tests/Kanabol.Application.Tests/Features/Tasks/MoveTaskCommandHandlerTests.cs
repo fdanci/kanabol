@@ -17,7 +17,7 @@ namespace Kanabol.Application.Tests.Features.Tasks;
 /// Moving a task, on the board or from its panel (SPEC section 6.3): to a place in a column of its
 /// project, the others moving up or down so each column stays 0, 1, 2... A move that crosses another
 /// at the same moment gets 409 from the versions of the tasks both changed (SPEC section 5.3). A task in
-/// În lucru or after it never goes back before it (409 Task.CannotMoveBack, SPEC section 4.4). Most tests
+/// În lucru or after it goes back before it only with a reason (SPEC section 4.4, group 32). Most tests
 /// move between Backlog and Analiză, a column of the project's own before În lucru, where nothing is asked.
 /// </summary>
 public sealed class MoveTaskCommandHandlerTests(PostgresFixture postgres) : TaskHandlerTest(postgres)
@@ -25,9 +25,12 @@ public sealed class MoveTaskCommandHandlerTests(PostgresFixture postgres) : Task
     private Guid _backlog;
     private Guid _analysis;
 
-    // With a reason, which only În pauză asks for (SPEC section 4.4).
+    // With a pause's reason, which only În pauză asks for (SPEC section 4.4); a return's goes through Return (group 32).
     private Task<Result<TaskItemDto>> Move(Guid taskId, Guid columnId, int? position = null) =>
         Handle<MoveTaskCommand, TaskItemDto>(new MoveTaskCommand(taskId, columnId, position, PauseReason: "Aștept"));
+
+    private Task<Result<TaskItemDto>> Return(Guid taskId, Guid columnId, string? reason, int? position = null) =>
+        Handle<MoveTaskCommand, TaskItemDto>(new MoveTaskCommand(taskId, columnId, position, ReturnReason: reason));
 
     private static Guid InProgress(Project project) => project.Columns.Single(column => column.Kind == ColumnKind.InProgress).Id;
 
@@ -215,24 +218,99 @@ public sealed class MoveTaskCommandHandlerTests(PostgresFixture postgres) : Task
         (await Move(tasks["A"].Id, _analysis, 0)).Error.Should().Be(TaskErrors.NotFound);
     }
 
-    // SPEC section 4.4: a task in În lucru or after it never goes back before În lucru, wherever it was before.
+    // SPEC section 4.4, group 32: a task in În lucru or after it goes back before În lucru only with a reason,
+    // wherever it was before; without one, or with one that isn't one line of 1 to 500 characters, nothing moves.
+    [Theory]
+    [InlineData("În lucru", "Backlog", null)]
+    [InlineData("În lucru", "Analiză", "   ")]
+    [InlineData("În pauză", "Backlog", "Pe două\nrânduri")]
+    [InlineData("Gata", "Backlog", "")]
+    [InlineData("Gata", "Analiză", null)]
+    public async Task Move_FromInProgressOrAfterToAColumnBeforeItWithoutAReason_ReturnsAValidationErrorOnReturnReasonAndMovesNothing(
+        string from,
+        string to,
+        string? reason)
+    {
+        var (_, project, tasks) = await ABoard();
+        (await Move(tasks["A"].Id, await ColumnNamed(project, from))).IsSuccess.Should().BeTrue();
+        var before = await Board(project);
+
+        var result = await Return(tasks["A"].Id, await ColumnNamed(project, to), reason, 0);
+
+        result.Error.Should().BeOfType<ValidationError>().Which.Errors.Should().ContainKey("ReturnReason");
+        (await Board(project)).Should().Be(before);
+        (await Stored(tasks["A"].Id))!.History.Should().ContainSingle(entry => entry.Field == "ColumnId", "only the move into the column it's in");
+    }
+
+    [Fact]
+    public async Task Move_BackWithAReasonOver500Characters_ReturnsAValidationErrorOnReturnReason()
+    {
+        var (_, project, tasks) = await ABoard();
+        (await Move(tasks["A"].Id, InProgress(project))).IsSuccess.Should().BeTrue();
+
+        (await Return(tasks["A"].Id, _backlog, new string('a', 501), 0))
+            .Error.Should().BeOfType<ValidationError>().Which.Errors.Should().ContainKey("ReturnReason");
+    }
+
     [Theory]
     [InlineData("În lucru", "Backlog")]
     [InlineData("În lucru", "Analiză")]
     [InlineData("În pauză", "Backlog")]
     [InlineData("Gata", "Backlog")]
     [InlineData("Gata", "Analiză")]
-    public async Task Move_FromInProgressOrAfterToAColumnBeforeIt_Returns409CannotMoveBackAndMovesNothing(string from, string to)
+    public async Task Move_FromInProgressOrAfterToAColumnBeforeItWithAReason_KeepsItTrimmedAndWritesItsEntryNextToTheMove(string from, string to)
+    {
+        var (owner, project, tasks) = await ABoard();
+        (await Move(tasks["A"].Id, await ColumnNamed(project, from))).IsSuccess.Should().BeTrue();
+
+        var result = await Return(tasks["A"].Id, await ColumnNamed(project, to), "  Clientul a schimbat cerința  ", 0);
+
+        result.Value.Should().BeEquivalentTo(new
+        {
+            ColumnName = to,
+            Position = 0,
+            ReturnReason = "Clientul a schimbat cerința",
+            PauseReason = (string?)null,
+            CompletedAt = (DateTimeOffset?)null,
+            EstimatedMinutes = 60,
+        });
+        var history = (await Stored(tasks["A"].Id))!.History;
+        var move = history.Where(entry => entry.Field == "ColumnId").MaxBy(entry => entry.ChangedAt)!;
+        history.Single(entry => entry.Field == "ReturnReason").Should().BeEquivalentTo(
+            new { OldValue = (string?)null, NewValue = "Clientul a schimbat cerința", ChangedById = owner.Id, move.ChangedAt });
+    }
+
+    // Group 32: the reason stays while the task is in the column it went back to, a reorder there asking for none,
+    // and goes when it leaves, for another column before În lucru too, with no entry; the history keeps it.
+    [Fact]
+    public async Task Move_OutOfTheColumnItWentBackTo_ForgetsTheReasonWithoutAnEntry_AndAReorderKeepsIt()
+    {
+        var (_, project, tasks) = await ABoard();
+        (await Move(tasks["A"].Id, InProgress(project))).IsSuccess.Should().BeTrue();
+        (await Return(tasks["A"].Id, _backlog, "Mai târziu", 0)).IsSuccess.Should().BeTrue();
+
+        (await Move(tasks["A"].Id, _backlog, 2)).Value.Should().BeEquivalentTo(new { Position = 2, ReturnReason = "Mai târziu" });
+        (await Move(tasks["A"].Id, _analysis, 0)).Value.ReturnReason.Should().BeNull();
+
+        (await Stored(tasks["A"].Id))!.History.Count(entry => entry.Field == "ReturnReason").Should().Be(1);
+    }
+
+    // A return's reason counts only on a return, as a pause's only on a pause: anywhere else it's ignored.
+    [Theory]
+    [InlineData("Backlog", "Analiză")]
+    [InlineData("Analiză", "Backlog")]
+    [InlineData("Backlog", "În lucru")]
+    [InlineData("În lucru", "Gata")]
+    [InlineData("Gata", "În lucru")]
+    public async Task Move_ThatDoesNotGoBack_IgnoresAReturnReason(string from, string to)
     {
         var (_, project, tasks) = await ABoard();
         (await Move(tasks["A"].Id, await ColumnNamed(project, from))).IsSuccess.Should().BeTrue();
-        var before = await Board(project);
 
-        var result = await Move(tasks["A"].Id, await ColumnNamed(project, to), 0);
+        var result = await Return(tasks["A"].Id, await ColumnNamed(project, to), "Nu e o întoarcere", 0);
 
-        result.Error.Should().Be(TaskErrors.CannotMoveBack);
-        (await Board(project)).Should().Be(before);
-        (await Stored(tasks["A"].Id))!.History.Should().ContainSingle(entry => entry.Field == "ColumnId", "only the move into the column it's in");
+        result.Value.Should().BeEquivalentTo(new { ColumnName = to, ReturnReason = (string?)null });
+        (await Stored(tasks["A"].Id))!.History.Should().NotContain(entry => entry.Field == "ReturnReason");
     }
 
     [Theory]
@@ -252,7 +330,7 @@ public sealed class MoveTaskCommandHandlerTests(PostgresFixture postgres) : Task
         result.Value.CompletedAt.Should().BeNull();
     }
 
-    // The rule is on where the task is now: before În lucru it moves freely, both ways.
+    // The reason is asked by where the task is now: before În lucru it moves freely, both ways.
     [Fact]
     public async Task Move_BetweenColumnsBeforeInProgress_IsAllowedBothWays()
     {
@@ -264,7 +342,7 @@ public sealed class MoveTaskCommandHandlerTests(PostgresFixture postgres) : Task
         (await Board(project)).Should().Be("A B C | D E |  |  | ");
     }
 
-    // SPEC section 4.4, the order: the request's form, the access, then Task.CannotMoveBack.
+    // SPEC section 4.4, the order: the request's form, the access, the column, then the return's reason.
     [Fact]
     public async Task Move_BackWithoutAccessOrToAColumnNotOnTheBoard_SaysThatFirst()
     {
@@ -272,7 +350,7 @@ public sealed class MoveTaskCommandHandlerTests(PostgresFixture postgres) : Task
         (await Move(tasks["A"].Id, InProgress(project))).IsSuccess.Should().BeTrue();
         var other = await CreateProject(builder => builder.OwnedBy(owner));
 
-        (await Move(tasks["A"].Id, _backlog, -1)).Error.Should().BeOfType<ValidationError>();
+        (await Move(tasks["A"].Id, _backlog, -1)).Error.Should().BeOfType<ValidationError>().Which.Errors.Should().ContainKey("Position");
         (await Move(tasks["A"].Id, ColumnAt(other, 0).Id, 0)).Error.Should().Be(TaskErrors.ColumnNotInProject);
         await SignInWith(Permissions.ProjectsManage);
         (await Move(tasks["A"].Id, _backlog, 0)).Error.Should().Be(ProjectErrors.MemberRequired);

@@ -46,9 +46,10 @@ public sealed class TaskMoveEndpointTests(ApiFixture api) : ProjectApiTest(api)
         body.RootElement.GetProperty("errors").TryGetProperty("position", out _).Should().BeTrue();
     }
 
-    // SPEC section 4.4: a task started in În lucru doesn't go back before it.
+    // SPEC section 4.4, group 32: a task started in În lucru goes back before it only with returnReason, which the
+    // task keeps, with its history entry.
     [Fact]
-    public async Task Patch_FromInProgressBackToBacklog_Returns409CannotMoveBack()
+    public async Task Patch_FromInProgressBackToBacklog_Returns400OnReturnReasonWithoutOne_And200WithIt()
     {
         var (member, token) = await SignedIn(Permissions.TasksCreate);
         var project = await CreateProject(builder => builder.OwnedBy(member));
@@ -58,10 +59,22 @@ public sealed class TaskMoveEndpointTests(ApiFixture api) : ProjectApiTest(api)
         (await Send(HttpMethod.Patch, $"/api/tasks/{id}/position", token, new { columnId = project.Columns.Single(column => column.Position == 1).Id, estimatedMinutes = 60 })).StatusCode
             .Should().Be(HttpStatusCode.OK);
 
-        var response = await Send(HttpMethod.Patch, $"/api/tasks/{id}/position", token, new { columnId = backlog });
+        var refused = await Send(HttpMethod.Patch, $"/api/tasks/{id}/position", token, new { columnId = backlog });
 
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await CodeFrom(response)).Should().Be("Task.CannotMoveBack");
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using (var problem = await JsonFrom(refused))
+        {
+            problem.RootElement.GetProperty("errors").TryGetProperty("returnReason", out _).Should().BeTrue();
+        }
+
+        var response = await Send(HttpMethod.Patch, $"/api/tasks/{id}/position", token, new { columnId = backlog, returnReason = "Clientul a schimbat cerința" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = await JsonFrom(response);
+        body.RootElement.GetProperty("columnId").GetGuid().Should().Be(backlog);
+        body.RootElement.GetProperty("returnReason").GetString().Should().Be("Clientul a schimbat cerința");
+        using var history = await JsonFrom(await Send(HttpMethod.Get, $"/api/tasks/{id}/history", token));
+        history.RootElement.GetProperty("items").EnumerateArray().Select(entry => entry.GetProperty("field").GetString()).Should().Contain("ReturnReason");
     }
 
     [Fact]

@@ -26,6 +26,9 @@ public sealed class TaskItem : AuditableEntity, IArchivable
     /// <summary>A pause's reason is one line of 1 to 500 characters, its spaces at the ends trimmed (SPEC section 4.4).</summary>
     public const int MaxPauseReasonLength = 500;
 
+    /// <summary>A return's reason is one line of 1 to 500 characters too, as a pause's (group 32).</summary>
+    public const int MaxReturnReasonLength = 500;
+
     private readonly List<Comment> _comments = [];
     private readonly List<Attachment> _attachments = [];
     private readonly List<TaskHistoryEntry> _history = [];
@@ -75,6 +78,12 @@ public sealed class TaskItem : AuditableEntity, IArchivable
 
     /// <summary>Why the task is in În pauză, kept while it stays there, archived or not; none elsewhere.</summary>
     public string? PauseReason { get; private set; }
+
+    /// <summary>
+    /// Why the task went back before În lucru from it or a column after it (group 32), kept while it stays in the
+    /// column it went back to, archived or not; none elsewhere.
+    /// </summary>
+    public string? ReturnReason { get; private set; }
 
     /// <summary>The schedule's seconds of the intervals the task spent in În lucru, closed ones only (SPEC section 4.4).</summary>
     public int WorkedSeconds { get; private set; }
@@ -239,19 +248,31 @@ public sealed class TaskItem : AuditableEntity, IArchivable
     }
 
     /// <summary>Whether a text can be a pause's reason: one line of 1 to 500 characters once trimmed, without control characters.</summary>
-    public static bool IsAPauseReason(string? reason) =>
-        reason?.Trim() is { Length: > 0 and <= MaxPauseReasonLength } trimmed && !trimmed.Any(char.IsControl);
+    public static bool IsAPauseReason(string? reason) => IsOneLine(reason, MaxPauseReasonLength);
+
+    /// <summary>Whether a text can be a return's reason, by the same rule as a pause's (group 32).</summary>
+    public static bool IsAReturnReason(string? reason) => IsOneLine(reason, MaxReturnReasonLength);
 
     /// <summary>
     /// To a column of the same project, at a place in it. Entering Gata completes the task,
     /// leaving it clears that. Only a change of column goes in the history: a reorder in the same
     /// column isn't a change of state, and the reports read the columns (SPEC section 5.1.1). Entering
     /// În pauză takes a reason, which a PauseReason entry writes next to the move; leaving it forgets the
-    /// reason without one (SPEC section 4.4). Entering În lucru starts the worked time's counter, leaving it adds
-    /// the schedule's seconds since then, which only the working hours can tell, so a task that leaves În lucru
-    /// needs them; the counter writes no history.
+    /// reason without one (SPEC section 4.4). Going back before În lucru from it or a column after it takes a
+    /// reason too, which a ReturnReason entry writes next to the move and which leaving that column forgets
+    /// (group 32); whether a move goes back is the handler's to tell, since only the board's order says it,
+    /// and a return's reason given to another column is taken as the return. Entering În lucru starts the worked
+    /// time's counter, leaving it adds the schedule's seconds since then, which only the working hours can tell,
+    /// so a task that leaves În lucru needs them; the counter writes no history.
     /// </summary>
-    public void MoveTo(BoardColumn column, int position, Guid changedById, DateTimeOffset now, string? pauseReason = null, WorkingHours? hours = null)
+    public void MoveTo(
+        BoardColumn column,
+        int position,
+        Guid changedById,
+        DateTimeOffset now,
+        string? pauseReason = null,
+        WorkingHours? hours = null,
+        string? returnReason = null)
     {
         if (column.ProjectId != ProjectId)
         {
@@ -263,6 +284,12 @@ public sealed class TaskItem : AuditableEntity, IArchivable
         if (pausing && !IsAPauseReason(pauseReason))
         {
             throw new ArgumentException("A task enters În pauză with a reason: one line of 1 to 500 characters.", nameof(pauseReason));
+        }
+
+        var returning = returnReason is not null && column.Id != ColumnId;
+        if (returning && (pausing || !IsAReturnReason(returnReason)))
+        {
+            throw new ArgumentException("A task goes back before În lucru with a reason: one line of 1 to 500 characters.", nameof(returnReason));
         }
 
         if (column.Id != ColumnId && IsWorking)
@@ -282,6 +309,7 @@ public sealed class TaskItem : AuditableEntity, IArchivable
             Record(TaskHistoryFields.ColumnId, from.ToString(), column.Id.ToString(), changedById, now);
             ColumnId = column.Id;
             PauseReason = null;
+            ReturnReason = null;
             if (column.Kind == ColumnKind.InProgress)
             {
                 WorkStartedAt = now;
@@ -292,6 +320,12 @@ public sealed class TaskItem : AuditableEntity, IArchivable
         {
             PauseReason = pauseReason!.Trim();
             Record(TaskHistoryFields.PauseReason, null, PauseReason, changedById, now);
+        }
+
+        if (returning)
+        {
+            ReturnReason = returnReason!.Trim();
+            Record(TaskHistoryFields.ReturnReason, null, ReturnReason, changedById, now);
         }
 
         Position = position;
@@ -388,7 +422,7 @@ public sealed class TaskItem : AuditableEntity, IArchivable
     }
 
     /// <summary>
-    /// Back in its column, with its estimate, worked time and pause's reason. Given its column, and that column
+    /// Back in its column, with its estimate, worked time and pause's or return's reason. Given its column, and that column
     /// is În lucru, the counter starts again (SPEC section 4.4, "Coloana Arhivate").
     /// </summary>
     public void Restore(Guid restoredById, DateTimeOffset now, BoardColumn? column = null)
@@ -422,6 +456,9 @@ public sealed class TaskItem : AuditableEntity, IArchivable
             WorkStartedAt = null;
         }
     }
+
+    private static bool IsOneLine(string? reason, int maxLength) =>
+        reason?.Trim() is { Length: > 0 } trimmed && trimmed.Length <= maxLength && !trimmed.Any(char.IsControl);
 
     private static string NormalizeTitle(string title)
     {

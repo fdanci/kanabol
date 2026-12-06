@@ -25,5 +25,6 @@ public sealed record ArchivedTaskDto(
     long WorkedSeconds,
     bool IsWorking,
     string? PauseReason,
+    string? ReturnReason,
     DateTimeOffset ArchivedAt,
     TaskPersonDto? ArchivedBy);

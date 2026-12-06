@@ -79,6 +79,7 @@ public sealed class GetBoardQueryHandler(
                 task.WorkedSeconds,
                 task.WorkStartedAt,
                 task.PauseReason,
+                task.ReturnReason,
             })
             .ToListAsync(ct);
 
@@ -114,6 +115,7 @@ public sealed class GetBoardQueryHandler(
                 row.EstimatedMinutes,
                 worked[row.Id],
                 row.WorkStartedAt is not null,
-                row.PauseReason))]);
+                row.PauseReason,
+                row.ReturnReason))]);
     }
 }
