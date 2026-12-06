@@ -207,3 +207,25 @@ Făcută pe 2026-12-06, pe `feature/chat-measure`, după task-urile de frontend 
 Găsită și reparată tot atunci, din capturi, primele cu două întrebări într-o conversație: o conversație mai lungă decât fereastra creștea pagina în loc să se deruleze în cardul ei, iar câmpul ieșea din fereastră. Rândul grilei lua înălțimea conversației, pentru că cardul ei avea `min-height: auto`; acum are `min-height: 0`, iar rândul e cât îl lasă pagina. `scripts/check-chat-measure.sh` 6 verifică regula, pe care specurile din jsdom n-o pot vedea.
 
 Mișcarea: grupul n-a adăugat nicio tranziție sau animație; rândul mai înalt al unei surse găsite e doar layout.
+
+## Grupul 32: întoarcerea în Backlog
+
+Făcută pe 2026-12-06, pe `feature/backlog-return`, după task-urile de frontend ale grupului.
+
+- **Datele**: `scripts/demo-data.sh` pe un API local în Production, pe o bază proprie (`kanabol_review_g32`, ștearsă după recenzie); aplicația din `ng serve`, cu proxy spre el. PORT-6, în „În lucru”, a fost întors în Backlog din tastatură (`Space`, `←`, `Space`), cu motivul „Fereastra de mentenanță s-a mutat după lansare”.
+- **Capturile**: niciuna refăcută. `scripts/demo-data.sh` nu întoarce niciun task, deci niciun ecran din §7 nu s-a schimbat pe datele capturilor; `scripts/check-backlog-return.sh` 3 verifică asta.
+- **axe-core** 4.14, cu regulile din 19b și cu `label-content-name-mismatch` pornită explicit, în Browser pane, la 1440×900, pe stările grupului: sheet-ul „De ce întorci «PORT-6» în «Backlog»?”, gol și cu eroarea „Scrie motivul întoarcerii.”, board-ul cu PORT-6 întors, panoul lui, cu „Motivul întoarcerii” sub „Stare”, și tab-ul „Istoric”, cu „a întors task-ul: «…»”, apoi panoul lui PORT-1, din „În lucru”, cu selectul „Stare” deschis, toate coloanele active, și sheet-ul întoarcerii deschis din el, peste panou.
+
+| Starea                                            | Light                                                      | Dark                                    |
+| ------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------- |
+| Sheet-ul întoarcerii, gol și cu eroarea           | `region` pe overlay, acceptat în §6.0.5                    | la fel                                  |
+| Board-ul cu PORT-6 întors în Backlog              | `label-content-name-mismatch` pe carduri, acceptat în §7.4 | la fel                                  |
+| Panoul lui PORT-6, cu „Motivul întoarcerii”       | `region` pe overlay, acceptat în §6.0.5                    | la fel                                  |
+| Tab-ul „Istoric”, cu linia întoarcerii            | `region` pe overlay, acceptat în §6.0.5                    | la fel                                  |
+| Selectul „Stare” deschis, apoi sheet-ul din panou | nerulat: același sheet, rulat mai sus în ambele teme       | `region` pe overlay, acceptat în §6.0.5 |
+
+Rândul cu motivul întoarcerii de pe card, măsurat în Browser pane și din `_tokens.scss` de `check-backlog-return.sh` 2, fără token-uri noi: iconița `undo` (`text-500`) 5,01:1 light și 5,25:1 dark, textul (`text-600`) 5,57:1 și 6,71:1, pe card (`surface-0`); pe fundalul de hover (`tint-100`), iconița 4,51:1 și 4,54:1. Rămase „de verificat” la axe, ca în 19b: `aria-hidden-focus` pe pagina de sub un dialog și pe ancorele capcanei de focus, `color-contrast` pe butonul plin, cu gradient, și pe punctul decorativ dintre autor și timp în „Istoric”.
+
+Verificate de mână tot atunci: „Renunță” pe sheet-ul din panou pune selectul înapoi pe „În lucru” fără nicio cerere; după întoarcere, PORT-6 își păstrează estimarea de 8 h.
+
+Mișcarea: grupul n-a adăugat nicio tranziție sau animație.
