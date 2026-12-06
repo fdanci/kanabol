@@ -771,7 +771,7 @@ answers_from_the_search() {
 }
 
 stand_in_got_the_loop() {
-  is "2|/v1/messages|$chat_key|probe-chat-model|1,3|user;user,assistant,user|search_tasks,get_report,count_tasks,get_task|0,1" \
+  is "2|/v1/messages|$chat_key|probe-chat-model|1,3|user;user,assistant,user|search_tasks,get_report,count_tasks,get_task,estimate_task|0,1" \
     "$(chat_seen "[r.length, [...new Set(r.map(x => x.path))].join(), [...new Set(r.map(x => x.key))].join(), [...new Set(r.map(x => x.model))].join(),
       r.map(x => x.messages).join(), r.map(x => x.roles).join(';'), [...new Set(r.map(x => x.tools))].join(), r.map(x => x.results).join()].join('|')")"
 }

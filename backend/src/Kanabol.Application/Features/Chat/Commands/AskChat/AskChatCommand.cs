@@ -71,8 +71,11 @@ public sealed record ChatSearchDto(
 /// <summary>
 /// The figures one call of the model got, with the filters they are of: a figure has no source, since a report
 /// isn't a task, so the answer says where each came from. Kind is completed, cycle_time, deadlines or work_time
-/// for a report, and tasks_now for the count of the tasks as they are, which has no period. From and To are
-/// whole days, both included. By is the step of the series, null when the figures came without one.
+/// for a report, tasks_now for the count of the tasks as they are, which has no period, and duration for a task's
+/// estimate (SPEC section 27.5). From and To are whole days, both included. By is the step of the series, null when
+/// the figures came without one. A duration has Task, the key asked about, or Text, the task the model described,
+/// and Similar, how many similar finished tasks it is of; the other kinds, and the questions saved before group
+/// 34, have none of the three.
 /// </summary>
 public sealed record ChatFiguresDto(
     string Kind,
@@ -80,7 +83,10 @@ public sealed record ChatFiguresDto(
     string? Person,
     DateOnly? From,
     DateOnly? To,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<ReportGranularity>))] ReportGranularity? By);
+    [property: JsonConverter(typeof(JsonStringEnumConverter<ReportGranularity>))] ReportGranularity? By,
+    string? Task = null,
+    string? Text = null,
+    int? Similar = null);
 
 /// <summary>
 /// The tokens of the question: the searches' texts, and what the chat model read and wrote over all its rounds. Input

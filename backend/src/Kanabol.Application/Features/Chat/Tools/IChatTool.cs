@@ -43,10 +43,22 @@ public sealed record ToolRun(string Content, bool Failed)
 
 /// <summary>
 /// The figures one call gave, in the words the answer shows (SPEC section 21.6). Kind is the report, as the model
-/// names it (completed, cycle_time, deadlines, work_time), or tasks_now for the count of the tasks as they are,
-/// which has no period. The days are both included. By is the step of the series, null when there was none.
+/// names it (completed, cycle_time, deadlines, work_time), tasks_now for the count of the tasks as they are,
+/// which has no period, or duration for a task's estimate (section 27.5). The days are both included. By is the
+/// step of the series, null when there was none.
 /// </summary>
 public sealed record FigureFilters(string Kind, string? Project, string? Person, DateOnly? From, DateOnly? To, ReportGranularity? By)
 {
     public const string TasksNow = "tasks_now";
+
+    public const string Duration = "duration";
+
+    /// <summary>The key of the task a duration is of; null for one the model described, and for the other kinds.</summary>
+    public string? Task { get; init; }
+
+    /// <summary>The task the model described, for a duration of one not created yet; null otherwise.</summary>
+    public string? Text { get; init; }
+
+    /// <summary>How many similar finished tasks a duration is of; null for the other kinds.</summary>
+    public int? Similar { get; init; }
 }

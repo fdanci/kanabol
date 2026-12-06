@@ -16,7 +16,7 @@ namespace Kanabol.Api.Tests.Chat;
 /// with KANABOL_CLAUDE_PROBE=1, the Chat:Anthropic:ApiKey user secret of kanabol-api and at least one model in
 /// Chat:Models, from the API's appsettings.Development.local.json, the user secrets or the environment, and is skipped
 /// otherwise, which CI, with no keys, always is. It runs once on each model, with that model's effort and prices. It
-/// sends what the application sends, today's instructions and the four tools, so the prompt cache works as it does
+/// sends what the application sends, today's instructions and the five tools, so the prompt cache works as it does
 /// there (section 23.7): each model has its own, and a question's first call writes them into it, or reads them if a
 /// call of the last five minutes to that model, the application's included, wrote or read them; its next rounds read
 /// them, and so does the next question. That one comes in the same conversation, with the first question and its
@@ -48,7 +48,7 @@ public sealed class AnthropicChatModelProbe(ITestOutputHelper output)
     private const string NotInTheProbe = """{"error":"not_in_probe","message":"Unealta asta nu dă nimic în probă; răspunde din căutare."}""";
 
     // The tools in the order the application offers them, so the cached part is the same as there.
-    private static readonly ChatTool[] _tools = [SearchTasksTool.Definition, ReportTool.Definition, CountTasksTool.Definition, GetTaskTool.Definition];
+    private static readonly ChatTool[] _tools = [SearchTasksTool.Definition, ReportTool.Definition, CountTasksTool.Definition, GetTaskTool.Definition, EstimateTaskTool.Definition];
 
     /// <summary>The id of each model of Chat:Models, in their order, one run of the probe each.</summary>
     public static TheoryData<string> Models() => [.. ClaudeProbeTheoryAttribute.Models().Select(model => model.Id)];

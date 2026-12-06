@@ -50,6 +50,13 @@ public static class ToolDurations
         return string.Create(CultureInfo.InvariantCulture, $"{(percent > 0 ? "+" : "")}{percent} %");
     }
 
+    /// <summary>
+    /// Worked against estimated as a multiple, with one decimal and a Romanian comma: "de 1,4 ori estimarea", "de 0,8
+    /// ori estimarea" under it (SPEC section 27.3).
+    /// </summary>
+    public static string Times(double ratio) =>
+        string.Create(CultureInfo.InvariantCulture, $"de {Whole(ratio * 10) / 10d:0.0} ori estimarea").Replace('.', ',');
+
     private static string HoursAndMinutes(long minutes)
     {
         var hours = minutes / MinutesInHour;

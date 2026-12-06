@@ -306,7 +306,8 @@ public sealed class AskChatCommandHandler(
 
     /// <summary>
     /// The tasks the text names by key, among those a tool of this question gave back, in the order the text names
-    /// them: found by a search, brought by their key, or listed as over their estimate (SPEC section 21.6). A key
+    /// them: found by a search, brought by their key, listed as over their estimate (SPEC section 21.6), or asked
+    /// about by the estimate or found like it (section 27.5). A key
     /// the model wrote without having got it matches nothing here. Each says where the searches found it: by its
     /// text nearest to them all, which is the task's own when FoundIn is null (section 26.6).
     /// </summary>
@@ -348,7 +349,16 @@ public sealed class AskChatCommandHandler(
     private static List<ChatFiguresDto> Figures(IReadOnlyList<ToolRun> runs) =>
     [
         .. runs.Where(run => run.Figures is not null)
-            .Select(run => new ChatFiguresDto(run.Figures!.Kind, run.Figures.Project, run.Figures.Person, run.Figures.From, run.Figures.To, run.Figures.By)),
+            .Select(run => new ChatFiguresDto(
+                run.Figures!.Kind,
+                run.Figures.Project,
+                run.Figures.Person,
+                run.Figures.From,
+                run.Figures.To,
+                run.Figures.By,
+                run.Figures.Task,
+                run.Figures.Text,
+                run.Figures.Similar)),
     ];
 
     private static List<ChatSearchDto> Searches(IReadOnlyList<ToolRun> runs) =>
