@@ -85,6 +85,20 @@ public sealed class FakeChatModel : IChatModel
         return this;
     }
 
+    /// <summary>
+    /// The next reply writes this text and then asks for these tools, as a model saying what it's about to do; read as
+    /// it's written, the text comes as one piece (SPEC section 28.1).
+    /// </summary>
+    public FakeChatModel SayThenAskFor(string text, params (string Tool, string Arguments)[] tools)
+    {
+        _script.Enqueue(new Line(request =>
+        {
+            ChatToolCall[] calls = [.. tools.Select(tool => new ChatToolCall($"call-{++_toolCalls}", tool.Tool, tool.Arguments))];
+            return Reply(request, ChatEnd.AskedForTools, text, calls);
+        }));
+        return this;
+    }
+
     /// <summary>The next reply is this text, whole.</summary>
     public FakeChatModel Answer(string text) => Then(ChatEnd.Answered, text);
 

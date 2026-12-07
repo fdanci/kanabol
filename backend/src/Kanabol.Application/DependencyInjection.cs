@@ -36,6 +36,7 @@ public static class DependencyInjection
             .AddScoped<TaskCountsReport>()
             .AddScoped<TaskFinder>()
             .AddScoped<ChatMonthlyLimit>()
+            .AddSingleton<ChatAnswers>()
             .AddScoped<ToolNames>()
             .AddScoped<SearchTasksTool>()
             .AddScoped<ReportTool>()

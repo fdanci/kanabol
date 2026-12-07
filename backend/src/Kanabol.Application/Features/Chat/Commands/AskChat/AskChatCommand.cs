@@ -13,12 +13,16 @@ namespace Kanabol.Application.Features.Chat.Commands.AskChat;
 /// question to; without it, the question starts a new one. Model is the id of a model of Chat:Models for a new
 /// conversation, for chat.choose_model; without it, the new conversation gets the default model, and a started one
 /// keeps its own (SPEC section 25.4). A command, not a query: each call to a model is recorded, and the answered
-/// question is saved.
+/// question is saved. With a Listener the answer flows (SPEC section 28): the listener gets its text as the model
+/// writes it, and the answer can be stopped.
 /// </summary>
 public sealed record AskChatCommand(string Question, bool IncludeArchived = false, Guid? ConversationId = null, string? Model = null)
     : ICommand<ChatAnswerDto>
 {
     public const int MaxQuestionLength = ChatQuestion.MaxQuestionLength;
+
+    /// <summary>Who reads the answer as it flows; without one, the answer comes whole, as before group 35.</summary>
+    public IChatAnswerListener? Listener { get; init; }
 }
 
 /// <summary>
