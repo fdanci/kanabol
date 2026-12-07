@@ -2,7 +2,7 @@
 
 > Specificație vizuală și de interacțiune pentru frontend-ul Angular 22 + Angular Material 22. Complementară cu `SPEC.md` (arhitectură); unde se contrazic, pentru vizual câștigă acest fișier.
 >
-> Stare: v1.31 — 2026-12-07, cu dificultatea și durata unui task în chat, din grupul 34: doar în textul răspunsului, cu rândul duratei sub „Cifre” în „Cum a căutat” și o propoziție în plus în conversația nouă (§7.10), și termenii lor (§11). Istoricul versiunilor e în git (`git log -- docs/UI_UX_SPEC.md`); v1.25 e ultima versiune care îl ținea aici.
+> Stare: v1.32 — 2026-12-07, cu răspunsul chat-ului care curge pe ecran, din grupul 35: textul care crește sub întrebare, „Oprește” în locul lui „Trimite”, răspunsul oprit și legătura pierdută (§7.10), și iconițele lor (§12). Istoricul versiunilor e în git (`git log -- docs/UI_UX_SPEC.md`); v1.25 e ultima versiune care îl ținea aici.
 
 ![Paleta Kanabol](images/kanabol-palette.png)
 
@@ -689,7 +689,33 @@ Paginile `/chat` (o conversație nouă) și `/chat/:id` (una salvată), în `fea
 
 După prima întrebare, modelul nu se mai schimbă: în locul butonului rămâne, în `caption` text-500, „Model: Sonnet 5.5”, cu tooltip-ul „Modelul se alege înainte de prima întrebare.”. La fel într-o conversație salvată. Cine n-are permisiunea nu vede nici butonul, nici textul, și întreabă cu modelul prestabilit. Cu chat-ul oprit sau cu limita atinsă, butonul e dezactivat, ca restul rândului. Dacă modelul ales nu mai e disponibil când pleacă întrebarea (400 pe `model`), sub câmp apare „Modelul ales nu mai e disponibil. Alege altul.” (`kb-field-error`), întrebarea rămâne în câmp, iar lista modelelor se citește din nou.
 
-**Așteptarea** (răspunsul nu curge; curgerea a trecut din grupul 30 în grupul 35, după v1.3.0, decis 2026-12-05): întrebarea apare imediat în balonul ei, iar sub ea „Caută în task-uri…” (`body` text-600, cu un puls lent al opacității, oprit sub `prefers-reduced-motion`), anunțat printr-o regiune `aria-live="polite"`. Câmpul și chip-ul sunt dezactivate, iar „Trimite” are spinner-ul de 20px (§6.8). La răspuns, textul de așteptare e înlocuit de răspuns, pagina derulează la începutul răspunsului, nu la capătul lui, regiunea anunță „Răspuns primit.”, iar focusul rămâne în câmp. Pe `/chat`, adresa devine `/chat/:id`, iar conversația apare prima în listă, deschisă.
+```
+│  ┌───────────────────────────────────────┐                │
+│  │ Cât ar dura PORT-12?                  │  acum 1 min    │
+│  └───────────────────────────────────────┘                │
+│  PORT-12, exportul lunar în PDF, are o descriere          │
+│  bună: cam 8 h, sau cam 5–6 h lucrat cu un AI. Partea     │
+│  cu antetul clientului                                    │   textul crește aici, fără cursor
+│                                                           │
+├───────────────────────────────────────────────────────────┤
+│ ┌───────────────────────────────────────────────────────┐ │
+│ │ Întreabă despre task-uri și proiecte…                 │ │   dezactivat
+│ └───────────────────────────────────────────────────────┘ │
+│ (Și arhivatele) [Sonnet 5.5 ⌄]                [■ Oprește] │
+```
+
+Un răspuns oprit:
+
+```
+│  PORT-12, exportul lunar în PDF, are o descriere          │
+│  bună: cam 8 h, sau cam 5–6 h lucrat cu un AI.            │
+│  ⏹ Ai oprit răspunsul aici.                               │   stop_circle 16px, caption text-500
+│  ⌄ Cum a căutat                                           │
+```
+
+**Așteptarea și textul care curge** (grupul 35, decis 2026-12-07; SPEC §28). Întrebarea apare imediat în balonul ei, iar sub ea „Caută în task-uri…” (`body` text-600, cu un puls lent al opacității, oprit sub `prefers-reduced-motion`), anunțat printr-o regiune `aria-live="polite"`. De la primul text, „Caută în task-uri…” e înlocuit de răspuns, care crește pe măsură ce modelul îl scrie, prin `kb-markdown`, fără cursor. Dacă modelul mai cere unelte după ce a început să scrie, textul dispare și revine „Caută în task-uri…”. Pagina ține începutul răspunsului: derulează la el o dată, la primul text, iar textul crește dedesubt fără ca pagina să-l urmărească. Cât curge, răspunsul are `aria-busy="true"` și nimic nu se anunță. Câmpul și chip-ul sunt dezactivate, iar în locul lui „Trimite” stă „Oprește” (default, iconița `stop`), de la trimitere până la capătul răspunsului. La capăt, sursele și „Cum a căutat” apar sub text, regiunea anunță „Răspuns primit.”, focusul rămâne în câmp, iar „Oprește” redevine „Trimite”. Pe `/chat`, adresa devine `/chat/:id`, iar conversația apare prima în listă, deschisă. Până la grupul 35 răspunsul venea întreg, după „Caută în task-uri…”, iar „Trimite” avea spinner-ul de 20px (§6.8).
+
+**Oprirea** (grupul 35, decis 2026-12-07). „Oprește” taie răspunsul unde a ajuns: ce a apărut rămâne și se salvează în conversație, cu nota de mai jos, iar sursele și „Cum a căutat” vin din textul de până atunci. Apăsat înainte de primul text, răspunsul se salvează fără text. Regiunea anunță „Răspuns oprit.”. Plecarea de pe pagină nu oprește răspunsul: serverul îl termină și îl salvează, iar conversația îl arată când e recitită.
 
 **Memoria** (grupul 30, decis 2026-12-05). Chat-ul ține minte ultimele 5 întrebări ale conversației deschise, cu răspunsurile lor (SPEC §26). Textul de sub câmp o spune, mai sus. Conversația nu arată care întrebări sunt ținute minte: una cu mai mult de 5 întrebări arată ca până acum. „Conversație nouă” pornește de la zero, fără alt text.
 
@@ -734,13 +760,15 @@ Duratele se scriu ca timpul lucrat din rapoarte, în ore și minute: „2 h 30 m
 - `CutShort`: textul, apoi `content_cut` și „Răspunsul a fost tăiat: a ajuns la lungimea maximă.”
 - `RoundLimit`: în locul textului, `info` și „N-am ajuns la un răspuns în numărul de căutări permis. Încearcă o întrebare mai precisă.”; „Cum a căutat” arată căutările făcute.
 - `Refused`: în locul textului, `info` și „Modelul a refuzat să răspundă la această întrebare.”
+- `Stopped` (grupul 35): textul, apoi `stop_circle` și „Ai oprit răspunsul aici.”; fără text, în locul lui, `stop_circle` și „Ai oprit răspunsul înainte să înceapă.”
 
 **Chat-ul oprit sau limita atinsă:** un `kb-banner` sub page header, pe toată lățimea, cu „Chat-ul e oprit.” (info, iconița `info`) sau „Chat-ul e oprit până luna viitoare: s-a atins limita lunară.” (warning, iconița `block`); câmpul, chip-ul și „Trimite” sunt dezactivate (§6.0.1), iar lista și conversațiile vechi se citesc și se șterg mai departe. Bannerul apare la intrarea pe pagină, din `GET /api/chat/status`, și după un 409 la o întrebare.
 
-**Erorile unei întrebări:** balonul întrebării dispare, textul ei se întoarce în câmp, neschimbat, iar eroarea apare în snackbar-ul de eroare, cu codul (§6.2):
+**Erorile unei întrebări:** balonul întrebării dispare, textul ei se întoarce în câmp, neschimbat, iar eroarea apare în snackbar-ul de eroare, cu codul (§6.2), și la fel când chat-ul cade după ce textul a început să curgă: textul început dispare (grupul 35):
 - modelul de chat n-a răspuns (503 `Chat.ModelFailed`): „Chat-ul n-a răspuns. Întrebarea e tot în câmp: încearcă din nou peste câteva momente.”
 - căutarea n-a răspuns (503 `Search.ModelFailed`): „Căutarea n-a răspuns. Întrebarea e tot în câmp: încearcă din nou peste câteva momente.”
-- 504 de la nginx sau rețeaua: „N-am primit răspunsul la timp. Întrebarea e tot în câmp: încearcă din nou.”
+- 504 de la nginx sau rețeaua, înainte de primul text: „N-am primit răspunsul la timp. Întrebarea e tot în câmp: încearcă din nou.”
+- legătura pierdută după primul text (grupul 35): textul început dispare, dar întrebarea rămâne în balonul ei și câmpul rămâne gol, pentru că serverul termină răspunsul și îl salvează; sub balon, în `caption` cu `cloud_off`: „S-a pierdut legătura cu serverul. Răspunsul se termină acolo și apare în conversație: reîncarcă pagina peste puțin.”
 - 400: mesajul validării sub câmp (`kb-field-error`), fără snackbar.
 - 409: bannerul de mai sus, fără snackbar.
 - 404: starea „Conversația nu există”, de mai jos, cu întrebarea păstrată în câmp.
@@ -860,7 +888,7 @@ Sub ele, mereu, în `caption` text-600: „Estimare din tokeni, nu factura.”, 
 
 ## 12. Iconițe
 
-Material Symbols Outlined, self-hosted, `font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20`. Mărimi: 16px în controale, butoane și sidebar-ul deschis (18px în butoanele `large`), 20px în liste, bannere și sidebar-ul colapsat, 48px în empty states (§6.0.3, §6.0.7, §6.0.12, §6.8). Activ/selectat: `FILL 1`. Set fix pentru navigație: `dashboard`, `folder`, `task_alt`, `notifications`, `forum`, `group`, `admin_panel_settings`, `bar_chart`, `payments`, `settings`, `logout` (`forum` pentru Chat și `payments` pentru Costuri chat, din grupul 29, decis 2026-12-04). Pagina de chat mai folosește `add`, `send`, `expand_more`, `more_vert`, `delete`, `info`, `block`, `content_cut` și `search_off` (§7.10). Din grupul 33, și `check`, pentru modelul ales din meniu. Din grupul 30, și `chat_bubble` și `attach_file`, sub o sursă găsită printr-un comentariu sau printr-un fișier; cardul din board (§7.4) le are deja, deci nicio iconiță nouă în aplicație. Din grupul 32, și `undo`, pe cardul unui task întors (§7.4).
+Material Symbols Outlined, self-hosted, `font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20`. Mărimi: 16px în controale, butoane și sidebar-ul deschis (18px în butoanele `large`), 20px în liste, bannere și sidebar-ul colapsat, 48px în empty states (§6.0.3, §6.0.7, §6.0.12, §6.8). Activ/selectat: `FILL 1`. Set fix pentru navigație: `dashboard`, `folder`, `task_alt`, `notifications`, `forum`, `group`, `admin_panel_settings`, `bar_chart`, `payments`, `settings`, `logout` (`forum` pentru Chat și `payments` pentru Costuri chat, din grupul 29, decis 2026-12-04). Pagina de chat mai folosește `add`, `send`, `expand_more`, `more_vert`, `delete`, `info`, `block`, `content_cut` și `search_off` (§7.10). Din grupul 33, și `check`, pentru modelul ales din meniu. Din grupul 30, și `chat_bubble` și `attach_file`, sub o sursă găsită printr-un comentariu sau printr-un fișier; cardul din board (§7.4) le are deja, deci nicio iconiță nouă în aplicație. Din grupul 32, și `undo`, pe cardul unui task întors (§7.4). Din grupul 35, `stop` pe butonul „Oprește”, `stop_circle` sub un răspuns oprit și `cloud_off` la legătura pierdută (§7.10).
 
 ---
 
