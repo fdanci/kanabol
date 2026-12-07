@@ -708,7 +708,7 @@ nginx are trei fișiere. Ce au comun dev și prod stă în `nginx-app.conf`, inc
 
 Fișierele sunt în `frontend/`: `nginx-app.conf`, `nginx.conf` și `nginx.prod.conf`.
 
-nginx așteaptă răspunsul API-ului 60 de secunde, cât e implicit, cu o excepție: `/api/chat/answers`, unde răspunsul de chat vine întreg, după toate rundele modelului, așteaptă 5 minute (`proxy_read_timeout 300s`, §24.8). E un `location` exact pus în cel al lui `/api/`, ca să-i moștenească headerele și mărimea body-ului; `proxy_pass` nu se moștenește, deci se scrie din nou.
+nginx așteaptă răspunsul API-ului 60 de secunde, cât e implicit, cu o excepție: `/api/chat/answers`, unde răspunsul de chat poate tăcea cât modelul cere unelte, rundă după rundă, așteaptă 5 minute (`proxy_read_timeout 300s`, §24.8). Din grupul 35, tot acolo trimite bucățile răspunsului pe loc, fără să le adune (`proxy_buffering off`, §28.6). E un `location` exact pus în cel al lui `/api/`, ca să-i moștenească headerele și mărimea body-ului; `proxy_pass` nu se moștenește, deci se scrie din nou.
 
 Același origin pentru SPA și API (prin nginx) → fără CORS în prod, cookie-ul de refresh funcționează cu `SameSite=Strict`.
 
@@ -1503,7 +1503,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 ### 24.8 Așteptarea în nginx
 
-- **Răspunsul vine întreg**, după toate rundele modelului, deci poate trece de 60 de secunde, cât așteaptă nginx implicit răspunsul API-ului. `location = /api/chat/answers` (§13.2) așteaptă 5 minute (`proxy_read_timeout 300s`); restul lui `/api/` rămâne la 60 de secunde.
+- **Răspunsul poate tăcea mult**, cât modelul cere unelte, rundă după rundă, înainte de primul text (din grupul 35 textul curge, §28), deci poate trece de 60 de secunde, cât așteaptă nginx implicit răspunsul API-ului. `location = /api/chat/answers` (§13.2) așteaptă 5 minute (`proxy_read_timeout 300s`); restul lui `/api/` rămâne la 60 de secunde.
 - **5 minute** acoperă câteva runde la `Chat:Timeout` implicit, de un minut pe apel (§20.6), și e cât poate aștepta un om în fața paginii. Peste, nginx răspunde 504, iar API-ul primește anularea cererii: nu se salvează nimic, iar apelurile plătite rămân în `chat_calls` și `embedding_calls` (§23.2). Pagina arată 504 ca orice eroare, cu întrebarea păstrată (§24.3).
 - Când răspunsul va curge (grupul 30), așteptarea se măsoară între două bucăți, nu pe tot răspunsul, iar regula se revede atunci.
 
