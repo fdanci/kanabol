@@ -12,9 +12,10 @@
 #   2  the duration, end to end: the real API in Production with the vectorization and the chat on, its clients sent
 #      to the stand-ins, on tasks of ALFA whose finishing goes through the API and whose time worked and estimate are
 #      written in the table (the API counts work only as time goes by). The stand-in for the chat model gets
-#      estimate_task among the tools, with its rules in the instructions, and asks for it by a task's key or by a
-#      text. With 2 finished tasks the history is too small: no time at all, the 2 named without theirs. With the
-#      history whole, the similar tasks are the 10 nearest that are finished with time worked, never the task
+#      estimate_task among the tools, with its rules in the instructions, the duration judged from the description
+#      first among them (§27.3), and asks for it by a task's key or by a text, as the model does when a description
+#      isn't enough. With 2 finished tasks the history is too small: no time at all, the 2 named without theirs.
+#      With the history whole, the similar tasks are the 10 nearest that are finished with time worked, never the task
 #      asked, one still open or one finished without time worked; their median, 25th and 75th percentiles, the
 #      median of their ratios to the estimate and that ratio on the task's own estimate are what percentile_cont
 #      gives on the same tasks, in the tool's words. A task described by a text gets the same, with no duration
@@ -467,7 +468,7 @@ http.createServer((req, res) => {
       path: req.url.split('?')[0],
       key: (req.headers.authorization || '').replace(/^Bearer /, ''),
       tools: (request.tools || []).map((tool) => tool.name).join(),
-      rules: instructions.includes('estimate_task') && instructions.includes('de la 1 la 5'),
+      rules: instructions.includes('estimate_task') && instructions.includes('de la 1 la 5') && instructions.includes('lucrat cu un AI'),
       results: results.length,
     });
     const reply = (content, stop) => {

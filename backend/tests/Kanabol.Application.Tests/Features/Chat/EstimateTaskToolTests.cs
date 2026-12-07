@@ -133,7 +133,8 @@ public sealed class EstimateTaskToolTests(PostgresFixture postgres) : TaskHandle
         var schema = JsonNode.Parse(EstimateTaskTool.Definition.ParametersSchema)!;
 
         EstimateTaskTool.Definition.Name.Should().Be("estimate_task");
-        EstimateTaskTool.Definition.Description.Should().Contain("Sub 3 task-uri asemănătoare nu dă nicio durată");
+        EstimateTaskTool.Definition.Description.Should().Contain("Sub 3 task-uri asemănătoare nu dă nicio durată")
+            .And.Contain("nu ajung ca durata să fie apreciată din ele", "the model judges the duration from the description first (SPEC section 27.3)");
         schema.AsObject().Should().NotContainKey("required", "one of the two is required, which the tool checks itself");
         schema["properties"]!.AsObject().Select(property => property.Key).Should().Equal("key", "text");
     }

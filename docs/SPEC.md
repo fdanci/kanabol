@@ -2,7 +2,7 @@
 
 > Specificație tehnică pentru prima versiune. Produsul și regulile de business sunt în vault-ul Obsidian (`_Overview.md`, `_Architecture.md`, `Decisions/`). Acest fișier stabilește **cum** construim: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline-ul local de commit.
 >
-> Stare: v2.9 — 2026-12-06, cu regulile grupului 34, dificultatea și durata unui task ca unealtă în chat, în §27, scrise înaintea codului; v2.8 (2026-12-05) a adus regulile pasului 6 al chat-ului cu RAG, lărgire și măsurare, în §26; v2.7 (2026-12-05) a adus regulile grupului 33, mai multe modele de chat, în §25; v2.6 (2026-12-04) a adus pasul 5 al chat-ului cu RAG, pagina de chat și pagina de costuri, în §24, v2.5 (2026-12-01) pasul 4, conversațiile și costurile, în §23, v2.4, tot din 2026-12-01, a adus aliasurile pentru numele oamenilor, în §22, v2.3 pasul 3 al chat-ului cu RAG, în §21, v2.2 (2026-11-26) pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
+> Stare: v2.10 — 2026-12-07, cu ordinea duratei din grupul 34 schimbată de hotărârile lui Florin din aceeași zi, în §27: modelul o apreciază întâi din descrierea task-ului, cu două cifre, iar `estimate_task` vine doar când descrierea nu ajunge; v2.9 (2026-12-06) a adus regulile grupului 34, dificultatea și durata unui task ca unealtă în chat, în §27, scrise înaintea codului; v2.8 (2026-12-05) a adus regulile pasului 6 al chat-ului cu RAG, lărgire și măsurare, în §26; v2.7 (2026-12-05) a adus regulile grupului 33, mai multe modele de chat, în §25; v2.6 (2026-12-04) a adus pasul 5 al chat-ului cu RAG, pagina de chat și pagina de costuri, în §24, v2.5 (2026-12-01) pasul 4, conversațiile și costurile, în §23, v2.4, tot din 2026-12-01, a adus aliasurile pentru numele oamenilor, în §22, v2.3 pasul 3 al chat-ului cu RAG, în §21, v2.2 (2026-11-26) pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
 >
 > Cum se ține la zi: un gol mic îl hotărăște cine implementează și îl scrie în mesajul commit-ului, fără să-l adauge aici. O regulă de aici se schimbă în același commit cu codul care o schimbă. La Florin ajung doar deciziile de produs, adică ce vede sau ce poate face un utilizator.
 
@@ -1264,10 +1264,10 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 ### 21.7 Ce nu face
 
 - **Nu numără din rezultatele căutării.** O cifră din răspuns vine doar dintr-o unealtă de cifre. Căutarea aduce câteva task-uri, nu toate (§19.7).
-- **O cifră pe care nicio unealtă n-o dă:** spune că n-o are. Nu o estimează și nu o compune din altele.
+- **O cifră pe care nicio unealtă n-o dă:** spune că n-o are. Nu o estimează și nu o compune din altele. Singura excepție e durata unui task, apreciată din descrierea lui (§27.3, decis 2026-12-07).
 - **Spune de unde e fiecare cifră:** perioada și filtrele ei, proiectul și omul. Când perioada a pus-o aplicația, spune că întrebarea n-a dat una (§21.2).
 - **Nu recalculează:** cifrele, duratele și procentele le spune cum le-a primit (§21.8).
-- **Alege unealta după întrebare:** căutarea pentru task-uri după subiect, task-ul după cheie când întrebarea numește una, numărătoarea pentru câte sunt acum, rapoartele pentru ce s-a întâmplat într-o perioadă și, din grupul 34, durata pentru cât de greu e un task și cât ar dura (§27.6).
+- **Alege unealta după întrebare:** căutarea pentru task-uri după subiect, task-ul după cheie când întrebarea numește una, numărătoarea pentru câte sunt acum, rapoartele pentru ce s-a întâmplat într-o perioadă și, din grupul 34, durata din task-urile asemănătoare, când descrierea unui task nu ajunge ca să-i aprecieze durata (§27.6).
 - **Un task arhivat pe care nu l-a primit** rămâne nespus: spune doar că e arhivat (§21.5).
 - **Regula cifrelor din §20.5**, trimiterea la pagina Rapoarte, e înlocuită de cele de mai sus. Celelalte reguli din §20.5 rămân.
 - Regulile stau în instrucțiuni, iar un test ține fiecare regulă în ele. Dacă modelul o și urmează se vede doar în proba de mână.
@@ -1275,7 +1275,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 ### 21.8 Costul, datele și logurile
 
-- **Fiecare unealtă își adaugă descrierea la fiecare apel** (§20.7). La sfârșitul pasului 2, primul apel al unei întrebări lua cam 1.830 de tokeni: instrucțiunile, singura unealtă și întrebarea. Se măsoară din nou, cu uneltele noi, pe modelul real. Până atunci tokenii unei descrieri se estimează din lungimea ei: adăugarea regulilor din 2026-11-30 a arătat cam 2,2 caractere la un token pentru textul românesc. După estimarea asta, cele patru unelte iau cam 1.780 de tokeni, iar instrucțiunile cu regulile pasului 3 cam 1.190, deci primul apel al unei întrebări urcă spre 3.200 de tokeni. Unealta duratei și regulile ei (§27) adaugă, după aceeași estimare, cam 650.
+- **Fiecare unealtă își adaugă descrierea la fiecare apel** (§20.7). La sfârșitul pasului 2, primul apel al unei întrebări lua cam 1.830 de tokeni: instrucțiunile, singura unealtă și întrebarea. Se măsoară din nou, cu uneltele noi, pe modelul real. Până atunci tokenii unei descrieri se estimează din lungimea ei: adăugarea regulilor din 2026-11-30 a arătat cam 2,2 caractere la un token pentru textul românesc. După estimarea asta, cele patru unelte iau cam 1.780 de tokeni, iar instrucțiunile cu regulile pasului 3 cam 1.190, deci primul apel al unei întrebări urcă spre 3.200 de tokeni. Unealta duratei și regulile ei (§27) adaugă, după aceeași estimare, cam 650, iar ordinea duratei din 2026-12-07, încă vreo 400.
 - **Rezultatul unei unelte de cifre e scurt:** cifrele, perioada și filtrele folosite. Fiecare rezultat se plătește din nou la fiecare rundă următoare (§20.7), deci are margini: seria doar la cerere și cel mult 26 de săptămâni (§21.2); o listă pe oameni sau pe proiecte are cel mult 20 de rânduri, primele în ordinea raportului, iar rezultatul spune câte au rămas pe dinafară; ce nu e (un filtru nedat, o durată fără nimic de măsurat) nu se scrie deloc. Un an întreg cerut pe săptămâni a scăzut așa de la peste 2.000 de caractere la sub 700, iar un test ține marginea.
 - **Duratele și procentele pleacă în cuvinte**, rotunjite cum le rotunjește pagina Rapoarte, nu în secunde: „5 zile 2 h” pentru timpul de pe calendar, „2 h 30 min” pentru timpul lucrat, care e în orele programului și nu ajunge niciodată la zile, „75 %” și „+42 %”. Modelul nu convertește nimic, deci răspunsul spune ce arată și pagina. Ce nu se poate măsura lipsește, nu e zero.
 - **Ce pleacă la furnizorul modelului**, pe lângă ce pleca în pasul 2: cifrele rapoartelor, cu numele proiectelor din ele și cu aliasuri în locul numelor oamenilor (§22). Comentariile și istoricul nu pleacă.
@@ -1712,70 +1712,79 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 ## 27. Chat cu RAG — dificultatea și durata unui task
 
-Grupul 34 îi dă modelului de chat o unealtă pentru „cât de greu e PORT-12?” și „cât ar dura?”: durata realistă a unui task, socotită de aplicație din timpul lucrat la task-urile terminate care seamănă cu el, și dificultatea, pe care o dă modelul din aceleași date. Cerut de Florin pe 2026-12-05, cu hotărârea că apare întâi ca unealtă în chat, fără buton în panoul task-ului, fără câmp pe task și fără scor pus automat. Celelalte alegeri sunt scrise la grupul 34 din `Tasks.md`, de confirmat de Florin. Ce arată „Cum a căutat” pentru unealtă e în `docs/UI_UX_SPEC.md` (UI §7.10), care are prioritate la tot ce se vede; aici stau regulile de comportament, de date și de verificare.
+Grupul 34 face ca chat-ul să răspundă la „cât de greu e PORT-12?” și „cât ar dura?”: dificultatea și durata le apreciază modelul din titlul și descrierea task-ului, iar când descrierea nu ajunge, o unealtă îi dă durata socotită de aplicație din timpul lucrat la task-urile terminate care seamănă cu el. Cerut de Florin pe 2026-12-05, cu hotărârea că apare întâi doar în chat, fără buton în panoul task-ului, fără câmp pe task și fără scor pus automat. Pe 2026-12-07 Florin a hotărât alegerile scrise la grupul 34 din `Tasks.md`, în afară de una: durata o apreciază întâi modelul, iar cifra din task-urile asemănătoare vine doar când descrierea nu ajunge (§27.3). Cele două praguri, 10 task-uri asemănătoare și cel puțin 3, se judecă la proba pe modelele reale. Ce arată „Cum a căutat” pentru unealtă e în `docs/UI_UX_SPEC.md` (UI §7.10), care are prioritate la tot ce se vede; aici stau regulile de comportament, de date și de verificare.
 
 Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care le schimbă (§14.7 verificările, §20.4 răspunsul, §21.1 uneltele, §21.6 răspunsul, §21.7 regulile din instrucțiuni, §21.8 costul și §24.4 „Cum a căutat”) se schimbă în același commit cu codul lor, ca la §19–§26; până atunci, unde se bat, ține §27. Ce rămâne de ales la implementare e numit în subsecțiunea lui și intră aici odată cu codul care îl alege.
 
 ### 27.1 Unealta
 
-- **Una singură** (ales la scriere, 2026-12-05): `estimate_task`, a cincea, după `get_task`. Primește fie `key`, cheia unui task, ca `PORT-12`, fie `text`, un task încă necreat, descris de model din întrebare, ca titlul și descrierea unui task. Exact unul dintre ele: amândouă sau niciunul sunt o cerere greșită, întoarsă modelului cu ce e greșit, fără să se caute nimic (§20.3). `text` are cel mult 1.000 de caractere, ca textul unei căutări.
+- **Una singură** (decis 2026-12-07): `estimate_task`, a cincea, după `get_task`. Primește fie `key`, cheia unui task, ca `PORT-12`, fie `text`, un task încă necreat, descris de model din întrebare, ca titlul și descrierea unui task. Exact unul dintre ele: amândouă sau niciunul sunt o cerere greșită, întoarsă modelului cu ce e greșit, fără să se caute nimic (§20.3). `text` are cel mult 1.000 de caractere, ca textul unei căutări.
 - **Task-ul după cheie** se caută și se citește ca la `get_task` (§21.5): o cheie negăsită se întoarce ca negăsită, iar un task arhivat, sau unul dintr-un proiect arhivat, vine doar cu „Și arhivatele”; fără ea, modelul află doar că e arhivat, și nu se caută nimic. Din el modelul primește ce-i trebuie pentru dificultate și durată: cheia, titlul, descrierea, tăiată la 4.000 de caractere ca la `get_task`, proiectul, coloana, estimarea, timpul lucrat până acum și ziua în care s-a terminat, cât le are. Fără asignați, termen sau prioritate.
-- **O are oricine are `chat.use`** (ales la scriere), ca restul uneltelor (§21.3), fără să fie membru al proiectului.
-- **Modelul nu calculează** (§20.2): durata, intervalul și raportul le socotește aplicația, în codul ei, și le trimite în cuvinte, ca uneltele de cifre (§21.8).
+- **O are oricine are `chat.use`** (decis 2026-12-07), ca restul uneltelor (§21.3), fără să fie membru al proiectului.
+- **Modelul o cere doar când descrierea nu ajunge** (decis 2026-12-07): întâi apreciază el durata, din titlul și descrierea task-ului (§27.3).
+- **Cifrele uneltei le socotește aplicația** (§20.2): mediana, intervalul și raportul, în codul ei, trimise în cuvinte, ca uneltele de cifre (§21.8). Modelul nu le recalculează.
 
 ### 27.2 Task-urile asemănătoare
 
 - **Aceeași căutare după înțeles** (§19.6, §20.3), nu o a doua: textul task-ului după cheie, cel din care s-a făcut vectorul lui (`TaskText`: titlul, un rând gol și descrierea), sau textul scris de model, vectorizat cu modelul task-urilor, cu apelul scris în `embedding_calls`, cu scopul `Search`, ca la orice căutare. Tokenii lui intră în tokenii de căutare ai întrebării și în costul ei (§23.2).
 - **Intră doar task-urile terminate, cu timp lucrat:** cu `completed_at`, și cu timp lucrat peste zero. Unul terminat fără timp lucrat, de exemplu unul care n-a trecut prin „În lucru”, nu spune nimic despre durată. Task-ul întrebat nu intră printre ale lui.
-- **Cele mai apropiate 10**, cât dă cel mult căutarea modelului (§20.3), fără prag de distanță (§20.3, §26.8). Modelul le primește cu cheia, titlul și proiectul, ca să spună pe ce se sprijină, iar ele pot ajunge surse (§21.6).
-- **Arhivatele intră doar cu „Și arhivatele”** (ales la scriere), ca la orice căutare (§19.6). Fără ea istoricul e mai mic, pentru că multe task-uri terminate ajung arhivate; rezultatul spune dacă au intrat.
-- **Fără ajustare pe om** (ales la scriere): task-urile asemănătoare sunt ale oricui le-a lucrat, iar unealta n-are filtru de om sau de proiect.
+- **Cele mai apropiate 10**, cât dă cel mult căutarea modelului (§20.3), fără prag de distanță (§20.3, §26.8). Numărul se judecă la proba pe modelele reale (decis 2026-12-07). Modelul le primește cu cheia, titlul și proiectul, ca să spună pe ce se sprijină, iar ele pot ajunge surse (§21.6).
+- **Arhivatele intră doar cu „Și arhivatele”** (decis 2026-12-07), ca la orice căutare (§19.6). Fără ea istoricul e mai mic, pentru că multe task-uri terminate ajung arhivate; rezultatul spune dacă au intrat.
+- **Fără ajustare pe om** (decis 2026-12-07): task-urile asemănătoare sunt ale oricui le-a lucrat, iar unealta n-are filtru de om sau de proiect.
 
 ### 27.3 Durata
 
+- **Întâi din descriere** (decis 2026-12-07): modelul citește titlul și descrierea task-ului, cu `get_task` pentru o cheie (§21.5) sau din întrebare pentru un task încă necreat. Dacă ajung ca să-și dea seama ce e de făcut, apreciază el durata, în ore de lucru, și nu cere `estimate_task`, deci nu se caută nimic. Dacă descrierea ajunge o judecă modelul.
+- **Două cifre** (decis 2026-12-07): cât ar dura fără ajutor și cât ar dura lucrat cu un AI, de exemplu „cam 8 h, sau cam 5–6 h lucrat cu un AI”. Răspunsul spune că e aprecierea modelului, din descriere.
+- **E singura cifră a modelului:** excepția de la „o cifră pe care nicio unealtă n-o dă” (§21.7) și de la „răspunde doar din ce întorc uneltele” (§20.5). Nu se sprijină pe nicio dată a aplicației. Un task descris în întrebare poate primi deci un răspuns fără nicio unealtă, fără surse și fără rând în `figures`.
+- **Când descrierea nu ajunge** (decis 2026-12-07): modelul cere `estimate_task`, iar durata e cea socotită de aplicație, mai jos. Nu se scade pentru lucrul cu un AI: timpul lucrat arată deja cum s-a lucrat.
 - **Timpul lucrat** e cel al rapoartelor (§5.1.1): în orele programului de lucru, ținut pe task când a ieșit din „În lucru”.
 - **Mediana și intervalul dintre a 25-a și a 75-a percentilă** ale timpului lucrat la task-urile asemănătoare, în ore de lucru, scrise ca timpul lucrat din rapoarte, „2 h 30 min” (§21.8). Percentilele se socotesc cu interpolare între rangurile vecine, deci mediana unui număr par e media celor două din mijloc, ca la rapoarte.
 - **Raportul față de estimare:** la task-urile asemănătoare care au și estimare, de câte ori a fost timpul lucrat față de ea, ca mediană a rapoartelor lor, nu ca raport al sumelor, ca un task mare să nu le acopere pe celelalte. Se scrie cu o zecimală, „de 1,4 ori estimarea”, cu câte task-uri a fost socotit.
 - **Durata din estimare:** dacă task-ul întrebat are estimare, estimarea înmulțită cu raportul, în ore de lucru. Un task descris prin text n-are estimare.
-- **Istoricul prea mic:** sub 3 task-uri asemănătoare, unealta nu dă nicio durată, nici timpul lucrat al fiecăruia, și spune că istoricul e prea mic. Raportul cere la fel cel puțin 3 task-uri cu estimare; altfel lipsește, iar rezultatul spune de ce.
+- **Istoricul prea mic:** sub 3 task-uri asemănătoare, unealta nu dă nicio durată, nici timpul lucrat al fiecăruia, și spune că istoricul e prea mic. Atunci chat-ul nu dă nicio durată, nici una a modelului (decis 2026-12-07). Raportul cere la fel cel puțin 3 task-uri cu estimare; altfel lipsește, iar rezultatul spune de ce. Pragul se judecă la proba pe modelele reale.
 - **Un task terminat** are timpul lui lucrat, pe care unealta îl dă alături de cifrele celor asemănătoare.
 
 ### 27.4 Dificultatea
 
-- **O dă modelul, în răspuns**, pe o scară de la 1 la 5, cu motivul într-o frază (ales la scriere). O scoate din titlul și descrierea task-ului și din task-urile asemănătoare primite, cu timpul lor lucrat, fără un al doilea apel la model.
+- **O dă modelul, în răspuns**, pe o scară de la 1 la 5, scrisă „3 din 5”, cu motivul într-o frază (decis 2026-12-07). O scoate din titlul și descrierea task-ului și, când le-a cerut, din task-urile asemănătoare, cu timpul lor lucrat, fără un al doilea apel la model.
 - **Nu se ține nicăieri:** nu e câmp pe task și nu se pune automat (decis 2026-12-05). E doar în textul răspunsului.
 
 ### 27.5 Răspunsul
 
 - **Sursele** (§21.6): task-ul după cheie și cele asemănătoare, dacă răspunsul le numește. Unealta nu spune unde le-a găsit căutarea, ca rapoartele, deci nu dă `foundIn` (§26.6).
-- **Cifrele** (`figures`, §21.6): un rând cu `kind` `duration`, fără proiect, om, perioadă și pas, cu trei câmpuri noi, goale la celelalte cifre: `task`, cheia întrebată, sau `text`, cel scris de model, și `similar`, câte task-uri asemănătoare au intrat. Rândul apare și când istoricul e prea mic, pentru că s-a căutat; nu apare la o cerere care n-a rulat nimic (§21.6). Se salvează cu întrebarea, deci o întrebare veche se citește la fel.
+- **Cifrele** (`figures`, §21.6): un rând cu `kind` `duration`, fără proiect, om, perioadă și pas, cu trei câmpuri noi, goale la celelalte cifre: `task`, cheia întrebată, sau `text`, cel scris de model, și `similar`, câte task-uri asemănătoare au intrat. Rândul apare și când istoricul e prea mic, pentru că s-a căutat; nu apare la o cerere care n-a rulat nimic (§21.6). Se salvează cu întrebarea, deci o întrebare veche se citește la fel. Durata apreciată de model din descriere n-are rând: `figures` ține doar ce a dat o unealtă.
 - **„Cum a căutat”** (§24.4) arată rândul cum hotărăște UI §7.10.
 
 ### 27.6 Instrucțiunile
 
-- Lista uneltelor (§21.7) primește `estimate_task`, pentru cât de greu e un task sau cât ar dura, unul existent, după cheie, sau unul descris.
-- Regula cifrelor (§21.7) numește și `estimate_task`, pentru durata unui task.
-- Durata vine doar din `estimate_task`, cum a primit-o, cu câte task-uri asemănătoare a fost socotită. Cu istoricul prea mic, modelul spune asta și nu dă nicio durată, nici una a lui.
+- Lista uneltelor (§21.7) primește `estimate_task`, pentru durata unui task din task-urile terminate care seamănă cu el, când descrierea lui nu ajunge.
+- Regula cifrelor (§21.7) numește durata unui task, apreciată din descrierea lui, ca singura cifră pe care modelul o dă de la el.
+- La „cât ar dura?”, modelul citește întâi titlul și descrierea, cu `get_task` sau din întrebare. Dacă ajung, apreciază durata, cu două cifre, fără ajutor și lucrat cu un AI, spune că e aprecierea lui și nu cere `estimate_task` (§27.3).
+- Dacă nu ajung, cere `estimate_task` și spune durata cum a primit-o, cu câte task-uri asemănătoare a fost socotită, fără s-o scadă pentru lucrul cu un AI. Cu istoricul prea mic, spune asta și nu dă nicio durată, nici una a lui.
 - Dificultatea, de la 1 la 5, cu motivul într-o frază (§27.4).
 - Un test ține fiecare regulă în ele. Dacă modelul o și urmează se vede doar în proba de mână (§21.7).
 
 ### 27.7 Costul, datele și logurile
 
 - **Descrierea uneltei** se adaugă la fiecare apel (§21.8) și se citește din cache-ul de prompt după prima rundă (§23.7).
-- **O întrebare cu durată** costă un apel de vectorizare, cam nimic (§26.9), și tokenii rezultatului: task-ul întrebat, cu descrierea de până la 4.000 de caractere, și cel mult 10 task-uri asemănătoare, cu cheia, titlul, proiectul și timpul lor, plătiți din nou la fiecare rundă următoare (§20.7). Se văd pe pagina de costuri.
+- **O durată apreciată din descriere** costă cât citirea task-ului cu `get_task`, iar la un task descris în întrebare, nimic în plus.
+- **O durată din task-urile asemănătoare** costă un apel de vectorizare, cam nimic (§26.9), și tokenii rezultatului: task-ul întrebat, cu descrierea de până la 4.000 de caractere, și cel mult 10 task-uri asemănătoare, cu cheia, titlul, proiectul și timpul lor, plătiți din nou la fiecare rundă următoare (§20.7). Se văd pe pagina de costuri.
 - **Ce pleacă la furnizorul modelului de chat:** nimic nou față de §26.9: titluri, descrieri, nume de proiecte și cifre de timp, cu aliasuri în locul numelor.
 - **Logurile** rămân fără texte (§20.7): fără textul scris de model și fără cheia întrebată. Țin cifre: câte cereri a primit unealta (§21.8), câte task-uri asemănătoare a găsit și dacă istoricul a fost prea mic.
 
 ### 27.8 Ce nu face
 
 - Nu pune dificultatea sau durata pe task, nu are buton în panoul task-ului și nu rulează singură (decis 2026-12-05).
-- Nu ajustează pe om și nu filtrează pe proiect (ales la scriere).
+- Nu ajustează pe om și nu filtrează pe proiect (decis 2026-12-07).
 - Nu ia task-urile neterminate, nici pe cele terminate fără timp lucrat.
-- Nu dă nicio durată sub 3 task-uri asemănătoare.
+- Nu dă nicio durată când descrierea nu ajunge și sunt sub 3 task-uri asemănătoare.
+- Nu scade durata din task-urile asemănătoare pentru lucrul cu un AI.
+- Nu ține și nu verifică durata apreciată de model: e doar în textul răspunsului.
 
 ### 27.9 Verificările
 
 - **Niciun test nu cheamă un model real** (§19.3). Testele pe PostgreSQL țin cifrele uneltei pe task-uri cu timp lucrat știut: mediana, percentilele, raportul, durata din estimare, istoricul prea mic, task-ul întrebat lăsat pe dinafară și arhivatele.
 - **Un `check-*.sh`**: `scripts/check-chat-estimate.sh`, pus într-un shard din `scripts/ci-plan.sh`, pe API-ul real, cu înlocuitori ca în `scripts/check-chat.sh`: înlocuitorul modelului de chat cere unealta, iar cifrele primite se compară cu `percentile_cont` din PostgreSQL pe aceleași task-uri; capturile și `docs/ui-review.md`, dacă se schimbă ecranul.
 - **Datele de probă:** în baza de dezvoltare, timpul lucrat vine din `scripts/report-data.sql` (§21.9), care îl scrie direct. Istoric adevărat e doar pe server, deci proba lui Florin pe modelele reale spune cât de bune sunt intervalele.
-- **Grupul e gata când:** „cât de greu e X-12?” primește o dificultate de la 1 la 5, cu motivul, și durata, cu mediana, intervalul și câte task-uri asemănătoare; un task cu estimare primește și durata din ea; unul fără istoric primește „istoricul e prea mic”, fără nicio durată; un task încă necreat, descris în întrebare, primește la fel. Testele trec fără nicio cheie.
+- **Grupul e gata când:** „cât de greu e X-12?” primește o dificultate de la 1 la 5, cu motivul; „cât ar dura?”, la un task cu o descriere bună, primește aprecierea modelului, cu două cifre, fără nicio căutare; la unul cu o descriere slabă, durata din task-urile asemănătoare, cu mediana, intervalul și câte au fost, iar un task cu estimare și durata din ea; unul cu o descriere slabă și fără istoric primește „istoricul e prea mic”, fără nicio durată; un task încă necreat, descris în întrebare, primește la fel. Ce alege modelul se vede doar la proba de mână (§21.7): testele și scriptul țin regulile în instrucțiuni și cifrele uneltei. Testele trec fără nicio cheie.
