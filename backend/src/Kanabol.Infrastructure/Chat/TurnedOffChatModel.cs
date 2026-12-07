@@ -10,4 +10,6 @@ public sealed class TurnedOffChatModel : IChatModel
 {
     public Task<ChatReply> AskAsync(ChatRequest request, CancellationToken ct) =>
         throw new ChatFailedException("The chat is off: Chat:Enabled is false.");
+
+    public Task<ChatReply> StreamAsync(ChatRequest request, ChatListener listener, CancellationToken ct) => AskAsync(request, ct);
 }

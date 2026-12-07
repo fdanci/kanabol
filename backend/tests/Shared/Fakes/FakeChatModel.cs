@@ -11,7 +11,10 @@ namespace Kanabol.Tests.Shared.Fakes;
 /// would when it's down. Like the provider, it refuses a conversation that breaks the rules of tool use: a reply given
 /// back changed or to another model, a tool call left without its result, a result nobody asked for. Told to, it keeps
 /// the instructions and the tools in a prompt cache of each model, as the Claude API does with the mark
-/// AnthropicChatModel puts at their end, and the conversation's history after them, with the second mark.
+/// AnthropicChatModel puts at their end, and the conversation's history after them, with the second mark. Read as it's
+/// written (SPEC section 28), it gives a reply's text in the pieces a test lined up, or whole, and stops as the
+/// provider does: what came stays, with a count of its tokens. It can hold after the first piece, until the test stops
+/// or releases it, and break off after some pieces, as a provider failing in the middle of a reply.
 /// </summary>
 public sealed class FakeChatModel : IChatModel
 {
@@ -39,7 +42,10 @@ public sealed class FakeChatModel : IChatModel
     /// </summary>
     public const decimal MonthlyLimitUsd = 10m;
 
-    private readonly Queue<Func<ChatRequest, ChatReply>> _script = new();
+    /// <summary>How long a held reply waits for the test before it fails it, so a test that forgets doesn't hang.</summary>
+    public static readonly TimeSpan HoldLimit = TimeSpan.FromSeconds(30);
+
+    private readonly Queue<Line> _script = new();
     private readonly List<ChatRequest> _calls = [];
     private readonly List<ChatReply> _given = [];
     private readonly HashSet<string> _cached = new(StringComparer.Ordinal);
@@ -47,6 +53,8 @@ public sealed class FakeChatModel : IChatModel
     private Exception? _failure;
     private int _failingFrom;
     private int _toolCalls;
+    private TaskCompletionSource? _hold;
+    private TaskCompletionSource? _holding;
 
     /// <summary>Each request, in order, as it was when it came.</summary>
     public IReadOnlyList<ChatRequest> Calls => _calls;
@@ -69,16 +77,51 @@ public sealed class FakeChatModel : IChatModel
     /// <summary>The next reply asks for these tools, each with its arguments as JSON, and writes no text.</summary>
     public FakeChatModel AskFor(params (string Tool, string Arguments)[] tools)
     {
-        _script.Enqueue(request =>
+        _script.Enqueue(new Line(request =>
         {
             ChatToolCall[] calls = [.. tools.Select(tool => new ChatToolCall($"call-{++_toolCalls}", tool.Tool, tool.Arguments))];
             return Reply(request, ChatEnd.AskedForTools, "", calls);
-        });
+        }));
         return this;
     }
 
     /// <summary>The next reply is this text, whole.</summary>
     public FakeChatModel Answer(string text) => Then(ChatEnd.Answered, text);
+
+    /// <summary>The next reply is these pieces put together; read as it's written, it gives them one by one.</summary>
+    public FakeChatModel AnswerInPieces(params string[] pieces)
+    {
+        _script.Enqueue(new Line(request => Reply(request, ChatEnd.Answered, string.Concat(pieces), []), pieces));
+        return this;
+    }
+
+    /// <summary>
+    /// The next reply writes these pieces and then fails, as a provider going down in the middle of a reply; asked
+    /// whole, it fails at once.
+    /// </summary>
+    public FakeChatModel BreakAfter(params string[] pieces)
+    {
+        _script.Enqueue(new Line(request => Reply(request, ChatEnd.Answered, string.Concat(pieces), []), pieces, Breaks: true));
+        return this;
+    }
+
+    /// <summary>
+    /// The next reply read as it's written waits after its first piece until the stop or Release, at most HoldLimit,
+    /// so a test can stop it in the middle, or leave while it's written.
+    /// </summary>
+    public FakeChatModel Hold()
+    {
+        _hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return this;
+    }
+
+    /// <summary>The held reply goes on to its end.</summary>
+    public FakeChatModel Release()
+    {
+        _hold?.TrySetResult();
+        _holding?.TrySetResult();
+        return this;
+    }
 
     /// <summary>The next reply is this text, stopped at the token limit.</summary>
     public FakeChatModel CutShort(string text) => Then(ChatEnd.CutShort, text);
@@ -146,6 +189,72 @@ public sealed class FakeChatModel : IChatModel
 
     public Task<ChatReply> AskAsync(ChatRequest request, CancellationToken ct)
     {
+        var (line, reply) = Take(request, ct);
+        return line.Breaks ? throw Broken() : Task.FromResult(reply);
+    }
+
+    public async Task<ChatReply> StreamAsync(ChatRequest request, ChatListener listener, CancellationToken ct)
+    {
+        var (line, reply) = Take(request, ct);
+        IReadOnlyList<string> pieces = line.Pieces ?? (reply.Text.Length == 0 ? [] : [reply.Text]);
+        var held = pieces.Count > 0 ? Interlocked.Exchange(ref _hold, null) : null;
+        _holding = held;
+        var written = "";
+        foreach (var piece in pieces)
+        {
+            if (listener.Stop.IsCancellationRequested)
+            {
+                return Stopped(reply, written);
+            }
+
+            written += piece;
+            await listener.Written(piece);
+            if (held is not null)
+            {
+                await Wait(held, listener.Stop);
+                held = null;
+                if (listener.Stop.IsCancellationRequested)
+                {
+                    return Stopped(reply, written);
+                }
+            }
+        }
+
+        if (line.Breaks)
+        {
+            throw Broken();
+        }
+
+        // A stop before the reply began closes the call before anything was written; after its last piece, it's whole.
+        return pieces.Count == 0 && listener.Stop.IsCancellationRequested ? Stopped(reply, "") : reply;
+    }
+
+    private static async Task Wait(TaskCompletionSource held, CancellationToken stop)
+    {
+        try
+        {
+            await held.Task.WaitAsync(HoldLimit, stop);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+    }
+
+    // The provider counts what a stopped reply wrote only at its end, so AnthropicChatModel counts it from the text.
+    private static ChatReply Stopped(ChatReply reply, string written) =>
+        reply with
+        {
+            End = ChatEnd.Stopped,
+            Text = written,
+            ToolCalls = [],
+            OutputTokens = written.Length == 0 ? 0 : TokensOf(written),
+            ProviderContent = null,
+        };
+
+    private static ChatFailedException Broken() => new("The fake model broke off in the middle of a reply.");
+
+    private (Line Line, ChatReply Reply) Take(ChatRequest request, CancellationToken ct)
+    {
         ct.ThrowIfCancellationRequested();
         _calls.Add(request with { History = [.. request.History], Messages = [.. request.Messages], Tools = [.. request.Tools] });
         if (_failure is not null && _calls.Count > _failingFrom)
@@ -160,14 +269,14 @@ public sealed class FakeChatModel : IChatModel
                 $"The fake chat model was asked {_calls.Count} times, and the test lined up only {_calls.Count - 1} replies.");
         }
 
-        var reply = next(request);
+        var reply = next.Reply(request);
         _given.Add(reply);
-        return Task.FromResult(reply);
+        return (next, reply);
     }
 
     private FakeChatModel Then(ChatEnd end, string text)
     {
-        _script.Enqueue(request => Reply(request, end, text, []));
+        _script.Enqueue(new Line(request => Reply(request, end, text, [])));
         return this;
     }
 
@@ -246,4 +355,7 @@ public sealed class FakeChatModel : IChatModel
 
     private static ChatFailedException Refusal(string why) =>
         new($"The fake model refused the call with status 400: {why}.");
+
+    /// <summary>A reply lined up: how it's made, the pieces it's read in, and whether it breaks off after them.</summary>
+    private sealed record Line(Func<ChatRequest, ChatReply> Reply, IReadOnlyList<string>? Pieces = null, bool Breaks = false);
 }

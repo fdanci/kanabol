@@ -21,7 +21,8 @@ namespace Kanabol.Api.Tests.Chat;
 /// call of the last five minutes to that model, the application's included, wrote or read them; its next rounds read
 /// them, and so does the next question. That one comes in the same conversation, with the first question and its
 /// answer as history (section 26.7), whose own mark writes them into the cache, and it is asked twice, so the second
-/// time reads the history too. The tools' results are made up here. Four or five calls on each model, a few cents on
+/// time reads the history too. The tools' results are made up here. A second test reads the same question as it's
+/// written (section 28) and its last round again, stopped after the third piece, for the stopped call's tokens. Four or five calls on each model, a few cents on
 /// Opus and less on the others; it prints each call's tokens apart by price, and what they cost with the cache and
 /// without it. From backend/:
 /// KANABOL_CLAUDE_PROBE=1 dotnet test tests/Kanabol.Api.Tests --filter AnthropicChatModelProbe --logger "console;verbosity=detailed"
@@ -118,6 +119,73 @@ public sealed class AnthropicChatModelProbe(ITestOutputHelper output)
         rounds[1].ReadTokens.Should().BeGreaterThan(rounds[0].ReadTokens, "the second call carries the whole conversation again");
         rounds[^1].End.Should().Be(ChatEnd.Answered);
         rounds[^1].Text.Should().Contain("DEMO-11", "the answer names the tasks it leans on");
+    }
+
+    /// <summary>
+    /// The same question read as it's written (SPEC section 28), then its last round again, stopped after its third
+    /// piece: two or three calls on each model, and the stopped one's written tokens are counted from its text, so the
+    /// run prints them to be set beside the Console's for that minute.
+    /// </summary>
+    [ClaudeProbeTheory]
+    [MemberData(nameof(Models))]
+    public async Task RealModel_WritesTheAnswerInPieces_AndStopsWhereItIsStopped(string id)
+    {
+        const int StopAfter = 3;
+        var settings = ClaudeProbeTheoryAttribute.Settings();
+        var chosen = ClaudeProbeTheoryAttribute.Models().Single(model => model.Id == id);
+        var model = new AnthropicChatModel(
+            Options.Create(new ChatOptions { Enabled = true }),
+            Options.Create(new AnthropicChatOptions { ApiKey = settings["Chat:Anthropic:ApiKey"]! }));
+        var instructions = ChatInstructions.For(DateOnly.FromDateTime(DateTime.Now));
+        List<ChatMessage> messages = [new ChatMessage.FromPerson(Question)];
+        List<string> pieces = [];
+        using var stop = new CancellationTokenSource();
+        output.WriteLine($"{chosen.Name} ({chosen.Id}), effort {chosen.Effort}, streamed");
+
+        ChatRequest last;
+        ChatReply reply;
+        var rounds = 0;
+        while (true)
+        {
+            pieces.Clear();
+            last = new ChatRequest(chosen.Id, chosen.Effort, instructions, [], [.. messages], _tools);
+            reply = await model.StreamAsync(last, Listening(pieces, 0), CancellationToken.None);
+            Show($"Round {++rounds}, {pieces.Count} pieces", reply, chosen);
+            if (reply.End != ChatEnd.AskedForTools || rounds == MaxRounds)
+            {
+                break;
+            }
+
+            messages.Add(new ChatMessage.FromModel(reply));
+            messages.Add(new ChatMessage.ToolResults([.. reply.ToolCalls.Select(ResultOf)]));
+        }
+
+        List<string> before = [];
+        var stopped = await model.StreamAsync(last, Listening(before, StopAfter), CancellationToken.None);
+        Show($"The last round again, stopped after piece {StopAfter}", stopped, chosen);
+        output.WriteLine(
+            "Its written tokens are counted from its text, one for every three characters, without the thinking: "
+            + "set them beside the Console's for this minute.");
+
+        reply.End.Should().Be(ChatEnd.Answered);
+        pieces.Should().HaveCountGreaterThan(StopAfter, "the answer comes as it's written, in many pieces");
+        string.Concat(pieces).Should().Be(reply.Text, "the pieces are the whole text, in order");
+        stopped.End.Should().Be(ChatEnd.Stopped, "the same round writes an answer again, and is stopped after its third piece");
+        stopped.Text.Should().Be(string.Concat(before), "a stopped reply keeps what came");
+        stopped.ReadTokens.Should().BePositive("what was read is known from the stream's first event");
+
+        // Each piece kept, and the stop asked for at piece stopAfter; 0 never stops.
+        ChatListener Listening(List<string> kept, int stopAfter) =>
+            new(piece =>
+            {
+                kept.Add(piece);
+                if (kept.Count == stopAfter)
+                {
+                    stop.Cancel();
+                }
+
+                return ValueTask.CompletedTask;
+            }, stop.Token);
     }
 
     private static ChatToolResult ResultOf(ChatToolCall call) =>

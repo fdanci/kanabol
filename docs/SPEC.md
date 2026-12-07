@@ -2,7 +2,7 @@
 
 > Specificație tehnică pentru prima versiune. Produsul și regulile de business sunt în vault-ul Obsidian (`_Overview.md`, `_Architecture.md`, `Decisions/`). Acest fișier stabilește **cum** construim: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline-ul local de commit.
 >
-> Stare: v2.10 — 2026-12-07, cu ordinea duratei din grupul 34 schimbată de hotărârile lui Florin din aceeași zi, în §27: modelul o apreciază întâi din descrierea task-ului, cu două cifre, iar `estimate_task` vine doar când descrierea nu ajunge; v2.9 (2026-12-06) a adus regulile grupului 34, dificultatea și durata unui task ca unealtă în chat, în §27, scrise înaintea codului; v2.8 (2026-12-05) a adus regulile pasului 6 al chat-ului cu RAG, lărgire și măsurare, în §26; v2.7 (2026-12-05) a adus regulile grupului 33, mai multe modele de chat, în §25; v2.6 (2026-12-04) a adus pasul 5 al chat-ului cu RAG, pagina de chat și pagina de costuri, în §24, v2.5 (2026-12-01) pasul 4, conversațiile și costurile, în §23, v2.4, tot din 2026-12-01, a adus aliasurile pentru numele oamenilor, în §22, v2.3 pasul 3 al chat-ului cu RAG, în §21, v2.2 (2026-11-26) pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
+> Stare: v2.11 — 2026-12-07, cu regulile grupului 35, răspunsul care curge pe ecran, în §28, scrise înaintea codului, în afară de modelul citit în bucăți, scris odată cu el (§28.2); v2.10, tot din 2026-12-07, a schimbat ordinea duratei din grupul 34 după hotărârile lui Florin din aceeași zi, în §27: modelul o apreciază întâi din descrierea task-ului, cu două cifre, iar `estimate_task` vine doar când descrierea nu ajunge; v2.9 (2026-12-06) a adus regulile grupului 34, dificultatea și durata unui task ca unealtă în chat, în §27, scrise înaintea codului; v2.8 (2026-12-05) a adus regulile pasului 6 al chat-ului cu RAG, lărgire și măsurare, în §26; v2.7 (2026-12-05) a adus regulile grupului 33, mai multe modele de chat, în §25; v2.6 (2026-12-04) a adus pasul 5 al chat-ului cu RAG, pagina de chat și pagina de costuri, în §24, v2.5 (2026-12-01) pasul 4, conversațiile și costurile, în §23, v2.4, tot din 2026-12-01, a adus aliasurile pentru numele oamenilor, în §22, v2.3 pasul 3 al chat-ului cu RAG, în §21, v2.2 (2026-11-26) pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
 >
 > Cum se ține la zi: un gol mic îl hotărăște cine implementează și îl scrie în mesajul commit-ului, fără să-l adauge aici. O regulă de aici se schimbă în același commit cu codul care o schimbă. La Florin ajung doar deciziile de produs, adică ce vede sau ce poate face un utilizator.
 
@@ -43,6 +43,7 @@
 | Pagina de chat | O pagină cu lista conversațiilor și conversația deschisă, pentru `chat.use`, și una de costuri, pentru `chat.costs`; răspunsul vine întreg, fără să curgă, iar starea chat-ului (oprit, limita atinsă) vine din API, fără sume (§24) |
 | Modelele de chat | Mai multe modele, în configurația serverului, fiecare cu prețurile și efortul lui; Adminul alege modelul prestabilit, iar cine are `chat.choose_model` alege altul înainte de prima întrebare a unei conversații, care și-l păstrează; costurile se văd și pe modele, limita rămâne una (§25) |
 | Durata în chat | Durata realistă a unui task o socotește aplicația, din timpul lucrat la task-urile terminate care seamănă cu el, găsite cu căutarea după înțeles: mediana și intervalul, nimic sub 3 task-uri; dificultatea, de la 1 la 5, o dă modelul în răspuns; nimic nu se ține pe task (§27) |
+| Răspunsul care curge | Textul răspunsului curge pe pagină din ultima rundă, cu sursele și cifrele la capăt; „Oprește” îl taie și îl salvează, cu tokenii scriși plătiți, iar plecarea de pe pagină nu-l oprește: serverul îl termină și îl salvează (§28) |
 
 ---
 
@@ -1788,3 +1789,75 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **Un `check-*.sh`**: `scripts/check-chat-estimate.sh`, pus într-un shard din `scripts/ci-plan.sh`, pe API-ul real, cu înlocuitori ca în `scripts/check-chat.sh`: înlocuitorul modelului de chat cere unealta, iar cifrele primite se compară cu `percentile_cont` din PostgreSQL pe aceleași task-uri; capturile și `docs/ui-review.md`, dacă se schimbă ecranul.
 - **Datele de probă:** în baza de dezvoltare, timpul lucrat vine din `scripts/report-data.sql` (§21.9), care îl scrie direct. Istoric adevărat e doar pe server, deci proba lui Florin pe modelele reale spune cât de bune sunt intervalele.
 - **Grupul e gata când:** „cât de greu e X-12?” primește o dificultate de la 1 la 5, cu motivul; „cât ar dura?”, la un task cu o descriere bună, primește aprecierea modelului, cu două cifre, fără nicio căutare; la unul cu o descriere slabă, durata din task-urile asemănătoare, cu mediana, intervalul și câte au fost, iar un task cu estimare și durata din ea; unul cu o descriere slabă și fără istoric primește „istoricul e prea mic”, fără nicio durată; un task încă necreat, descris în întrebare, primește la fel. Ce alege modelul se vede doar la proba de mână (§21.7): testele și scriptul țin regulile în instrucțiuni și cifrele uneltei. Testele trec fără nicio cheie.
+
+## 28. Chat cu RAG — răspunsul care curge pe ecran
+
+Grupul 35 face ca textul răspunsului să apară pe pagină pe măsură ce modelul îl scrie, nu întreg, la capăt. Vine din §26.10 (decis 2026-12-05), iar ce se întâmplă la oprire, la plecarea de pe pagină, la o eroare la jumătate și la derulare a hotărât Florin pe 2026-12-07. Ce se vede e în `docs/UI_UX_SPEC.md` (UI §7.10, v1.32), care are prioritate la tot ce se vede; aici stau regulile de comportament, de date și de verificare.
+
+Regulile de aici au fost scrise înaintea codului, în afară de §28.2, scrisă odată cu el. Secțiunile existente pe care le schimbă (§13 nginx, §14.7 verificările, §20.4 răspunsul, §23 costul unui apel oprit și §24 pagina, unde răspunsul vine întreg) se schimbă în același commit cu codul lor; până atunci, unde se bat, ține §28. Ce rămâne de ales la implementare e numit în subsecțiunea lui.
+
+### 28.1 Ce curge
+
+- **Doar textul rundei cu răspunsul.** Cât modelul cere unelte, pagina arată tot „Caută în task-uri…”. Modelele 5.5 scriu textul dintre unelte ca gândire, deci textul vine de obicei doar în ultima rundă; dacă totuși vine text într-o rundă care cere unelte, el nu e răspunsul, iar pagina îl scoate (§28.6).
+- **Sursele, „Cum a căutat” și tokenii vin la capăt**, cu răspunsul întreg, pentru că se știu doar din textul întreg (§20.4).
+- Uneltele, instrucțiunile, aliasurile, conversațiile, costurile și limita lunară rămân cum sunt, în afară de apelul oprit (§28.3).
+
+### 28.2 Modelul
+
+- **`IChatModel.StreamAsync`** face același apel ca `AskAsync`, citit pe măsură ce vine: dă fiecare bucată de text, în ordine, ascultătorului (`ChatListener`), apoi același `ChatReply`. Gândirea și cererile de unelte nu sunt bucăți. Cu chat-ul oprit refuză ca `AskAsync`.
+- **Un apel ține cel mult `Chat:Timeout`, întreg**, ca unul necitit în bucăți: și un stream care nu mai trimite nimic cade după el, cu `ChatFailedException`.
+- **O cădere înainte de primul eveniment se reîncearcă o dată**, ca la `AskAsync` (§20.6). Una după el nu se reîncearcă: bucățile au plecat deja la pagină. E un `ChatFailedException` care spune că modelul a căzut la jumătatea răspunsului, fără întrebare și fără cheie.
+- **Oprit** (semnalul din `ChatListener`), apelul se închide, ca modelul să nu mai scrie, iar răspunsul e `ChatEnd.Stopped`: textul venit până atunci, fără cereri de unelte și fără forma furnizorului, pentru că nu se mai trimite înapoi. Renunțarea cererii (`ct`) rămâne o anulare, nu o oprire.
+- **Tokenii unui apel oprit (hotărât la implementare, 2026-12-07):** documentația Anthropic nu spune ce se facturează când clientul închide un stream, iar tokenii scriși vin abia în ultimul lui eveniment. Cei citiți, cu ai cache-ului de prompt, vin din primul eveniment (`message_start`), întocmai. Cei scriși se socotesc din text: unul la trei caractere, rotunjit în sus, nu mai puțini decât a numărat primul eveniment. Gândirea de dinaintea textului nu se știe, deci nu intră, iar rândul poate fi sub ce facturează furnizorul. Oprit înainte de primul eveniment, nu se știe nimic: zero tokeni. Proba pe modelele reale pune rândul lângă Console (§28.10).
+
+### 28.3 Oprirea
+
+- **„Oprește” (decis 2026-12-07)** taie răspunsul unde a ajuns. Ce a apărut rămâne și se salvează în conversație, cu rezultatul `Stopped`, nou în `ChatOutcome`.
+- **Se poate opri de la trimitere**, și cât se caută: bucla verifică oprirea înaintea fiecărui apel la model, iar o unealtă pornită se termină, cu apelul ei de căutare scris ca orice căutare. Oprită înainte de text, întrebarea se salvează fără text, ca una refuzată.
+- **Tokenii scriși până la oprire se plătesc (decis 2026-12-07):** apelul oprit își are rândul în `chat_calls`, cu tokenii din §28.2 și costul lor, și intră în costul întrebării (§23.2), în calculator și în limita lunară.
+- **Sursele, căutările și cifrele** unui răspuns oprit sunt ca la unul tăiat la lungime (`CutShort`): task-urile pe care le numește textul de până atunci, din cele date de uneltele întrebării, și uneltele care au rulat.
+- **În istoricul conversației** (§26.7) un răspuns oprit intră cu textul lui, ca unul tăiat la lungime; unul fără text nu intră.
+- **De hotărât la implementare:** forma cererii de oprire, după §7. O oprire a unui răspuns deja terminat, necunoscut sau al altcuiva nu oprește nimic, iar pagina nu-i arată nicio eroare.
+
+### 28.4 Plecarea de pe pagină
+
+- **Răspunsul se termină și se salvează (decis 2026-12-07).** Dacă omul pleacă de pe pagină, închide tab-ul sau pierde legătura cât curge răspunsul, serverul îl termină și îl salvează în conversație, cu costul lui. Doar „Oprește” îl oprește.
+- **Răspunsul nu ține de cerere:** rulează cu semnalul de oprire și cu cel al opririi API-ului, nu cu renunțarea cererii. O scriere în cererea închisă nu-l oprește și nu-l face să cadă; după ea, nu se mai scrie nimic acolo.
+- **Răspunsurile care curg stau în memoria API-ului**, care e unul singur, cu id-ul lor și cu cine le-a pus. O oprire a API-ului le pierde, ca azi, fără să salveze nimic.
+- **Pagina nu se reconectează** la un răspuns care curge. Întors pe conversație înainte de capăt, omul o vede fără ultima întrebare, până o recitește.
+
+### 28.5 O eroare la jumătate
+
+- **Ca înainte de curgere (decis 2026-12-07).** Dacă modelul cade după ce textul a început să curgă, nu se salvează nimic, iar pagina face ce făcea la o eroare (UI §7.10). Apelurile făcute până atunci rămân în costuri, ca azi.
+- **Legătura pierdută (confirmat 2026-12-07):** serverul termină răspunsul și îl salvează (§28.4), deci pagina nu spune că nu s-a salvat nimic, ci arată nota din UI §7.10.
+
+### 28.6 Cum ajunge textul la pagină
+
+- **Aceeași rută**, `POST /api/chat/answers`. Cu `Accept: text/event-stream`, răspunde cu un stream de evenimente (server-sent events); fără el, cu răspunsul întreg, în JSON, ca azi, pentru scripturi (`scripts/measure-chat.sh`, verificările).
+- **Ce cade înainte de răspuns rămâne un status**, cu ProblemDetails, ca azi: validarea, chat-ul oprit, limita lunară, modelul ales fără permisiune și conversația negăsită. Stream-ul începe doar după ele.
+- **Evenimentele:** întâi id-ul răspunsului, pentru oprire; apoi bucățile de text, cu numele puse înapoi; o anulare a textului de până atunci, când după el modelul cere unelte (§28.1); la capăt, fie răspunsul întreg, același JSON ca fără curgere, fie eroarea, ca ProblemDetails, cu codul de azi (`Chat.ModelFailed`, `Search.ModelFailed`). După capăt, stream-ul se închide. Numele și forma exactă a evenimentelor se aleg la implementare și se scriu în `.claude/rules/backend-chat.md`.
+- **Aliasurile întregi:** un alias ca `Om-12` se poate rupe între două bucăți. Serverul ține sfârșitul unei bucăți cât poate fi începutul unui alias și îl trimite cu următoarea, sau la capăt, cu numele pus înapoi. Pe pagină nu ajunge niciodată un alias.
+- **Pagina citește stream-ul prin `HttpClient`**, cu interceptorii lui (tokenul, reînnoirea, `X-Correlation-Id`), nu prin `EventSource`, care face doar GET și nu trimite antetul de autentificare.
+- **nginx nu adună răspunsul:** trimite bucățile pe loc, fără buffer și fără gzip pe ele, la fel proxy-ul de dezvoltare.
+
+### 28.7 Derularea
+
+- **Pagina ține începutul răspunsului (decis 2026-12-07)** și nu urmărește textul (UI §7.10).
+
+### 28.8 Logurile
+
+- Rămân fără texte (§20.7). La un răspuns care curge mai țin cifre: în câte milisecunde a venit primul text, câte bucăți, dacă a fost oprit și dacă legătura s-a pierdut înainte de capăt.
+
+### 28.9 Ce nu face
+
+- Nu curge textul rundelor care cer unelte și nu dă sursele sau cifrele înainte de capăt.
+- Nu reia un răspuns întrerupt și nu se reconectează la unul care curge.
+- Nu oprește răspunsul la plecarea de pe pagină.
+- Nu rulează uneltele în paralel, deci așteptarea de dinaintea primului text rămâne: curgerea scurtează doar așteptarea textului.
+- Nu schimbă uneltele, instrucțiunile, aliasurile sau prețurile.
+
+### 28.10 Verificările
+
+- **Niciun test nu cheamă un model real** (§19.3). Modelul fals din teste dă răspunsul în bucățile cerute, se poate ține după prima bucată până la oprire sau până e lăsat, și poate cădea după bucățile lui. Testele modelului Anthropic citesc un stream făcut în test: bucățile, oprirea cu tokenii ei, căderea la jumătate, reîncercarea înainte de primul eveniment și timpul maxim.
+- **Un `check-*.sh`**, pus într-un shard din `scripts/ci-plan.sh`, pe API-ul real, cu înlocuitori ca în `scripts/check-chat.sh`, și prin nginx: bucățile ajung înainte de capăt, un alias rupt ajunge ca nume, oprirea salvează ce a venit, cu rândul de cost, plecarea nu oprește răspunsul, o cădere la jumătate nu salvează nimic, iar cererea fără `Accept: text/event-stream` primește JSON-ul de azi; paginile, cu specurile și build-ul; capturile ecranului schimbat (UI §7.10), pe ambele teme, și `docs/ui-review.md`.
+- **Grupul e gata când:** pe pagină, și prin nginx, textul apare în bucăți înainte ca răspunsul să fie întreg; un alias rupt între două bucăți ajunge ca numele întreg; „Oprește” taie răspunsul, iar ce a apărut e salvat, cu nota, și costul lui e în rânduri; plecarea de pe pagină nu oprește răspunsul, care e în conversație după; o eroare a modelului la jumătate lasă pagina ca înainte de curgere și nu salvează nimic; scripturile care cer răspunsul întreg merg neschimbate. Testele trec fără nicio cheie. Proba lui Florin pe modelele reale spune cum curge textul și pune rândul unui apel oprit lângă Console.
