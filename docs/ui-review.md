@@ -27,6 +27,7 @@ Fiecare ecran din `docs/UI_UX_SPEC.md` §7, în light și în dark, verificat cu
 | 7.8   | Rapoarte: „Estimare și timp lucrat” (22) | `7.8-rapoarte-estimare-*.png`                                                   |
 | 7.9   | Setări generale (grupul 22)              | `7.9-setari-generale-*.png`                                                     |
 | 7.10  | Chat, o conversație deschisă (grupul 29) | `7.10-chat-*.png`                                                               |
+| 7.10  | Chat, răspunsul care curge (grupul 35)   | `7.10-chat-curge-*.png`                                                         |
 | 7.11  | Costuri chat, pe luni (grupul 29)        | `7.11-costuri-chat-*.png`                                                       |
 
 ## Ce a găsit axe-core, înainte de reparații
@@ -246,5 +247,32 @@ Făcută pe 2026-12-07, pe `feature/task-estimate`, după task-ul de frontend al
 Rândul „prea puține pentru o durată” nu apare pe datele de probă: cu 60 de task-uri terminate cu timp lucrat, căutarea dă mereu 10 asemănătoare. Formele lui, cu 0, 1 și 2, sunt în specurile din `chat-details.spec.ts`; e un rând de text în aceeași listă, cu aceleași culori.
 
 Din recenzie n-a ieșit nimic de reparat: rândul duratei încape pe un rând la 1440 px, iar propoziția nouă stă sub prima, în același text centrat.
+
+## Grupul 35: răspunsul care curge pe ecran
+
+Făcută pe 2026-12-07, pe `feature/answer-stream`, după task-ul de frontend al grupului.
+
+- **Datele**: o copie a bazei capturilor din grupul 30 (`kanabol_probe_g35_shots`, din `kanabol_probe_g30_shots`, ștearsă după recenzie), pe un API local în Production cu cele trei modele ale grupului 33 și cu fișierele pornite, trimise la doi înlocuitori în Node: al lui Azure, ca în grupul 30, și unul al modelului de chat care scrie ca API-ul Messages când i se cere stream-ul, ca în `scripts/check-chat-stream.sh`: cere `get_task` pe PORT-3 și PORT-2, apoi scrie răspunsul câte trei cuvinte la 150 ms și se ține la jumătatea lui până e lăsat sau până API-ul închide apelul. Aplicația din `ng serve`, cu proxy spre acel API. Nicio cerere n-a ajuns la un model real.
+- **Capturile**: din Chrome headless condus prin protocolul DevTools, la 1440×900, cu `prefers-reduced-motion: reduce` și `prefers-color-scheme` emulate, cu `--lang=ro-RO`, cu ora Bucureștiului și fără bare de derulare, ca în grupul 30. `7.10-chat-curge` e conversația despre facturi cu a treia întrebare, „Care dintre ele mai sunt de făcut și în ce stare sunt?”, al cărei răspuns curge: întrebarea sus în card, textul crescut până la jumătatea celui de-al doilea punct, cu `aria-busy`, câmpul și „Și arhivatele” dezactivate, „Oprește” în locul lui „Trimite”. `7.10-chat` rămâne cum era: o conversație fără un răspuns care curge arată la fel.
+- **Proxy-ul de dezvoltare** trimite bucățile pe loc: prin `ng serve`, textul a crescut cu câte o bucată la 160–170 ms, cât le dă înlocuitorul. nginx îl verifică `scripts/check-chat-stream.sh` 3.
+- **axe-core** 4.14, cu regulile din 19b și cu `label-content-name-mismatch` pornită explicit, din același Chrome, în ambele teme, pe captură și pe stările care nu sunt în ea: răspunsul oprit după text, cu „Ai oprit răspunsul aici.” și sursele din textul venit, cel oprit înainte de primul text, cu „Ai oprit răspunsul înainte să înceapă.” și fără surse, și legătura pierdută după primul text, cu întrebarea în balonul ei și nota `cloud_off`, „S-a pierdut legătura cu serverul. …”, câmpul gol.
+
+| Starea                                                   | Light       | Dark        |
+| -------------------------------------------------------- | ----------- | ----------- |
+| 7.10 Chat (`/chat/:id`), răspunsul care curge, „Oprește” | 0 încălcări | 0 încălcări |
+| Răspunsul oprit după text („Răspuns oprit.”)             | 0 încălcări | 0 încălcări |
+| Răspunsul oprit înainte de primul text                   | 0 încălcări | 0 încălcări |
+| Legătura pierdută după primul text                       | 0 încălcări | 0 încălcări |
+
+Rămase „de verificat” la axe, ca în 19b: `color-contrast` pe butonul plin, cu gradient, și pe sursele răspunsului de dinainte, ieșite din vederea cardului derulat.
+
+Găsite și reparate tot atunci, din capturi:
+
+- La primul text, pagina derula la începutul răspunsului, dar conversația se termina cu primul lui rând, deci nu putea derula până acolo: începutul rămânea pe marginea de jos a cardului, iar textul creștea sub ea, nevăzut. Acum, la primul text, întrebarea urcă sus în card, cu începutul răspunsului sub ea, iar sub conversație se face loc cât să poată urca. Locul rămâne până la următoarea întrebare, ca răspunsul întreg care îl înlocuiește la capăt pe cel care curge să nu miște pagina; la o cădere și la altă conversație pleacă. Specul „takes the question to the top at the first text, with room under it, until the next question” ține regula, cu înălțimile date în test, pentru că jsdom n-are layout.
+- Regiunea `aria-live` a paginii stătea în cardul derulat, dar poziționată față de pagină: cât conversația nu era la capăt, ieșea sub fereastră și dădea paginii din jur o bară de derulare. Era așa din grupul 29, când omul derula în sus; locul de sub răspunsul care curge o arăta la fiecare răspuns. Regiunea stă acum după cardul derulat.
+
+Găsit și lăsat: prin `ng serve`, un API oprit la jumătatea unui răspuns lasă pagina să aștepte, cu „Oprește”, pentru că proxy-ul de dezvoltare (al lui Vite) nu închide un răspuns început; nginx îl închide, iar pagina arată atunci nota legăturii pierdute. Starea a fost văzută oprind `ng serve`, care închide legătura browserului.
+
+Mișcarea: grupul n-a adăugat nicio tranziție sau animație. Spinner-ul lui „Trimite” a plecat, iar textul crește fără cursor; pulsul lui „Caută în task-uri…” se oprește ca înainte sub `prefers-reduced-motion: reduce`.
 
 Mișcarea: grupul n-a adăugat nicio tranziție sau animație.
