@@ -24,9 +24,18 @@
 #      the key or the text and how many similar tasks, the tasks it names as sources and the search's tokens, as
 #      embedding_calls has them, and its conversation gives all back. The log counts the tool and what it found,
 #      and holds no question, no key asked, no text and no API key. Docker, PostgreSQL, Node.
-#   3  the documents: docs/SPEC.md §27.9 and §14.7 name this script, which is in a shard of scripts/ci-plan.sh; the
-#      backend's notes name it and the tool; scripts/check-chat.sh expects the five tools, and the probe of the real
-#      chat model offers this one. Only the files.
+#   3  the documents: docs/SPEC.md §27.9 and §14.7 name this script, which is in a shard of scripts/ci-plan.sh, and
+#      §24.4 the duration under "Cum a căutat"; the backend's and the frontend's notes name it and the tool;
+#      scripts/check-chat.sh expects the five tools, and the probe of the real chat model offers this one. Only the
+#      files.
+#   4  the page (docs/UI_UX_SPEC.md §7.10): the specs, named after the rules (the duration's line by the key or the
+#      text, cut at 80 characters, with how many similar tasks and "prea puține" under 3, under "Cifre", and the
+#      sentence of a new conversation) and passing; the texts of §7.10 of group 34; no text of the page's own for
+#      the difficulty or the duration, which are only in the answer's text; lint, formatting and the production
+#      build warning of no style of the chat. Only the packages that scripts/setup.sh installs.
+#   5  the review: docs/ui-review.md telling of axe-core on the answer with "Cum a căutat" open and on a new
+#      conversation, in both themes, and why no screenshot was taken again: "Cum a căutat" is closed at first, so
+#      7.10-chat, a conversation, shows nothing new. Only the files.
 #
 # PostgreSQL means one with the pgvector extension installed, whose user may create databases, with its connection
 # string in KANABOL_CHECK_DB or else in the API's user secrets (ConnectionStrings:Default); each run works in its own
@@ -44,6 +53,8 @@ scratch=$(mktemp -d)
 # The backend's notes: backend/CLAUDE.md and the files its features have in .claude/rules/, read as one.
 backend_notes=$scratch/backend-notes.md
 cat backend/CLAUDE.md .claude/rules/backend-*.md >"$backend_notes"
+web=frontend
+chat_web=$web/src/app/features/chat
 check_db="kanabol_chat_estimate_check_$$"
 api_dir=backend/src/Kanabol.Api
 api_port=5316
@@ -90,6 +101,10 @@ check() { # check <description> <command...>
 
 native() { # native <path>: as Windows programs (node, dotnet) read it
   cygpath -m "$1" 2>/dev/null || echo "$1"
+}
+
+plain() { # plain <file>: without the terminal's colors
+  sed 's/\x1b\[[0-9;]*m//g' "$1"
 }
 
 tracked_and_executable() { # tracked_and_executable <file>
@@ -805,7 +820,17 @@ this_script_has_a_shard() {
 the_notes_name_this_script() {
   in_file 'scripts/check-chat-estimate.sh' .claude/rules/backend-checks.md &&
     in_file 'scripts/check-chat-estimate.sh' .claude/rules/backend-chat.md &&
-    file_has "$backend_notes" 'EstimateTaskTool' 'estimate_task' 'FinishedAndWorked' 'ExceptTaskId'
+    file_has "$backend_notes" 'EstimateTaskTool' 'estimate_task' 'FinishedAndWorked' 'ExceptTaskId' &&
+    in_file 'scripts/check-chat-estimate.sh' .claude/rules/frontend-checks.md &&
+    file_has .claude/rules/frontend-chat.md 'scripts/check-chat-estimate.sh' 'Durata unui task'
+}
+
+# §24.4, the page's "Cum a căutat", names the duration among the figures.
+the_spec_shows_the_duration() {
+  sed -n '/^### 24.4/,/^### 24.5/p' docs/SPEC.md | grep -qF 'durata unui task din cele asemănătoare' || {
+    echo "docs/SPEC.md §24.4 doesn't name the duration under \"Cum a căutat\""
+    return 1
+  }
 }
 
 the_other_chat_checks_have_the_tool() {
@@ -818,19 +843,167 @@ task_3() {
   check "scripts/check-chat-estimate.sh is tracked and executable" tracked_and_executable scripts/check-chat-estimate.sh
   check "docs/SPEC.md §27.9 and §14.7 name this script" the_spec_names_this_script
   check "this script is in a shard of scripts/ci-plan.sh" this_script_has_a_shard
-  check "the notes name this script, the tool and its search's filters" the_notes_name_this_script
+  check "docs/SPEC.md §24.4 names the duration under \"Cum a căutat\"" the_spec_shows_the_duration
+  check "the notes name this script, the tool and its search's filters, and the page's line" \
+    the_notes_name_this_script
   check "scripts/check-chat.sh expects the five tools, and the probe of the real model offers this one" \
     the_other_chat_checks_have_the_tool
 }
 
-tasks=${*:-1 2 3}
+# ---- Task 4: the page.
+
+specs_pass() { # specs_pass <spec file or glob, from frontend/> <minimum passed>
+  log="$scratch/specs-$(printf '%s' "$1" | tr '/*{},' '______').log"
+  (cd "$web" && npx ng test --no-watch --include "$1") >"$log" 2>&1 || {
+    plain "$log" | tail -n 25
+    return 1
+  }
+  passed=$(plain "$log" | sed -n 's/^ *Tests *\([0-9]*\) passed.*/\1/p' | tail -n 1)
+  [ "${passed:-0}" -ge "$2" ] || {
+    echo "only ${passed:-0} specs passed, expected at least $2"
+    return 1
+  }
+}
+
+spec_names() { # spec_names <spec file> <name...>: each is there, so a filter can't run nothing
+  file=$1
+  shift
+  for name in "$@"; do
+    in_file "$name" "$file" || {
+      echo "no spec '$name' in $file"
+      return 1
+    }
+  done
+}
+
+the_specs_name_the_rules() {
+  spec_names "$chat_web/chat-details.spec.ts" 'names the key asked and how many similar tasks were found' \
+    'quotes the text described' 'puts a long text on one line, cut at 80 characters' \
+    'says when under 3 are too few for a duration, and when none was found' &&
+    spec_names "$chat_web/chat-answer.spec.ts" 'lists a duration from similar tasks under the figures' &&
+    spec_names "$chat_web/chat-page.spec.ts" 'Poți întreba și cât de greu e un task sau cât ar dura.'
+}
+
+# The page's own files, read as one text, their whitespace one space, since a template wraps a sentence; the specs,
+# which say the same words, aren't in it.
+page_text() {
+  find "$chat_web" \( -name '*.ts' -o -name '*.html' \) ! -name '*.spec.ts' ! -name '*-testing.ts' -exec cat {} + |
+    tr '\r\n\t' '   ' | tr -s ' ' >"$scratch/page-text"
+}
+
+# docs/UI_UX_SPEC.md §7.10 of group 34, word for word where it gives the words.
+the_texts_follow_the_ui_spec() {
+  page_text
+  for words in 'Durata unui task' '1 asemănător' ' asemănătoare' 'niciun task asemănător' \
+    ', prea puține pentru o durată' 'Poți întreba și cât de greu e un task sau cât ar dura.'; do
+    grep -qF -- "$words" "$scratch/page-text" || {
+      echo "the page doesn't say: $words"
+      return 1
+    }
+  done
+  file_has "$chat_web/models.ts" "'duration'" 'task?: string | null;' 'text?: string | null;' 'similar?: number | null;'
+}
+
+# Decided 2026-12-07: the difficulty and the duration are only in the answer's text, with no line of their own under
+# it; the page writes neither.
+no_line_of_its_own() {
+  page_text
+  for words in 'din 5' 'Dificultate' 'lucrat cu un AI'; do
+    ! grep -qF -- "$words" "$scratch/page-text" || {
+      echo "the page writes a text of the difficulty or the duration of its own: $words"
+      return 1
+    }
+  done
+}
+
+frontend_lint_is_clean() {
+  (cd "$web" && npx ng lint) >"$scratch/lint.log" 2>&1 || {
+    plain "$scratch/lint.log" | tail -n 20
+    return 1
+  }
+}
+
+frontend_formatting_is_clean() {
+  (cd "$web" && npx prettier --check src/app/features/chat)
+}
+
+built() {
+  [ -f "$scratch/built" ] && return 0
+  (cd "$web" && npx ng build --output-path "$(native "$scratch/dist")") >"$scratch/build.log" 2>&1 || {
+    plain "$scratch/build.log" | tail -n 25
+    return 1
+  }
+  touch "$scratch/built"
+}
+
+# No warning but the budgets of other screens, and none of a style of the chat.
+the_build_warns_of_no_chat_style() {
+  built || return 1
+  warnings=$(plain "$scratch/build.log" | grep -F 'WARNING' | grep -vF 'exceeded maximum budget')
+  ours=$(plain "$scratch/build.log" | grep -E 'chat-page\.scss|chat-answer\.scss')
+  [ -z "$warnings" ] && [ -z "$ours" ] || {
+    echo "$warnings$ours"
+    return 1
+  }
+}
+
+task_4() {
+  echo "34.4 The page"
+  check "the specs name the rules: the duration's line, its text cut, too few, and the new conversation's sentence" \
+    the_specs_name_the_rules
+  check "the chat's specs pass" specs_pass 'src/app/features/chat/*.spec.ts' 118
+  check "the texts follow docs/UI_UX_SPEC.md §7.10 of group 34" the_texts_follow_the_ui_spec
+  check "the difficulty and the duration are only in the answer's text" no_line_of_its_own
+  check "the lint is clean" frontend_lint_is_clean
+  check "the chat's formatting is clean" frontend_formatting_is_clean
+  check "the production build passes" built
+  check "the build warns of no style of the chat" the_build_warns_of_no_chat_style
+  [ -f "$scratch/build.log" ] && printf '        %s\n' "$(plain "$scratch/build.log" | grep -F 'Initial total' | tr -s ' ')"
+}
+
+# ---- Task 5: the review.
+
+the_review_tells_of_the_duration() {
+  section=$(sed -n '/^## Grupul 34: dificultatea și durata în chat/,/^## /p' docs/ui-review.md)
+  [ -n "$section" ] || {
+    echo "docs/ui-review.md has no section '## Grupul 34: dificultatea și durata în chat'"
+    return 1
+  }
+  for words in 'axe-core' 'Durata unui task' 'Poți întreba și cât de greu e un task sau cât ar dura.' '7.10-chat' \
+    'Light' 'Dark' 'scripts/report-data.sql'; do
+    printf '%s' "$section" | grep -qF -- "$words" || {
+      echo "group 34's section of docs/ui-review.md doesn't say: $words"
+      return 1
+    }
+  done
+}
+
+# No screenshot changes: 7.10-chat is a conversation whose "Cum a căutat" is closed, as every answer's at first, and a
+# new conversation isn't among the screenshots.
+the_screenshot_shows_nothing_new() {
+  in_file 'protected readonly detailsOpen = signal(false);' "$chat_web/chat-answer.ts" || {
+    echo "chat-answer.ts doesn't open \"Cum a căutat\" closed, so 7.10-chat may show a duration's line"
+    return 1
+  }
+}
+
+task_5() {
+  echo "34.5 The review"
+  check "docs/ui-review.md tells of axe-core on the duration's line and the new conversation, for group 34" \
+    the_review_tells_of_the_duration
+  check "\"Cum a căutat\" opens closed, so 7.10-chat shows nothing new" the_screenshot_shows_nothing_new
+}
+
+tasks=${*:-1 2 3 4 5}
 for task in $tasks; do
   case "$task" in
     1) task_1 ;;
     2) task_2 ;;
     3) task_3 ;;
+    4) task_4 ;;
+    5) task_5 ;;
     *)
-      echo "No task $task: there are 1 to 3."
+      echo "No task $task: there are 1 to 5."
       failures=$((failures + 1))
       ;;
   esac

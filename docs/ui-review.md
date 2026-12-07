@@ -229,3 +229,22 @@ Rândul cu motivul întoarcerii de pe card, măsurat în Browser pane și din `_
 Verificate de mână tot atunci: „Renunță” pe sheet-ul din panou pune selectul înapoi pe „În lucru” fără nicio cerere; după întoarcere, PORT-6 își păstrează estimarea de 8 h.
 
 Mișcarea: grupul n-a adăugat nicio tranziție sau animație.
+
+## Grupul 34: dificultatea și durata în chat
+
+Făcută pe 2026-12-07, pe `feature/task-estimate`, după task-ul de frontend al grupului.
+
+- **Datele**: `scripts/search-data.sh`, care rulează întâi `scripts/demo-data.sh`, pe un API local în Production, pe o bază proprie (`kanabol_review_g34`, ștearsă după recenzie), apoi `scripts/report-data.sql`, care dă celor 60 de task-uri terminate ale proiectelor FAC, MAG, RU, INF și SUP timp lucrat și estimări. Vectorizarea și chat-ul trimise la doi înlocuitori în Node, ca în `scripts/check-chat-estimate.sh`: al lui Azure dă vectori după cuvintele a douăsprezece teme, iar al modelului de chat cere `estimate_task` și scrie răspunsul în formele din UI §7.10, cu cifrele primite. O conversație cu două întrebări, puse prin API pe Sonnet 5.5: „Cât ar dura FAC-13, după task-urile asemănătoare terminate?”, după cheie, și una despre un task încă necreat, după un text de 120 de caractere. Aplicația din `ng serve`, cu proxy spre acel API. Nicio cerere n-a ajuns la un model real.
+- **Capturile**: niciuna refăcută. `7.10-chat` e o conversație cu „Cum a căutat” închis, cum pornește la orice răspuns, deci rândul duratei nu se vede în ea, iar conversația nouă nu e printre capturi; `scripts/check-chat-estimate.sh` 5 verifică asta.
+- **axe-core** 4.14, cu regulile din 19b și cu `label-content-name-mismatch` pornită explicit, în Browser pane, la 1440×900, pe stările grupului: conversația cu „Cum a căutat” deschis la ambele răspunsuri, cu „Durata unui task · FAC-13 · 10 asemănătoare” și „Durata unui task · „Importul extraselor de cont de la a doua bancă, în formatul MT940, potrivite aut…” · 10 asemănătoare”, tăiat la 80 de caractere, și conversația nouă (`/chat`), care se încheie cu „Poți întreba și cât de greu e un task sau cât ar dura.”.
+
+| Starea                                                    | Light       | Dark        |
+| --------------------------------------------------------- | ----------- | ----------- |
+| 7.10 Chat (`/chat/:id`), „Cum a căutat” cu rândul duratei | 0 încălcări | 0 încălcări |
+| Conversația nouă, cu propoziția despre dificultate        | 0 încălcări | 0 încălcări |
+
+Rândul „prea puține pentru o durată” nu apare pe datele de probă: cu 60 de task-uri terminate cu timp lucrat, căutarea dă mereu 10 asemănătoare. Formele lui, cu 0, 1 și 2, sunt în specurile din `chat-details.spec.ts`; e un rând de text în aceeași listă, cu aceleași culori.
+
+Din recenzie n-a ieșit nimic de reparat: rândul duratei încape pe un rând la 1440 px, iar propoziția nouă stă sub prima, în același text centrat.
+
+Mișcarea: grupul n-a adăugat nicio tranziție sau animație.
