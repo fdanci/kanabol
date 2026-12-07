@@ -87,6 +87,7 @@ export class ChatPage {
 
   private readonly field = viewChild<ElementRef<HTMLTextAreaElement>>('field');
   private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
+  private readonly room = viewChild<ElementRef<HTMLElement>>('room');
 
   protected readonly heading = $localize`Chat`;
   protected readonly crumbs: Crumb[] = [
@@ -213,6 +214,7 @@ export class ChatPage {
     this.draft.set('');
     this.afterRender(() => {
       this.resize();
+      this.clearRoom();
       this.scrollToEnd();
     });
     this.announcement.set($localize`Caută în task-uri…`);
@@ -221,7 +223,7 @@ export class ChatPage {
     // under it without the page following (docs/UI_UX_SPEC.md §7.10). Nothing is said while it flows.
     const outcome = await this.store.ask(written.trim(), () => {
       this.afterRender(() => {
-        this.scrollToLastAnswer();
+        this.scrollToFlowing();
       });
     });
     switch (outcome.kind) {
@@ -263,6 +265,7 @@ export class ChatPage {
         }
         this.afterRender(() => {
           this.resize();
+          this.clearRoom();
           this.focusField();
         });
     }
@@ -298,6 +301,7 @@ export class ChatPage {
     this.announcement.set('');
     this.afterRender(() => {
       this.resize();
+      this.clearRoom();
     });
   }
 
@@ -315,6 +319,38 @@ export class ChatPage {
     const scroller = this.scroller()?.nativeElement;
     if (scroller) {
       scroller.scrollTop = scroller.scrollHeight;
+    }
+  }
+
+  /**
+   * At the first text, its question at the top, with the answer's start under it, and room below for the text to
+   * grow into (docs/UI_UX_SPEC.md §7.10). Without the room, a conversation that ends with the answer's first line
+   * can't scroll that far, and the text grows out of sight. The room stays until the next question, so the whole
+   * answer replacing the flowing one at its end doesn't move the page.
+   */
+  private scrollToFlowing(): void {
+    const scroller = this.scroller()?.nativeElement;
+    const room = this.room()?.nativeElement;
+    const exchanges = scroller?.querySelectorAll<HTMLElement>('.exchange');
+    const exchange = exchanges?.[exchanges.length - 1];
+    if (!scroller || !room || !exchange) {
+      return;
+    }
+    room.style.height = '0';
+    const top =
+      scroller.scrollTop +
+      exchange.getBoundingClientRect().top -
+      scroller.getBoundingClientRect().top -
+      16;
+    const missing = top + scroller.clientHeight - scroller.scrollHeight;
+    room.style.height = `${String(Math.max(0, missing))}px`;
+    scroller.scrollTop = top;
+  }
+
+  private clearRoom(): void {
+    const room = this.room()?.nativeElement;
+    if (room) {
+      room.style.height = '0';
     }
   }
 

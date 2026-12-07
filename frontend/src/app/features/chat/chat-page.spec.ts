@@ -509,6 +509,48 @@ describe('ChatPage', () => {
       expect(TestBed.inject(Location).path()).toBe(`/chat/${CONVERSATION_ID}`);
     });
 
+    // docs/UI_UX_SPEC.md §7.10: the answer's start stays in sight, and the text grows under it. jsdom has no
+    // layout: the conversation is 820px tall in a scroller of 500px, at its end, its last question 760px down.
+    it('takes the question to the top at the first text, with room under it, until the next question', async () => {
+      await asked();
+      const scroller = page().querySelector<HTMLElement>('.questions')!;
+      const room = (): HTMLElement => scroller.querySelector<HTMLElement>('.room')!;
+      Object.defineProperty(scroller, 'clientHeight', { get: () => 500 });
+      Object.defineProperty(scroller, 'scrollHeight', {
+        get: () => 820 + (parseFloat(room().style.height) || 0),
+      });
+      Object.defineProperty(scroller, 'scrollTop', { value: 320, writable: true });
+      const rect = vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          const exchanges = scroller.querySelectorAll('.exchange');
+          const last = exchanges[exchanges.length - 1];
+          const top = this === scroller ? 100 : this === last ? 860 - scroller.scrollTop : 0;
+          return { top } as DOMRect;
+        });
+      try {
+        await comes({ kind: 'started', answerId: ANSWER_ID }, { kind: 'text', text: 'Da: ' });
+
+        // 760px down, less 16px: 744. At its end, the conversation scrolls to 320 only: it needs 424px more.
+        expect(scroller.scrollTop).toBe(744);
+        expect(room().style.height).toBe('424px');
+        await comes({ kind: 'text', text: 'KAN-12 e despre raportul lunar.' });
+        expect(scroller.scrollTop).toBe(744);
+
+        await ends({ kind: 'answer', answer: anAnswer() });
+        expect(room().style.height).toBe('424px');
+        expect(scroller.scrollTop).toBe(744);
+
+        api.ask.mockReturnValue(new Subject<ChatAnswerEvent>());
+        await type('Și altceva?');
+        send().click();
+        await settle();
+        expect(room().style.height).toBe('0px');
+      } finally {
+        rect.mockRestore();
+      }
+    });
+
     // docs/SPEC.md §28.1: text before a round that asks for tools isn't the answer.
     it('takes the text away on a reset, and waits again', async () => {
       await asked();

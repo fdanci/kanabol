@@ -192,10 +192,13 @@
               </article>
             }
           </div>
+          <!-- Room for the flowing text under its start, made at the first text, until the next question. -->
+          <div #room class="room" aria-hidden="true"></div>
         }
       }
-      <p class="kb-visually-hidden" aria-live="polite">{{ announcement() }}</p>
     </div>
+    <!-- Out of the scroller: positioned outside it, the region would stretch the page when it isn't at its end. -->
+    <p class="kb-visually-hidden" aria-live="polite">{{ announcement() }}</p>
 
     <div class="ask">
       <label class="kb-visually-hidden" for="kb-chat-question" i18n>Întrebarea</label>
