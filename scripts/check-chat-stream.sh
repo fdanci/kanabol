@@ -9,7 +9,8 @@
 # Exits non-zero if any check fails. What each task does, and needs:
 #   1  the tests: the model read as it streams (its pieces, the stop and its tokens, a failure midway, the retry
 #      before the first event and the timeout), the fake model's pieces, the aliases held whole between pieces, the
-#      answers that flow and their stop, the handler's flow and the endpoint's events. Docker.
+#      answers that flow and their stop, the handler's flow and the endpoint's events; and the probe of the answer
+#      in pieces on the real models, there and skipped without KANABOL_CLAUDE_PROBE. Docker.
 #   2  the answer flowing, end to end: the real API in Production with the vectorization and the chat on, its
 #      clients sent to the stand-ins, asked with Accept: text/event-stream. The answer's id comes first, then its
 #      text in the pieces the stand-in writes, as it writes them, well before the whole answer, which ends the
@@ -670,11 +671,28 @@ stream_tests_pass() {
     tests_pass Kanabol.Api.Tests "$(classes ChatStreamEndpointTests EndpointPermissionsTests)" 10
 }
 
+# The probe of the answer in pieces on the real models is there, and skipped, so CI calls no model (§19.3).
+stream_probe_is_skipped() {
+  stop_api
+  log="$scratch/tests-probe.log"
+  env -u KANABOL_CLAUDE_PROBE dotnet test backend/tests/Kanabol.Api.Tests/Kanabol.Api.Tests.csproj --nologo \
+    --filter 'FullyQualifiedName~AnthropicChatModelProbe.RealModel_WritesTheAnswerInPieces' >"$log" 2>&1 || {
+    tail -n 20 "$log"
+    return 1
+  }
+  grep -qE 'Skipped: *1,' "$log" && grep -qE 'Passed: *0,' "$log" || {
+    tail -n 5 "$log"
+    return 1
+  }
+}
+
 task_1() {
   echo "35.1 The tests"
   check "Docker is running" docker_is_running
   check "the tests of the stream, its pieces, the stop, the aliases between pieces and the events pass" \
     stream_tests_pass
+  check "the probe of the answer in pieces on the real models is skipped without KANABOL_CLAUDE_PROBE" \
+    stream_probe_is_skipped
 }
 
 # ---- Task 2: the answer flowing, end to end.
