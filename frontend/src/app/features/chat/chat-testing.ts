@@ -1,5 +1,7 @@
+import { Observable, from } from 'rxjs';
 import {
   ChatAnswerDto,
+  ChatAnswerEvent,
   ChatConversationDto,
   ChatConversationSummaryDto,
   ChatCostPeriodDto,
@@ -56,6 +58,21 @@ export function anAnswer(changes: Partial<ChatAnswerDto> = {}): ChatAnswerDto {
     model: SONNET,
     ...changes,
   };
+}
+
+/** The id of the answer that flows, from its first event, for "Oprește" (docs/SPEC.md §28.6). */
+export const ANSWER_ID = '0193a3c0-0000-7000-8000-0000000000d1';
+
+/** An answer as it flows (docs/SPEC.md §28.6): its id, its text in the pieces given, then the whole answer. */
+export function answerEvents(
+  answer: ChatAnswerDto = anAnswer(),
+  pieces: string[] = [],
+): Observable<ChatAnswerEvent> {
+  return from<ChatAnswerEvent[]>([
+    { kind: 'started', answerId: ANSWER_ID },
+    ...pieces.map((text): ChatAnswerEvent => ({ kind: 'text', text })),
+    { kind: 'answer', answer },
+  ]);
 }
 
 export function aQuestion(changes: Partial<ChatQuestionDto> = {}): ChatQuestionDto {

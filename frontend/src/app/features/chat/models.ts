@@ -1,3 +1,5 @@
+import { ProblemDetails } from '../../shared/models/problem-details';
+
 /**
  * The chat's answers, as the API gives them (docs/SPEC.md §20.4, §21.6, §23.1, §23.4 and §25). Dates are ISO strings;
  * a DateOnly is "2026-12-05". The money is only in ChatCostsDto, for chat.costs (§23.2).
@@ -25,8 +27,11 @@ export interface ChatStatusDto {
   filesInSearch: boolean;
 }
 
-/** How an answer ended (§20.4): only Answered and CutShort have a text. */
-export type ChatOutcome = 'Answered' | 'CutShort' | 'RoundLimit' | 'Refused';
+/**
+ * How an answer ended (§20.4): Answered and CutShort have a text, and Stopped, from group 35, the text that came
+ * before the stop, maybe none (§28.3).
+ */
+export type ChatOutcome = 'Answered' | 'CutShort' | 'RoundLimit' | 'Refused' | 'Stopped';
 
 /**
  * Where the searches found a task when not by its own title and description (§26.6): a comment, with its author and
@@ -117,6 +122,18 @@ export interface ChatAnswerDto {
   conversationId: string;
   model: ChatModelDto;
 }
+
+/**
+ * What the answer that flows sends, event by event (§28.6): its id, for the stop; each piece of its text, with the
+ * names; a reset, when the text so far isn't the answer since the model asked for tools after it; and at the end
+ * either the whole answer or the failure, as the ProblemDetails its status would have had.
+ */
+export type ChatAnswerEvent =
+  | { kind: 'started'; answerId: string }
+  | { kind: 'text'; text: string }
+  | { kind: 'reset' }
+  | { kind: 'answer'; answer: ChatAnswerDto }
+  | { kind: 'error'; problem: ProblemDetails };
 
 /** A saved question, as its asker got it. */
 export interface ChatQuestionDto {

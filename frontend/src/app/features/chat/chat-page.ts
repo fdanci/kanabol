@@ -10,6 +10,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
@@ -21,6 +22,7 @@ import { Banner } from '../../shared/ui/banner';
 import { Chip } from '../../shared/ui/chip';
 import { Confirmation } from '../../shared/ui/confirm-dialog';
 import { EmptyState } from '../../shared/ui/empty-state';
+import { Markdown } from '../../shared/ui/markdown';
 import { Crumb, PageHeader } from '../../shared/ui/page-header';
 import { Skeleton } from '../../shared/ui/skeleton';
 import { Snackbar } from '../../shared/ui/snackbar';
@@ -36,13 +38,18 @@ const COUNTER_FROM = 900;
 /** The field grows from 2 rows to 8, then scrolls: 20px a row, its padding and its border. */
 const FIELD_MAX_HEIGHT = 8 * 20 + 12 + 2;
 
+/** What the page says under a question whose connection broke after its first text (docs/UI_UX_SPEC.md §7.10). */
+const LOST = () =>
+  $localize`S-a pierdut legătura cu serverul. Răspunsul se termină acolo și apare în conversație: reîncarcă pagina peste puțin.`;
+
 /**
  * "Chat" (docs/UI_UX_SPEC.md §7.10, docs/SPEC.md §24), for chat.use: /chat is a new conversation and /chat/:id
  * a saved one, one route, so the page stays from one to the other. It reads the chat's status on entry; a chat
  * that is off or past its monthly limit has its banner and takes no question. A question shows in its bubble at
- * once, with "Caută în task-uri…" until its whole answer comes; if it fails, it goes back into the field. With
- * chat.choose_model, a new conversation's model is chosen before its first question, and a started one shows its
- * own (group 33, docs/SPEC.md §25.5).
+ * once, with "Caută în task-uri…" until its first text, then the answer grows under it as the model writes it,
+ * and "Oprește" stands where "Trimite" was until the end (group 35, docs/SPEC.md §28); if it fails, it goes back
+ * into the field. With chat.choose_model, a new conversation's model is chosen before its first question, and a
+ * started one shows its own (group 33, docs/SPEC.md §25.5).
  */
 @Component({
   selector: 'kb-chat-page',
@@ -52,6 +59,7 @@ const FIELD_MAX_HEIGHT = 8 * 20 + 12 + 2;
     ChatAnswer,
     Chip,
     EmptyState,
+    Markdown,
     MatButton,
     MatIcon,
     MatIconButton,
@@ -60,6 +68,7 @@ const FIELD_MAX_HEIGHT = 8 * 20 + 12 + 2;
     MatMenuItem,
     MatMenuTrigger,
     MatTooltip,
+    NgTemplateOutlet,
     PageHeader,
     RelativeTimePipe,
     RouterLink,
@@ -91,6 +100,7 @@ export class ChatPage {
   protected readonly modelName = modelName;
   protected readonly max = QUESTION_MAX;
   protected readonly modelHint = $localize`Modelul se alege înainte de prima întrebare.`;
+  protected readonly lostNote = LOST();
 
   /** The address's conversation id, null on /chat. */
   private routeId: string | null = null;
@@ -207,18 +217,35 @@ export class ChatPage {
     });
     this.announcement.set($localize`Caută în task-uri…`);
 
-    const outcome = await this.store.ask(written.trim());
+    // The page keeps the answer's start in sight: it scrolls there once, at the first text, and the text then grows
+    // under it without the page following (docs/UI_UX_SPEC.md §7.10). Nothing is said while it flows.
+    const outcome = await this.store.ask(written.trim(), () => {
+      this.afterRender(() => {
+        this.scrollToLastAnswer();
+      });
+    });
     switch (outcome.kind) {
       case 'left':
         return;
       case 'answered':
-        this.announcement.set($localize`Răspuns primit.`);
+        this.announcement.set(
+          outcome.stopped ? $localize`Răspuns oprit.` : $localize`Răspuns primit.`,
+        );
         if (this.routeId === null) {
           this.routeId = outcome.conversationId;
           void this.router.navigate(['/chat', outcome.conversationId], { replaceUrl: true });
         }
         this.afterRender(() => {
-          this.scrollToLastAnswer();
+          if (!outcome.flowed) {
+            this.scrollToLastAnswer();
+          }
+          this.focusField();
+        });
+        return;
+      case 'lost':
+        // The question stays in its bubble with its note, and the field stays empty: the server saves the answer.
+        this.announcement.set(LOST());
+        this.afterRender(() => {
           this.focusField();
         });
         return;
@@ -239,6 +266,17 @@ export class ChatPage {
           this.focusField();
         });
     }
+  }
+
+  /**
+   * "Oprește", from the moment of sending. The second click of a double click on "Trimite" lands on it, and is
+   * no stop.
+   */
+  protected stop(event: MouseEvent): void {
+    if (event.detail > 1) {
+      return;
+    }
+    this.store.stop();
   }
 
   /**

@@ -138,6 +138,35 @@ describe('ChatAnswer', () => {
     });
   });
 
+  // docs/UI_UX_SPEC.md §7.10 and docs/SPEC.md §28.3 (group 35): what came before "Oprește" stays.
+  describe('a stopped answer', () => {
+    function note(element: HTMLElement): [string | undefined, string | undefined] {
+      return [
+        element.querySelector('.note .material-symbols-outlined')?.textContent.trim(),
+        element.querySelector('.note span:not(.material-symbols-outlined)')?.textContent.trim(),
+      ];
+    }
+
+    it('shows its text, its sources and its note', async () => {
+      const element = await shown(aQuestion({ outcome: 'Stopped', text: 'Da: **KAN-12** e' }));
+
+      expect(element.querySelector('kb-markdown')?.textContent).toContain('KAN-12 e');
+      expect(note(element)).toEqual(['stop_circle', 'Ai oprit răspunsul aici.']);
+      expect(element.querySelectorAll('button.source')).toHaveLength(1);
+      // The note comes after the text, before the sources.
+      expect(element.querySelector('kb-markdown + .note + .sources')).not.toBeNull();
+    });
+
+    it('says when it stopped before its first text, without sources', async () => {
+      const element = await shown(aQuestion({ outcome: 'Stopped', text: '', sources: [] }));
+
+      expect(element.querySelector('kb-markdown')).toBeNull();
+      expect(note(element)).toEqual(['stop_circle', 'Ai oprit răspunsul înainte să înceapă.']);
+      expect(element.querySelector('.sources')).toBeNull();
+      expect(toggle(element)).not.toBeNull();
+    });
+  });
+
   describe('Cum a căutat', () => {
     it('is closed at first, and opens', async () => {
       const element = await shown(aQuestion());

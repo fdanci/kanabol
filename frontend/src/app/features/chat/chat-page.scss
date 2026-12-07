@@ -206,7 +206,7 @@ kb-page-header {
   min-width: 0;
 }
 
-// The skeleton's lines, while a conversation loads.
+// The skeleton's lines while a conversation loads, and the text as it flows.
 div.answer {
   display: flex;
   flex-direction: column;
@@ -244,7 +244,7 @@ textarea.question-field {
   overflow-y: auto;
 }
 
-// The chip on the left and "Trimite" on the right, under the field.
+// The chip on the left and "Trimite", or "Oprește", on the right, under the field.
 .controls {
   display: flex;
   align-items: center;
@@ -270,30 +270,20 @@ textarea.question-field {
   color: var(--kb-text-500);
 }
 
-.send {
-  position: relative;
-}
-
+// The check's place, kept on the models not chosen.
 .hidden {
   opacity: 0;
 }
 
-.spinner {
-  position: absolute;
-  inset: 0;
-  box-sizing: border-box;
-  width: 20px;
-  height: 20px;
-  margin: auto;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: var(--kb-radius-pill);
-  animation: kb-chat-spin 0.8s linear infinite;
-}
+// The note of a connection lost after the first text, as the notes of an answer (§7.10).
+.lost {
+  display: flex;
+  align-items: center;
+  gap: var(--kb-space-1);
+  margin: 0;
 
-@keyframes kb-chat-spin {
-  to {
-    transform: rotate(360deg);
+  .material-symbols-outlined {
+    font-size: 16px;
   }
 }
 
@@ -303,14 +293,10 @@ textarea.question-field {
   }
 }
 
-// The pulse stops; the spinner only slows, so the wait still shows (docs/UI_UX_SPEC.md §8).
+// The pulse stops (docs/UI_UX_SPEC.md §8).
 @media (prefers-reduced-motion: reduce) {
   .waiting {
     animation: none;
-  }
-
-  .spinner {
-    animation-duration: 2.4s;
   }
 }
 
