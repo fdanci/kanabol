@@ -182,6 +182,10 @@ describe('ChatPage', () => {
     expect(start.textContent.replace(/\s+/g, ' ')).toContain(
       'Chat-ul caută în task-urile tuturor proiectelor, cu comentariile lor, și îți arată pe ce task-uri se sprijină răspunsul.',
     );
+    // Group 34: after it, that a task's difficulty and duration can be asked.
+    expect(Array.from(start.querySelectorAll('p'), (line) => line.textContent.trim()).at(-1)).toBe(
+      'Poți întreba și cât de greu e un task sau cât ar dura.',
+    );
     expect(start.querySelector('button')).toBeNull();
     expect(api.conversation).not.toHaveBeenCalled();
   });
@@ -191,8 +195,12 @@ describe('ChatPage', () => {
     api.status.mockReturnValue(of({ ...OPEN, filesInSearch: true }));
     await shown();
 
-    expect(page().querySelector('kb-empty-state')?.textContent.replace(/\s+/g, ' ')).toContain(
+    const start = page().querySelector('kb-empty-state')!;
+    expect(start.textContent.replace(/\s+/g, ' ')).toContain(
       'Chat-ul caută în task-urile tuturor proiectelor, cu comentariile și fișierele lor, și îți arată pe ce task-uri se sprijină răspunsul.',
+    );
+    expect(Array.from(start.querySelectorAll('p'), (line) => line.textContent.trim()).at(-1)).toBe(
+      'Poți întreba și cât de greu e un task sau cât ar dura.',
     );
   });
 

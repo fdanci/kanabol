@@ -8,7 +8,8 @@ import {
 } from './models';
 
 /**
- * "Cum a căutat" (docs/UI_UX_SPEC.md §7.10): each search and each report in one line, and the tokens. No money.
+ * "Cum a căutat" (docs/UI_UX_SPEC.md §7.10): each search, each report and each duration from similar tasks in one
+ * line, and the tokens. No money.
  * And the second line of a source found in a comment or a file.
  */
 
@@ -21,8 +22,8 @@ const DATE = new Intl.DateTimeFormat('ro-RO', {
   year: 'numeric',
 });
 
-/** The reports by the names of the Reports page, and the count of the tasks as they are. */
-const REPORTS: Record<ChatFiguresKind, () => string> = {
+/** The reports by the names of the Reports page, and the count of the tasks as they are; a duration has its own line. */
+const REPORTS: Record<Exclude<ChatFiguresKind, 'duration'>, () => string> = {
   completed: () => $localize`Task-uri finalizate`,
   cycle_time: () => $localize`Lead time și cycle time`,
   deadlines: () => $localize`Deadline-uri`,
@@ -109,8 +110,51 @@ export function foundInLine(foundIn: ChatFoundInDto): string {
   return parts.join(' · ');
 }
 
+/** The most of a described task's text a duration's line shows, before its "…". */
+const DESCRIBED_MAX = 80;
+
+/** Under so many similar tasks the tool gives no duration (docs/SPEC.md §27.3). */
+const SIMILAR_ENOUGH = 3;
+
+/** The text the model described a task by, on one line, cut at 80 characters with "…". */
+function described(text: string): string {
+  const line = Array.from(text.replace(/\s+/g, ' ').trim());
+  return line.length > DESCRIBED_MAX
+    ? `${line.slice(0, DESCRIBED_MAX).join('').trimEnd()}…`
+    : line.join('');
+}
+
+/**
+ * Durata unui task · PORT-12 · 8 asemănătoare, or · „export lunar în PDF” · 2 asemănătoare, prea puține pentru o
+ * durată (group 34): the key asked or the text described, and how many similar tasks were found.
+ */
+function durationLine(figures: ChatFiguresDto): string {
+  const parts = [$localize`Durata unui task`];
+  if (figures.task) {
+    parts.push(figures.task);
+  } else if (figures.text) {
+    parts.push(`„${described(figures.text)}”`);
+  }
+  const similar = figures.similar ?? 0;
+  if (similar === 0) {
+    parts.push($localize`niciun task asemănător`);
+  } else {
+    const found =
+      similar === 1
+        ? $localize`1 asemănător`
+        : $localize`${NUMBER.format(similar)}:count: asemănătoare`;
+    parts.push(
+      similar < SIMILAR_ENOUGH ? $localize`${found}:found:, prea puține pentru o durată` : found,
+    );
+  }
+  return parts.join(' · ');
+}
+
 /** Task-uri finalizate · Kanabol · Ana Pop · între 01.11.2026 și 30.11.2026 · pe săptămâni */
 export function figuresLine(figures: ChatFiguresDto): string {
+  if (figures.kind === 'duration') {
+    return durationLine(figures);
+  }
   const parts = [REPORTS[figures.kind]()];
   if (figures.project !== null) {
     parts.push(figures.project);

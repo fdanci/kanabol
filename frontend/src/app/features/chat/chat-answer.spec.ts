@@ -195,6 +195,54 @@ describe('ChatAnswer', () => {
       expect(element.textContent).not.toContain('$');
     });
 
+    // Group 34: a duration from similar tasks is a line under "Cifre", with the reports; one the model judged from
+    // the description has no figure, so no line.
+    it('lists a duration from similar tasks under the figures', async () => {
+      const element = await shown(
+        aQuestion({
+          searches: [],
+          figures: [
+            {
+              kind: 'duration',
+              project: null,
+              person: null,
+              from: null,
+              to: null,
+              by: null,
+              task: 'PORT-12',
+              text: null,
+              similar: 8,
+            },
+            {
+              kind: 'duration',
+              project: null,
+              person: null,
+              from: null,
+              to: null,
+              by: null,
+              task: null,
+              text: 'export lunar în PDF',
+              similar: 2,
+            },
+          ],
+        }),
+      );
+
+      const shownDetails = details(element);
+      expect(
+        Array.from(shownDetails.querySelectorAll('.label'), (label) => label.textContent.trim()),
+      ).toEqual(['Cifre']);
+      expect(
+        Array.from(shownDetails.querySelectorAll('li'), (line) => line.textContent.trim()),
+      ).toEqual([
+        'Durata unui task · PORT-12 · 8 asemănătoare',
+        'Durata unui task · „export lunar în PDF” · 2 asemănătoare, prea puține pentru o durată',
+      ]);
+
+      const judged = await shown(aQuestion({ searches: [], figures: [] }));
+      expect(details(judged).textContent).not.toContain('Durata unui task');
+    });
+
     // Group 33: the model that answered, for anyone who sees the answer; questions from before have none.
     it('names a model that left the list by its id, and none before group 33', async () => {
       const gone = await shown(aQuestion({ model: { id: 'claude-opus-4-8', name: null } }));

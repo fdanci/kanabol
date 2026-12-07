@@ -67,10 +67,18 @@ export interface ChatSearchDto {
   inFiles?: number;
 }
 
-/** The report of the figures (§21.1), or tasks_now, the count of the tasks as they are, with no period. */
-export type ChatFiguresKind = 'completed' | 'cycle_time' | 'deadlines' | 'work_time' | 'tasks_now';
+/**
+ * The report of the figures (§21.1), tasks_now, the count of the tasks as they are, with no period, or duration, a
+ * task's duration from the finished ones like it (§27.5).
+ */
+export type ChatFiguresKind =
+  'completed' | 'cycle_time' | 'deadlines' | 'work_time' | 'tasks_now' | 'duration';
 
-/** The figures one call got, with their filters; `by` is the step of the series, null without one. */
+/**
+ * The figures one call got, with their filters; `by` is the step of the series, null without one. A duration has
+ * none of them, but the key asked (`task`) or the text the model wrote (`text`), and how many similar tasks were
+ * found (`similar`); null for the other kinds, and missing before group 34.
+ */
 export interface ChatFiguresDto {
   kind: ChatFiguresKind;
   project: string | null;
@@ -78,6 +86,9 @@ export interface ChatFiguresDto {
   from: string | null;
   to: string | null;
   by: 'Week' | 'Month' | null;
+  task?: string | null;
+  text?: string | null;
+  similar?: number | null;
 }
 
 /** The searches' texts, and what the chat model read and wrote over all its rounds. */

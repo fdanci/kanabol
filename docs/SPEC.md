@@ -1476,7 +1476,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 ### 24.4 Sub răspuns
 
 - **Sursele, mereu** (decis 2026-12-04): fiecare cu cheia și titlul, cum au fost date (§23.1). Click pe una deschide panoul task-ului (`openTaskPanel`), ca în rapoarte. Panoul citește task-ul prin API-ul task-urilor, cu accesul lui (§4.4): `chat.use` citește prin chat peste toate proiectele (§21.3), dar nu deschide un task pe care omul nu-l vede altfel; panoul spune atunci ce spune oriunde.
-- **„Cum a căutat”**, închis la început (decis 2026-12-04): căutările (`searches`), cu textul și filtrele fiecăreia, cifrele cerute (`figures`), cu filtrele lor, modelul care a răspuns (`model`, din grupul 33, §25.5) și tokenii (`tokens`). **Fără bani**: costul nu e în răspuns și nici în conversația citită (§23.2).
+- **„Cum a căutat”**, închis la început (decis 2026-12-04): căutările (`searches`), cu textul și filtrele fiecăreia, cifrele cerute (`figures`), cu filtrele lor, iar din grupul 34 durata unui task din cele asemănătoare, cu cheia sau textul descris și câte au fost (§27.5, UI §7.10), modelul care a răspuns (`model`, din grupul 33, §25.5) și tokenii (`tokens`). **Fără bani**: costul nu e în răspuns și nici în conversația citită (§23.2).
 
 ### 24.5 „Și arhivatele”
 
