@@ -1,10 +1,12 @@
 using Kanabol.Api.Authorization;
+using Kanabol.Api.Chat;
 using Kanabol.Api.Errors;
 using Kanabol.Application.Abstractions.Messaging;
 using Kanabol.Application.Common;
 using Kanabol.Application.Features.Chat;
 using Kanabol.Application.Features.Chat.Commands.AskChat;
 using Kanabol.Application.Features.Chat.Commands.DeleteConversation;
+using Kanabol.Application.Features.Chat.Commands.StopChatAnswer;
 using Kanabol.Application.Features.Chat.Queries.GetChatStatus;
 using Kanabol.Application.Features.Chat.Queries.GetConversation;
 using Kanabol.Application.Features.Chat.Queries.GetConversations;
@@ -18,7 +20,8 @@ namespace Kanabol.Api.Controllers;
 /// which reads over every project on its own. The answered question is saved in one of the asker's conversations,
 /// which only the asker lists, reads and deletes. The status tells the chat page whether a question can be asked. The question goes in the body, not in the address: nginx's access
 /// log keeps the addresses, and the logs never hold a text sent to a model (section 20.7). A POST, too, since each
-/// question records the calls it made to the models and saves itself.
+/// question records the calls it made to the models and saves itself. From group 35 the answer can flow, and be
+/// stopped by its asker (section 28).
 /// </summary>
 [ApiController]
 [HasPermission(Permissions.ChatUse)]
@@ -30,12 +33,47 @@ public sealed class ChatController : ControllerBase
     /// was saved in and the model it was asked on. Someone else's conversation is 404, as one that doesn't exist. A
     /// model chosen without chat.choose_model is 403, read from the token in the handler (SPEC section 25.4).
     /// </summary>
+    /// <remarks>
+    /// With Accept: text/event-stream the answer flows (SPEC section 28.6), as ChatAnswerEvents writes it, once the
+    /// checks that refuse a question have passed; a refusal before that is its status, as without it. The answer then
+    /// runs on its own, not on the request: the asker leaving doesn't stop it, only the stop or the API's own end does
+    /// (section 28.4).
+    /// </remarks>
     [HttpPost("answers")]
     public async Task<IActionResult> Ask(
         AskChatRequest request,
         [FromServices] ICommandHandler<AskChatCommand, ChatAnswerDto> handler,
+        [FromServices] IHostApplicationLifetime lifetime,
+        [FromServices] ILogger<ChatAnswerEvents> logger,
+        CancellationToken ct)
+    {
+        var command = new AskChatCommand(request.Question, request.IncludeArchived, request.ConversationId, request.Model);
+        if (!ChatAnswerEvents.AreAskedFor(Request))
+        {
+            return (await handler.Handle(command, ct)).ToActionResult();
+        }
+
+        var events = new ChatAnswerEvents(HttpContext, logger);
+        var result = await handler.Handle(command with { Listener = events }, lifetime.ApplicationStopping);
+        if (!events.Started)
+        {
+            return result.ToActionResult();
+        }
+
+        await events.EndAsync(result);
+        return new EmptyResult();
+    }
+
+    /// <summary>
+    /// Stops one of the caller's answers while it flows, by the id its first event gave (SPEC section 28.3): it's
+    /// saved with what came. 204, or 404 Chat.AnswerNotFound for one that ended, doesn't exist or is someone else's.
+    /// </summary>
+    [HttpPost("answers/{id:guid}/stop")]
+    public async Task<IActionResult> StopAnswer(
+        Guid id,
+        [FromServices] ICommandHandler<StopChatAnswerCommand, Unit> handler,
         CancellationToken ct) =>
-        (await handler.Handle(new AskChatCommand(request.Question, request.IncludeArchived, request.ConversationId, request.Model), ct)).ToActionResult();
+        (await handler.Handle(new StopChatAnswerCommand(id), ct)).ToActionResult();
 
     /// <summary>
     /// Whether the chat takes questions now: on or off, and whether this month's calls reached the monthly limit, with

@@ -771,7 +771,7 @@ answers_from_the_search() {
 }
 
 stand_in_got_the_loop() {
-  is "2|/v1/messages|$chat_key|probe-chat-model|1,3|user;user,assistant,user|search_tasks,get_report,count_tasks,get_task|0,1" \
+  is "2|/v1/messages|$chat_key|probe-chat-model|1,3|user;user,assistant,user|search_tasks,get_report,count_tasks,get_task,estimate_task|0,1" \
     "$(chat_seen "[r.length, [...new Set(r.map(x => x.path))].join(), [...new Set(r.map(x => x.key))].join(), [...new Set(r.map(x => x.model))].join(),
       r.map(x => x.messages).join(), r.map(x => x.roles).join(';'), [...new Set(r.map(x => x.tools))].join(), r.map(x => x.results).join()].join('|')")"
 }
@@ -889,7 +889,8 @@ architecture_test_passes() {
   tests_pass Kanabol.Api.Tests 'FullyQualifiedName~Application_WhenInspected_DoesNotDependOnAnthropic' 1
 }
 
-# The probe of the real chat model is there, and skipped, so it calls nothing without KANABOL_CLAUDE_PROBE.
+# The probe of the real chat model is there, and skipped, so it calls nothing without KANABOL_CLAUDE_PROBE: every
+# test of it, the answer from the tools and, from group 35, the answer in pieces and its stop.
 claude_probe_is_skipped() {
   log="$scratch/tests-probe.log"
   env -u KANABOL_CLAUDE_PROBE dotnet test backend/tests/Kanabol.Api.Tests/Kanabol.Api.Tests.csproj --nologo \
@@ -897,7 +898,7 @@ claude_probe_is_skipped() {
     tail -n 20 "$log"
     return 1
   }
-  grep -qE 'Skipped: *1,' "$log" && grep -qE 'Passed: *0,' "$log" || {
+  grep -qE 'Skipped: *[1-9][0-9]*,' "$log" && grep -qE 'Passed: *0,' "$log" && grep -qE 'Failed: *0,' "$log" || {
     tail -n 5 "$log"
     return 1
   }

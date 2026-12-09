@@ -11,9 +11,9 @@ let nextId = 0;
 
 /**
  * An answer (docs/UI_UX_SPEC.md §7.10, docs/SPEC.md §24.3 and §24.4): its text through kb-markdown, the note of an
- * answer that isn't whole, its sources, always, each opening the task's panel, with where it was found when a
- * comment or a file matched (group 30), and "Cum a căutat", closed at first, with the searches, the figures, the
- * model that answered (group 33) and the tokens. No money.
+ * answer that isn't whole, a stopped one's among them (group 35), its sources, always, each opening the task's
+ * panel, with where it was found when a comment or a file matched (group 30), and "Cum a căutat", closed at first,
+ * with the searches, the figures, the model that answered (group 33) and the tokens. No money.
  */
 @Component({
   selector: 'kb-chat-answer',
@@ -43,6 +43,16 @@ let nextId = 0;
         <p class="kb-caption note">
           <span class="material-symbols-outlined" aria-hidden="true">info</span>
           <span i18n>Modelul a refuzat să răspundă la această întrebare.</span>
+        </p>
+      }
+      @case ('Stopped') {
+        <p class="kb-caption note">
+          <span class="material-symbols-outlined" aria-hidden="true">stop_circle</span>
+          @if (hasText()) {
+            <span i18n>Ai oprit răspunsul aici.</span>
+          } @else {
+            <span i18n>Ai oprit răspunsul înainte să înceapă.</span>
+          }
         </p>
       }
     }
@@ -132,10 +142,16 @@ export class ChatAnswer {
   protected readonly id = `kb-chat-answer-${String(++nextId)}`;
   protected readonly detailsOpen = signal(false);
 
-  /** Only a whole answer and one cut short have a text, and so sources. */
-  protected readonly hasText = computed(
-    () => this.question().outcome === 'Answered' || this.question().outcome === 'CutShort',
-  );
+  /**
+   * Only a whole answer, one cut short and one stopped after its first text have a text, and so sources (docs/SPEC.md
+   * §28.3).
+   */
+  protected readonly hasText = computed(() => {
+    const { outcome, text } = this.question();
+    return (
+      outcome === 'Answered' || outcome === 'CutShort' || (outcome === 'Stopped' && text !== '')
+    );
+  });
   protected readonly searches = computed(() => this.question().searches.map(searchLine));
   protected readonly figures = computed(() => this.question().figures.map(figuresLine));
   /** The model that answered, which anyone who sees the answer sees; none before group 33. */

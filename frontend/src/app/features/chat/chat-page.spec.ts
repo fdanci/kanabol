@@ -16,6 +16,7 @@ import { ChatApi } from './chat-api';
 import { ChatPage } from './chat-page';
 import { CHAT_ROUTES } from './chat.routes';
 import {
+  ANSWER_ID,
   CONVERSATION_ID,
   HAIKU,
   OPUS,
@@ -25,10 +26,12 @@ import {
   aQuestion,
   aSummary,
   anAnswer,
+  answerEvents,
 } from './chat-testing';
 import {
   AskChatRequest,
   ChatAnswerDto,
+  ChatAnswerEvent,
   ChatConversationDto,
   ChatConversationSummaryDto,
   ChatStatusDto,
@@ -71,6 +74,7 @@ describe('ChatPage', () => {
   let api: {
     status: ReturnType<typeof vi.fn>;
     ask: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
     conversation: ReturnType<typeof vi.fn>;
     conversations: ReturnType<typeof vi.fn>;
     deleteConversation: ReturnType<typeof vi.fn>;
@@ -83,7 +87,8 @@ describe('ChatPage', () => {
   beforeEach(() => {
     api = {
       status: vi.fn((): Observable<ChatStatusDto> => of(OPEN)),
-      ask: vi.fn((): Observable<ChatAnswerDto> => of(anAnswer())),
+      ask: vi.fn((): Observable<ChatAnswerEvent> => answerEvents()),
+      stop: vi.fn((): Observable<void> => of(undefined)),
       conversation: vi.fn((): Observable<ChatConversationDto> => of(aConversation())),
       conversations: vi.fn((): Observable<Page<ChatConversationSummaryDto>> =>
         of(aPage([aSummary()])),
@@ -128,8 +133,13 @@ describe('ChatPage', () => {
     return page().querySelector<HTMLTextAreaElement>('#kb-chat-question')!;
   }
 
+  /** "Trimite", which "Oprește" replaces while a question waits for its answer. */
   function send(): HTMLButtonElement {
-    return page().querySelector<HTMLButtonElement>('button.send')!;
+    return page().querySelector<HTMLButtonElement>('.controls button.send')!;
+  }
+
+  function stopButton(): HTMLButtonElement | null {
+    return page().querySelector<HTMLButtonElement>('.controls button.stop');
   }
 
   async function type(text: string): Promise<void> {
@@ -182,6 +192,10 @@ describe('ChatPage', () => {
     expect(start.textContent.replace(/\s+/g, ' ')).toContain(
       'Chat-ul caută în task-urile tuturor proiectelor, cu comentariile lor, și îți arată pe ce task-uri se sprijină răspunsul.',
     );
+    // Group 34: after it, that a task's difficulty and duration can be asked.
+    expect(Array.from(start.querySelectorAll('p'), (line) => line.textContent.trim()).at(-1)).toBe(
+      'Poți întreba și cât de greu e un task sau cât ar dura.',
+    );
     expect(start.querySelector('button')).toBeNull();
     expect(api.conversation).not.toHaveBeenCalled();
   });
@@ -191,8 +205,12 @@ describe('ChatPage', () => {
     api.status.mockReturnValue(of({ ...OPEN, filesInSearch: true }));
     await shown();
 
-    expect(page().querySelector('kb-empty-state')?.textContent.replace(/\s+/g, ' ')).toContain(
+    const start = page().querySelector('kb-empty-state')!;
+    expect(start.textContent.replace(/\s+/g, ' ')).toContain(
       'Chat-ul caută în task-urile tuturor proiectelor, cu comentariile și fișierele lor, și îți arată pe ce task-uri se sprijină răspunsul.',
+    );
+    expect(Array.from(start.querySelectorAll('p'), (line) => line.textContent.trim()).at(-1)).toBe(
+      'Poți întreba și cât de greu e un task sau cât ar dura.',
     );
   });
 
@@ -313,7 +331,7 @@ describe('ChatPage', () => {
 
   describe('a question', () => {
     it('goes without a conversation on /chat, shows in its bubble while waiting, then gets its answer', async () => {
-      const answer = new Subject<ChatAnswerDto>();
+      const answer = new Subject<ChatAnswerEvent>();
       api.ask.mockReturnValue(answer);
       await shown();
       await type('  Avem vreun task despre raportul lunar?  ');
@@ -332,11 +350,16 @@ describe('ChatPage', () => {
       );
       expect(field().value).toBe('');
       expect(field().disabled).toBe(true);
-      expect(send().disabled).toBe(true);
-      expect(send().querySelector('.spinner')).not.toBeNull();
+      // Group 35: "Oprește" where "Trimite" was, from the moment of sending, without a spinner.
+      expect(send()).toBeNull();
+      expect(stopButton()!.textContent).toContain('Oprește');
+      expect(stopButton()!.querySelector('mat-icon')?.textContent.trim()).toBe('stop');
+      expect(stopButton()!.disabled).toBe(false);
+      expect(page().querySelector('.spinner')).toBeNull();
       expect(page().querySelector('kb-empty-state')).toBeNull();
 
-      answer.next(anAnswer());
+      answer.next({ kind: 'started', answerId: ANSWER_ID });
+      answer.next({ kind: 'answer', answer: anAnswer() });
       answer.complete();
       await settle();
 
@@ -349,7 +372,8 @@ describe('ChatPage', () => {
         'Răspuns primit.',
       );
       expect(field().disabled).toBe(false);
-      expect(send().querySelector('.spinner')).toBeNull();
+      expect(stopButton()).toBeNull();
+      expect(send().textContent).toContain('Trimite');
     });
 
     // docs/SPEC.md §24.3: the address becomes the conversation's, and the page stays.
@@ -367,7 +391,7 @@ describe('ChatPage', () => {
     });
 
     it('goes with its conversation on /chat/:id, after the questions already asked', async () => {
-      api.ask.mockReturnValue(of(anAnswer({ text: 'Al doilea răspuns.' })));
+      api.ask.mockReturnValue(answerEvents(anAnswer({ text: 'Al doilea răspuns.' })));
       await shown(`/chat/${CONVERSATION_ID}`);
       await type('Și altceva?');
 
@@ -386,7 +410,7 @@ describe('ChatPage', () => {
     });
 
     it('leaves an answer behind when another conversation was opened meanwhile', async () => {
-      const answer = new Subject<ChatAnswerDto>();
+      const answer = new Subject<ChatAnswerEvent>();
       api.ask.mockReturnValue(answer);
       await shown(`/chat/${CONVERSATION_ID}`);
       await type('Și altceva?');
@@ -397,21 +421,300 @@ describe('ChatPage', () => {
       await settle();
       expect(page().querySelector('.waiting')).toBeNull();
       expect(field().disabled).toBe(false);
+      expect(stopButton()).toBeNull();
 
-      answer.next(anAnswer({ text: 'Răspuns rămas în urmă.' }));
+      // Its text no longer lands here (group 35), and its end reads the list again, where it moves up.
+      answer.next({ kind: 'started', answerId: ANSWER_ID });
+      answer.next({ kind: 'text', text: 'Răspuns rămas ' });
+      await settle();
+      expect(page().querySelector('.answer')).toBeNull();
+      answer.next({ kind: 'answer', answer: anAnswer({ text: 'Răspuns rămas în urmă.' }) });
       answer.complete();
       await settle();
 
       expect(bubbles()).toEqual([]);
       expect(TestBed.inject(Location).path()).toBe('/chat');
       expect(page().querySelector('[aria-live=polite]')?.textContent.trim()).toBe('');
+      expect(api.conversations).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  // docs/UI_UX_SPEC.md §7.10 and docs/SPEC.md §28 (group 35): the text grows as the model writes it.
+  describe('the answer as it flows', () => {
+    let answer: Subject<ChatAnswerEvent>;
+
+    beforeEach(() => {
+      answer = new Subject<ChatAnswerEvent>();
+      api.ask.mockReturnValue(answer);
+    });
+
+    async function asked(url = '/chat'): Promise<void> {
+      await shown(url);
+      await type('Ce e cu raportul?');
+      send().click();
+      await settle();
+    }
+
+    async function comes(...events: ChatAnswerEvent[]): Promise<void> {
+      for (const event of events) {
+        answer.next(event);
+      }
+      await settle();
+    }
+
+    async function ends(...events: ChatAnswerEvent[]): Promise<void> {
+      for (const event of events) {
+        answer.next(event);
+      }
+      answer.complete();
+      await settle();
+    }
+
+    function flowing(): HTMLElement | null {
+      return page().querySelector<HTMLElement>('.exchange div.answer');
+    }
+
+    function announced(): string | undefined {
+      return page().querySelector('[aria-live=polite]')?.textContent.trim();
+    }
+
+    it('grows under the question, busy and unannounced, then is whole at its end', async () => {
+      await asked();
+      await comes({ kind: 'started', answerId: ANSWER_ID });
+      expect(page().querySelector('.waiting')?.textContent.trim()).toBe('Caută în task-uri…');
+
+      await comes({ kind: 'text', text: 'Da: **KAN-12** e ' });
+
+      expect(page().querySelector('.waiting')).toBeNull();
+      expect(flowing()!.getAttribute('aria-busy')).toBe('true');
+      expect(flowing()!.querySelector('kb-markdown strong')?.textContent).toBe('KAN-12');
+      expect(announced()).toBe('Caută în task-uri…');
+      expect(field().disabled).toBe(true);
+      expect(stopButton()).not.toBeNull();
+
+      await comes({ kind: 'text', text: 'despre raportul lunar.' });
+      expect(flowing()!.textContent).toContain('KAN-12 e despre raportul lunar.');
+      expect(page().querySelector('.sources')).toBeNull();
+
+      await ends({ kind: 'answer', answer: anAnswer() });
+
+      expect(flowing()).toBeNull();
+      expect(page().querySelector('[aria-busy=true]')).toBeNull();
+      expect(page().querySelector('kb-chat-answer kb-markdown')?.textContent).toContain(
+        'KAN-12 e despre raportul lunar.',
+      );
+      expect(page().querySelector('kb-chat-answer .sources')).not.toBeNull();
+      expect(announced()).toBe('Răspuns primit.');
+      expect(stopButton()).toBeNull();
+      expect(TestBed.inject(Location).path()).toBe(`/chat/${CONVERSATION_ID}`);
+    });
+
+    // docs/UI_UX_SPEC.md §7.10: the answer's start stays in sight, and the text grows under it. jsdom has no
+    // layout: the conversation is 820px tall in a scroller of 500px, at its end, its last question 760px down.
+    it('takes the question to the top at the first text, with room under it, until the next question', async () => {
+      await asked();
+      const scroller = page().querySelector<HTMLElement>('.questions')!;
+      const room = (): HTMLElement => scroller.querySelector<HTMLElement>('.room')!;
+      Object.defineProperty(scroller, 'clientHeight', { get: () => 500 });
+      Object.defineProperty(scroller, 'scrollHeight', {
+        get: () => 820 + (parseFloat(room().style.height) || 0),
+      });
+      Object.defineProperty(scroller, 'scrollTop', { value: 320, writable: true });
+      const rect = vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          const exchanges = scroller.querySelectorAll('.exchange');
+          const last = exchanges[exchanges.length - 1];
+          const top = this === scroller ? 100 : this === last ? 860 - scroller.scrollTop : 0;
+          return { top } as DOMRect;
+        });
+      try {
+        await comes({ kind: 'started', answerId: ANSWER_ID }, { kind: 'text', text: 'Da: ' });
+
+        // 760px down, less 16px: 744. At its end, the conversation scrolls to 320 only: it needs 424px more.
+        expect(scroller.scrollTop).toBe(744);
+        expect(room().style.height).toBe('424px');
+        await comes({ kind: 'text', text: 'KAN-12 e despre raportul lunar.' });
+        expect(scroller.scrollTop).toBe(744);
+
+        await ends({ kind: 'answer', answer: anAnswer() });
+        expect(room().style.height).toBe('424px');
+        expect(scroller.scrollTop).toBe(744);
+
+        api.ask.mockReturnValue(new Subject<ChatAnswerEvent>());
+        await type('Și altceva?');
+        send().click();
+        await settle();
+        expect(room().style.height).toBe('0px');
+      } finally {
+        rect.mockRestore();
+      }
+    });
+
+    // docs/SPEC.md §28.1: text before a round that asks for tools isn't the answer.
+    it('takes the text away on a reset, and waits again', async () => {
+      await asked();
+      await comes({ kind: 'started', answerId: ANSWER_ID }, { kind: 'text', text: 'Mă uit' });
+
+      await comes({ kind: 'reset' });
+
+      expect(flowing()).toBeNull();
+      expect(page().querySelector('.waiting')?.textContent.trim()).toBe('Caută în task-uri…');
+      await comes({ kind: 'text', text: 'Da.' });
+      expect(flowing()!.textContent.trim()).toBe('Da.');
+    });
+
+    describe('Oprește', () => {
+      it('stops the answer by its id, once, and the answer ends with what came and its note', async () => {
+        await asked();
+        await comes({ kind: 'started', answerId: ANSWER_ID }, { kind: 'text', text: 'Da: ' });
+
+        stopButton()!.click();
+        await settle();
+
+        expect(api.stop).toHaveBeenCalledExactlyOnceWith(ANSWER_ID);
+        expect(stopButton()!.disabled).toBe(true);
+
+        await ends({ kind: 'answer', answer: anAnswer({ outcome: 'Stopped', text: 'Da: ' }) });
+
+        expect(page().querySelector('kb-chat-answer .note')?.textContent).toContain(
+          'Ai oprit răspunsul aici.',
+        );
+        expect(announced()).toBe('Răspuns oprit.');
+        expect(send()).not.toBeNull();
+        expect(field().value).toBe('');
+      });
+
+      it('waits for the answer to have its id when pressed at once', async () => {
+        await asked();
+
+        stopButton()!.click();
+        await settle();
+        expect(api.stop).not.toHaveBeenCalled();
+
+        await comes({ kind: 'started', answerId: ANSWER_ID });
+        expect(api.stop).toHaveBeenCalledExactlyOnceWith(ANSWER_ID);
+
+        await ends({ kind: 'answer', answer: anAnswer({ outcome: 'Stopped', text: '' }) });
+        expect(page().querySelector('kb-chat-answer .note')?.textContent).toContain(
+          'Ai oprit răspunsul înainte să înceapă.',
+        );
+        expect(announced()).toBe('Răspuns oprit.');
+      });
+
+      it('takes no stop from the second click of a double click on Trimite', async () => {
+        await asked();
+        await comes({ kind: 'started', answerId: ANSWER_ID });
+
+        stopButton()!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+        await settle();
+
+        expect(api.stop).not.toHaveBeenCalled();
+        expect(stopButton()!.disabled).toBe(false);
+      });
+
+      it('leaves the answer to its end when the stop fails', async () => {
+        api.stop.mockReturnValue(throwError(() => failure(404, 'Chat.AnswerNotFound')));
+        await asked();
+        await comes({ kind: 'started', answerId: ANSWER_ID });
+
+        stopButton()!.click();
+        await settle();
+        await ends({ kind: 'answer', answer: anAnswer() });
+
+        expect(snackbar.error).not.toHaveBeenCalled();
+        expect(announced()).toBe('Răspuns primit.');
+      });
+    });
+
+    // docs/SPEC.md §28.4: leaving the page ends the request, not the answer.
+    it('does not stop the answer when the page goes', async () => {
+      await asked();
+      await comes({ kind: 'started', answerId: ANSWER_ID }, { kind: 'text', text: 'Da: ' });
+
+      harness.fixture.destroy();
+
+      expect(answer.observed).toBe(false);
+      expect(api.stop).not.toHaveBeenCalled();
+      expect(snackbar.error).not.toHaveBeenCalled();
+    });
+
+    // docs/SPEC.md §28.5 (decided 2026-12-07): as before the text flowed.
+    it('puts the question back when the model fails midway, and the text goes', async () => {
+      await asked();
+      await comes({ kind: 'started', answerId: ANSWER_ID }, { kind: 'text', text: 'Da: ' });
+
+      await ends({
+        kind: 'error',
+        problem: { status: 503, code: 'Chat.ModelFailed', correlationId: 'abc123' },
+      });
+
+      expect(flowing()).toBeNull();
+      expect(bubbles()).toEqual([]);
+      expect(field().value).toBe('Ce e cu raportul?');
+      expect(field().disabled).toBe(false);
+      expect(snackbar.error).toHaveBeenCalledWith(
+        'Chat-ul n-a răspuns. Întrebarea e tot în câmp: încearcă din nou peste câteva momente.',
+        'abc123',
+      );
+      expect(TestBed.inject(Location).path()).toBe('/chat');
+    });
+
+    // docs/UI_UX_SPEC.md §7.10 (confirmed 2026-12-07): the server finishes and saves it.
+    it('keeps the question with its note when the connection breaks after the first text', async () => {
+      await asked();
+      await comes({ kind: 'started', answerId: ANSWER_ID }, { kind: 'text', text: 'Da: ' });
+
+      answer.error(failure(0));
+      await settle();
+
+      const note =
+        'S-a pierdut legătura cu serverul. Răspunsul se termină acolo și apare în conversație: reîncarcă pagina peste puțin.';
+      expect(flowing()).toBeNull();
+      expect(bubbles()).toEqual(['Ce e cu raportul?']);
+      expect(page().querySelector('.lost .material-symbols-outlined')?.textContent).toBe(
+        'cloud_off',
+      );
+      expect(page().querySelector('.lost')?.textContent).toContain(note);
+      expect(announced()).toBe(note);
+      expect(field().value).toBe('');
+      expect(field().disabled).toBe(false);
+      expect(send()).not.toBeNull();
+      expect(snackbar.error).not.toHaveBeenCalled();
+
+      // A conversation read again shows it as the server saved it.
+      await harness.navigateByUrl(`/chat/${CONVERSATION_ID}`);
+      await settle();
+      expect(page().querySelector('.lost')).toBeNull();
+    });
+
+    it('says the same when the stream closes before its end', async () => {
+      await asked();
+      await comes({ kind: 'started', answerId: ANSWER_ID }, { kind: 'text', text: 'Da: ' });
+
+      await ends();
+
+      expect(bubbles()).toEqual(['Ce e cu raportul?']);
+      expect(page().querySelector('.lost')).not.toBeNull();
+    });
+
+    it('puts the question back when the connection breaks before the first text', async () => {
+      await asked();
+      await comes({ kind: 'started', answerId: ANSWER_ID });
+
+      await ends();
+
+      expect(bubbles()).toEqual([]);
+      expect(page().querySelector('.lost')).toBeNull();
+      expect(field().value).toBe('Ce e cu raportul?');
+      expect(snackbar.error).toHaveBeenCalledWith(LATE, null);
     });
   });
 
   // docs/SPEC.md §24.3: the four outcomes, as answered and as saved.
   describe('the outcomes', () => {
     async function answered(changes: Partial<ChatAnswerDto>): Promise<HTMLElement> {
-      api.ask.mockReturnValue(of(anAnswer(changes)));
+      api.ask.mockReturnValue(answerEvents(anAnswer(changes)));
       await shown();
       await type('Ce e cu raportul?');
       send().click();
@@ -746,7 +1049,7 @@ describe('ChatPage', () => {
     });
 
     it('sends the one chosen with the first question, then shows it as text', async () => {
-      api.ask.mockReturnValue(of(anAnswer({ model: OPUS })));
+      api.ask.mockReturnValue(answerEvents(anAnswer({ model: OPUS })));
       await shown();
 
       await choose('Opus 5.5');

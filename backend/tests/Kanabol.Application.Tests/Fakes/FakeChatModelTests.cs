@@ -324,4 +324,91 @@ public sealed class FakeChatModelTests
         await asking.Should().ThrowAsync<OperationCanceledException>();
         model.Calls.Should().BeEmpty();
     }
+
+    // SPEC section 28: read as it's written, a reply comes in the pieces lined up, and whole when none were.
+    [Fact]
+    public async Task Stream_GivesTheTextInThePiecesLinedUp_OrWhole_AndNothingForToolCalls()
+    {
+        var model = new FakeChatModel().AskFor(("search_tasks", Search)).AnswerInPieces("Da, ", "DEMO-11.").Answer("Întreg.");
+        List<string> pieces = [];
+
+        var tools = await model.StreamAsync(Asking(Question()), Listening(pieces), CancellationToken.None);
+        var inPieces = await model.StreamAsync(
+            Asking(Question(), new ChatMessage.FromModel(tools), new ChatMessage.ToolResults([new(tools.ToolCalls[0].Id, "[]")])),
+            Listening(pieces),
+            CancellationToken.None);
+        var whole = await model.StreamAsync(Asking(Question("Și altceva?")), Listening(pieces), CancellationToken.None);
+
+        tools.End.Should().Be(ChatEnd.AskedForTools);
+        inPieces.Should().BeEquivalentTo(new { End = ChatEnd.Answered, Text = "Da, DEMO-11." });
+        whole.Text.Should().Be("Întreg.");
+        pieces.Should().Equal("Da, ", "DEMO-11.", "Întreg.");
+    }
+
+    // Held after its first piece, a reply waits for the stop, then gives what came, counted, as the provider would.
+    [Fact]
+    public async Task Hold_ThenStop_GivesWhatCame_AsStopped()
+    {
+        var model = new FakeChatModel().Hold().AnswerInPieces("PORT-12 ", "are o descriere bună.");
+        using var stop = new CancellationTokenSource();
+        List<string> pieces = [];
+
+        var streaming = model.StreamAsync(Asking(Question()), new ChatListener(piece => Add(pieces, piece), stop.Token), CancellationToken.None);
+        await stop.CancelAsync();
+        var reply = await streaming.WaitAsync(TimeSpan.FromSeconds(10));
+
+        pieces.Should().Equal("PORT-12 ");
+        reply.Should().BeEquivalentTo(new { End = ChatEnd.Stopped, Text = "PORT-12 ", OutputTokens = FakeChatModel.TokensOf("PORT-12 ") });
+        reply.ToolCalls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Hold_ThenRelease_GoesOnToTheEnd()
+    {
+        var model = new FakeChatModel().Hold().AnswerInPieces("PORT-12 ", "are o descriere bună.");
+        List<string> pieces = [];
+
+        var streaming = model.StreamAsync(Asking(Question()), Listening(pieces), CancellationToken.None);
+        model.Release();
+        var reply = await streaming.WaitAsync(TimeSpan.FromSeconds(10));
+
+        reply.Should().BeEquivalentTo(new { End = ChatEnd.Answered, Text = "PORT-12 are o descriere bună." });
+        pieces.Should().Equal("PORT-12 ", "are o descriere bună.");
+    }
+
+    // Stopped before it began, a reply has nothing: the call was closed before the model wrote.
+    [Fact]
+    public async Task Stream_StoppedBeforeItBegan_IsStopped_WithNoText()
+    {
+        var model = new FakeChatModel().AskFor(("search_tasks", Search));
+        using var stop = new CancellationTokenSource();
+        await stop.CancelAsync();
+
+        var reply = await model.StreamAsync(Asking(Question()), new ChatListener(_ => ValueTask.CompletedTask, stop.Token), CancellationToken.None);
+
+        reply.Should().BeEquivalentTo(new { End = ChatEnd.Stopped, Text = "", OutputTokens = 0 });
+        reply.ToolCalls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BreakAfter_GivesThePieces_ThenFails_AndAskedWhole_FailsAtOnce()
+    {
+        var model = new FakeChatModel().BreakAfter("Da, ").BreakAfter("Nu.");
+        List<string> pieces = [];
+
+        var streaming = () => model.StreamAsync(Asking(Question()), Listening(pieces), CancellationToken.None);
+        var asking = () => model.AskAsync(Asking(Question()), CancellationToken.None);
+
+        await streaming.Should().ThrowAsync<ChatFailedException>().WithMessage("*middle of a reply*");
+        pieces.Should().Equal("Da, ");
+        await asking.Should().ThrowAsync<ChatFailedException>().WithMessage("*middle of a reply*");
+    }
+
+    private static ChatListener Listening(List<string> pieces) => new(piece => Add(pieces, piece), CancellationToken.None);
+
+    private static ValueTask Add(List<string> pieces, string piece)
+    {
+        pieces.Add(piece);
+        return ValueTask.CompletedTask;
+    }
 }

@@ -42,6 +42,20 @@ export class ApiClient {
     });
   }
 
+  /**
+   * A POST whose answer comes as server-sent events (docs/SPEC.md §28.6): every event on the way, each download's
+   * progress with the text so far, then the whole response. Not EventSource, which only GETs and sends no token.
+   */
+  stream(path: string, body: unknown, options?: RequestOptions): Observable<HttpEvent<string>> {
+    return this.http.post(this.url(path), body, {
+      ...options,
+      headers: { Accept: 'text/event-stream' },
+      observe: 'events',
+      reportDownloadProgress: true,
+      responseType: 'text',
+    });
+  }
+
   /** A file, which a link can't fetch: the token is in memory, not in a cookie. */
   blob(path: string, options?: RequestOptions): Observable<Blob> {
     return this.http.get(this.url(path), { ...options, responseType: 'blob' });

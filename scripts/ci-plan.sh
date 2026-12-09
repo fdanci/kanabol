@@ -29,9 +29,9 @@ assignees=check-assignees check-alerts
 backend=check-backend check-comments check-dashboard
 users=check-users check-release check-projects
 realtime=check-realtime check-auth check-docker:1,2,3,4,6,7 check-docker:5
-search=check-search check-chat-page
+search=check-search check-chat-page check-chat-stream
 chat=check-chat check-chat-models
-measure=check-chat-measure
+measure=check-chat-measure check-chat-estimate
 '
 
 json() { # json <name=scripts lines>: the shards as JSON

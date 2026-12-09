@@ -134,6 +134,57 @@ describe('chat details', () => {
         'Lead time și cycle time · pe luni',
       );
     });
+
+    // Group 34: a duration from similar tasks, by the key asked or the text described, and how many were found.
+    describe('of a duration', () => {
+      it('names the key asked and how many similar tasks were found', () => {
+        expect(figuresLine(someFigures({ kind: 'duration', task: 'PORT-12', similar: 8 }))).toBe(
+          'Durata unui task · PORT-12 · 8 asemănătoare',
+        );
+        expect(figuresLine(someFigures({ kind: 'duration', task: 'PORT-12', similar: 10 }))).toBe(
+          'Durata unui task · PORT-12 · 10 asemănătoare',
+        );
+        expect(figuresLine(someFigures({ kind: 'duration', task: 'PORT-12', similar: 3 }))).toBe(
+          'Durata unui task · PORT-12 · 3 asemănătoare',
+        );
+      });
+
+      it('quotes the text described', () => {
+        expect(
+          figuresLine(
+            someFigures({ kind: 'duration', task: null, text: 'export lunar în PDF', similar: 8 }),
+          ),
+        ).toBe('Durata unui task · „export lunar în PDF” · 8 asemănătoare');
+      });
+
+      it('puts a long text on one line, cut at 80 characters', () => {
+        const text = `Exportul lunar\n\n${'în PDF, cu antetul clientului și totalurile pe proiecte, '.repeat(3)}`;
+        const line = figuresLine(someFigures({ kind: 'duration', text, similar: 8 }));
+        const quoted = line.split(' · ')[1];
+
+        expect(quoted).toBe(
+          '„Exportul lunar în PDF, cu antetul clientului și totalurile pe proiecte, în PDF,…”',
+        );
+        expect(Array.from(quoted.slice(1, -2)).length).toBeLessThanOrEqual(80);
+        expect(
+          figuresLine(someFigures({ kind: 'duration', text: 'a'.repeat(80), similar: 8 })),
+        ).toBe(`Durata unui task · „${'a'.repeat(80)}” · 8 asemănătoare`);
+      });
+
+      it('says when under 3 are too few for a duration, and when none was found', () => {
+        expect(figuresLine(someFigures({ kind: 'duration', task: 'PORT-12', similar: 2 }))).toBe(
+          'Durata unui task · PORT-12 · 2 asemănătoare, prea puține pentru o durată',
+        );
+        expect(
+          figuresLine(someFigures({ kind: 'duration', text: 'export lunar în PDF', similar: 1 })),
+        ).toBe(
+          'Durata unui task · „export lunar în PDF” · 1 asemănător, prea puține pentru o durată',
+        );
+        expect(figuresLine(someFigures({ kind: 'duration', task: 'PORT-12', similar: 0 }))).toBe(
+          'Durata unui task · PORT-12 · niciun task asemănător',
+        );
+      });
+    });
   });
 
   it('names a model by its name, or by its id once it left the list', () => {

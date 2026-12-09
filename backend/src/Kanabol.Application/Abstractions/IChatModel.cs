@@ -13,7 +13,22 @@ public interface IChatModel
     /// for. Throws ChatFailedException when the model doesn't answer or refuses the call.
     /// </summary>
     Task<ChatReply> AskAsync(ChatRequest request, CancellationToken ct);
+
+    /// <summary>
+    /// The same call, read as the model writes it (SPEC section 28): each piece of the reply's text goes to the
+    /// listener, in order, before the reply is whole; the thinking and the tool calls don't. Once listener.Stop is
+    /// set, the call is closed where it got to and the reply ends as ChatEnd.Stopped. A failure, before the first
+    /// piece or after some, is a ChatFailedException, as for AskAsync; only a failure before the first piece is tried
+    /// once more.
+    /// </summary>
+    Task<ChatReply> StreamAsync(ChatRequest request, ChatListener listener, CancellationToken ct);
 }
+
+/// <summary>
+/// Who reads a reply while the model writes it (SPEC section 28): Written gets each piece of its text, as the model
+/// wrote it, aliases and all, and Stop ends the call early. Written is awaited before the next piece is read.
+/// </summary>
+public sealed record ChatListener(Func<string, ValueTask> Written, CancellationToken Stop);
 
 /// <summary>
 /// What one call sends. Model is the provider's id of the model asked, such as claude-sonnet-5-5, and Effort how much
@@ -76,4 +91,11 @@ public enum ChatEnd
 
     /// <summary>The provider declined the request.</summary>
     Refused,
+
+    /// <summary>
+    /// The person stopped it while it was written (SPEC section 28): the text is what came until then, with no tool
+    /// call. The provider gives the tokens written only at the end of a reply, so a stopped one carries a count made
+    /// from its text.
+    /// </summary>
+    Stopped,
 }

@@ -36,16 +36,19 @@ public static class DependencyInjection
             .AddScoped<TaskCountsReport>()
             .AddScoped<TaskFinder>()
             .AddScoped<ChatMonthlyLimit>()
+            .AddSingleton<ChatAnswers>()
             .AddScoped<ToolNames>()
             .AddScoped<SearchTasksTool>()
             .AddScoped<ReportTool>()
             .AddScoped<CountTasksTool>()
             .AddScoped<GetTaskTool>()
-            // The tools the chat model is offered, in the order it reads them (SPEC section 21.1).
+            .AddScoped<EstimateTaskTool>()
+            // The tools the chat model is offered, in the order it reads them (SPEC sections 21.1 and 27.1).
             .AddScoped<IChatTool>(provider => provider.GetRequiredService<SearchTasksTool>())
             .AddScoped<IChatTool>(provider => provider.GetRequiredService<ReportTool>())
             .AddScoped<IChatTool>(provider => provider.GetRequiredService<CountTasksTool>())
             .AddScoped<IChatTool>(provider => provider.GetRequiredService<GetTaskTool>())
+            .AddScoped<IChatTool>(provider => provider.GetRequiredService<EstimateTaskTool>())
             .AddHandlersFrom(typeof(DependencyInjection).Assembly);
 
     public static IServiceCollection AddHandlersFrom(this IServiceCollection services, Assembly assembly)

@@ -34,7 +34,10 @@ namespace Kanabol.Application.Features.Chat.Commands.AskChat;
 /// this month's calls reach Chat:MonthlyLimitUsd, a question is refused before anything (section 23.5). Every round
 /// goes to one model of Chat:Models (section 25.3): the one chosen for a new conversation, with chat.choose_model, or
 /// the default; a started conversation's own, or the default when it has none or its model left the list (section
-/// 25.4).
+/// 25.4). With a listener the answer flows (section 28): the listener gets the text of each round as the model writes
+/// it, with the names, and is told to drop it when the round asks for tools after all. The answer can then be stopped
+/// through ChatAnswers, by its id, checked before each call to the model and closing the call under way; a stopped
+/// answer is saved with what came, and its calls cost what they read and wrote.
 /// </summary>
 public sealed class AskChatCommandHandler(
     IChatModel model,
@@ -42,6 +45,7 @@ public sealed class AskChatCommandHandler(
     IAppDbContext db,
     IOptions<ChatOptions> options,
     ChatMonthlyLimit monthlyLimit,
+    ChatAnswers answers,
     IOptions<ScheduleOptions> schedule,
     IClock clock,
     ICurrentUser currentUser,
@@ -112,6 +116,33 @@ public sealed class AskChatCommandHandler(
         var chosen = requested
             ?? options.Value.Find(conversation?.Model)
             ?? await db.DefaultChatModel(options.Value, ct);
+        if (command.Listener is not { } listener)
+        {
+            return await Answer(command, conversation, chosen, askedAt, null, ct);
+        }
+
+        // Past the checks that refuse a question, the answer gets its id, and from now on it can be stopped (SPEC
+        // section 28.3); it leaves ChatAnswers however it ends.
+        var (answerId, stop) = answers.Start(currentUser.Id);
+        try
+        {
+            await listener.StartedAsync(answerId);
+            return await Answer(command, conversation, chosen, askedAt, new Flowing(listener, stop), ct);
+        }
+        finally
+        {
+            answers.End(answerId);
+        }
+    }
+
+    private async Task<Result<ChatAnswerDto>> Answer(
+        AskChatCommand command,
+        ChatConversation? conversation,
+        ChatModelOptions chosen,
+        DateTimeOffset askedAt,
+        Flowing? flowing,
+        CancellationToken ct)
+    {
         var started = Stopwatch.GetTimestamp();
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.UtcNow, schedule.Value.Zone()).DateTime);
         var instructions = ChatInstructions.For(today);
@@ -129,41 +160,59 @@ public sealed class AskChatCommandHandler(
         Dictionary<string, int> asked = [];
         var (rounds, input, output, cacheWritten, cacheRead) = (0, 0, 0, 0, 0);
         var chatCost = 0m;
+        // What of a round's text went to the listener, with the names and no alias cut in two (SPEC section 28.6).
+        var pieces = new AnswerPieces(aliases);
+        var (pieceCount, wroteThisRound) = (0, false);
+        double? firstTextMs = null;
 
         while (true)
         {
-            ChatReply reply;
-            try
+            // The stop is read before each call (SPEC section 28.3): a tool under way ends first, and its search is
+            // recorded as any other. Stopped here, there is no reply and no call to record.
+            ChatReply? reply = null;
+            if (flowing?.Stop.IsCancellationRequested != true)
             {
-                reply = await model.AskAsync(new ChatRequest(chosen.Id, chosen.Effort, instructions, history, messages, offered), ct);
-            }
-            catch (ChatFailedException failure)
-            {
-                // The message has the status, never the conversation; the exception inside it may quote the request, so it stays out.
-                logger.LogWarning("The chat model {Model} failed after {RoundCount} tool rounds: {Reason}", chosen.Id, rounds, failure.Message);
-                return ChatErrors.ModelFailed;
+                var request = new ChatRequest(chosen.Id, chosen.Effort, instructions, history, messages, offered);
+                try
+                {
+                    reply = flowing is null
+                        ? await model.AskAsync(request, ct)
+                        : await model.StreamAsync(request, new ChatListener(Written, flowing.Stop), ct);
+                }
+                catch (ChatFailedException failure)
+                {
+                    // The message has the status, never the conversation; the exception inside it may quote the request, so it stays out.
+                    logger.LogWarning("The chat model {Model} failed after {RoundCount} tool rounds: {Reason}", chosen.Id, rounds, failure.Message);
+                    return ChatErrors.ModelFailed;
+                }
+
+                // Each kind of token at its own price, the prompt cache's apart (SPEC section 23.3). The person gets
+                // every token the model read as one number, whatever it cost: the cache changes the price, not what
+                // was read. A call stopped before its first event knows no token, and has no row (section 28.2).
+                var callCost = chosen.CostOf(reply.InputTokens, reply.OutputTokens, reply.CacheWriteTokens, reply.CacheReadTokens);
+                if (reply.End != ChatEnd.Stopped || reply.ReadTokens + reply.OutputTokens > 0)
+                {
+                    db.ChatCalls.Add(new ChatCall(
+                        reply.Model,
+                        reply.InputTokens,
+                        reply.OutputTokens,
+                        reply.CacheWriteTokens,
+                        reply.CacheReadTokens,
+                        callCost,
+                        clock.UtcNow));
+                    await db.SaveChangesAsync(ct);
+                }
+
+                input += reply.ReadTokens;
+                output += reply.OutputTokens;
+                cacheWritten += reply.CacheWriteTokens;
+                cacheRead += reply.CacheReadTokens;
+                chatCost += callCost;
             }
 
-            // Each kind of token at its own price, the prompt cache's apart (SPEC section 23.3). The person gets every
-            // token the model read as one number, whatever it cost: the cache changes the price, not what was read.
-            var callCost = chosen.CostOf(reply.InputTokens, reply.OutputTokens, reply.CacheWriteTokens, reply.CacheReadTokens);
-            db.ChatCalls.Add(new ChatCall(
-                reply.Model,
-                reply.InputTokens,
-                reply.OutputTokens,
-                reply.CacheWriteTokens,
-                reply.CacheReadTokens,
-                callCost,
-                clock.UtcNow));
-            await db.SaveChangesAsync(ct);
-            input += reply.ReadTokens;
-            output += reply.OutputTokens;
-            cacheWritten += reply.CacheWriteTokens;
-            cacheRead += reply.CacheReadTokens;
-            chatCost += callCost;
-
-            var outcome = reply.End switch
+            var outcome = reply?.End switch
             {
+                null or ChatEnd.Stopped => ChatOutcome.Stopped,
                 ChatEnd.Answered => ChatOutcome.Answered,
                 ChatEnd.CutShort => ChatOutcome.CutShort,
                 ChatEnd.Refused => ChatOutcome.Refused,
@@ -172,7 +221,12 @@ public sealed class AskChatCommandHandler(
             };
             if (outcome is { } ended)
             {
-                var text = ended is ChatOutcome.Answered or ChatOutcome.CutShort ? aliases.Show(reply.Text) : "";
+                var text = ended is ChatOutcome.Answered or ChatOutcome.CutShort or ChatOutcome.Stopped ? aliases.Show(reply?.Text ?? "") : "";
+                if (flowing is not null && text.Length > 0 && pieces.Flush() is { Length: > 0 } rest)
+                {
+                    await flowing.Listener.WrittenAsync(rest);
+                }
+
                 var sources = Sources(text, runs);
                 var searches = Searches(runs);
                 var figures = Figures(runs);
@@ -198,12 +252,28 @@ public sealed class AskChatCommandHandler(
                     history.Count,
                     string.Join(' ', asked.OrderBy(tool => tool.Key, StringComparer.Ordinal).Select(tool => $"{tool.Key}:{tool.Value}")),
                     aliases.Count);
+                if (flowing is not null)
+                {
+                    logger.LogInformation(
+                        "The chat's answer flowed in {PieceCount} pieces, the first after {FirstTextMs:0} ms",
+                        pieceCount,
+                        firstTextMs);
+                }
+
                 return new ChatAnswerDto(text, ended, sources, searches, figures, tokens, conversation.Id, new ChatModelDto(chosen.Id, chosen.Name));
             }
 
+            // Text before a call for tools isn't the answer (SPEC section 28.1): the listener drops what it got.
+            if (wroteThisRound)
+            {
+                await flowing!.Listener.WithdrawnAsync();
+                wroteThisRound = false;
+            }
+
+            pieces.Clear();
             rounds++;
             List<ChatToolResult> results = [];
-            foreach (var call in reply.ToolCalls)
+            foreach (var call in reply!.ToolCalls)
             {
                 if (!byName.TryGetValue(call.Name, out var tool))
                 {
@@ -228,10 +298,28 @@ public sealed class AskChatCommandHandler(
                 results.Add(new ChatToolResult(call.Id, aliases.HideJson(run.Value.Content), run.Value.Failed));
             }
 
-            messages.Add(new ChatMessage.FromModel(reply));
+            messages.Add(new ChatMessage.FromModel(reply!));
             messages.Add(new ChatMessage.ToolResults(results));
         }
+
+        // A piece as the model wrote it, given on as the asker gets it, when some of it may go.
+        async ValueTask Written(string piece)
+        {
+            var shown = pieces.Add(piece);
+            if (shown.Length == 0)
+            {
+                return;
+            }
+
+            firstTextMs ??= Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            pieceCount++;
+            wroteThisRound = true;
+            await flowing!.Listener.WrittenAsync(shown);
+        }
     }
+
+    /// <summary>An answer that flows: who reads it, and its stop.</summary>
+    private sealed record Flowing(IChatAnswerListener Listener, CancellationToken Stop);
 
     /// <summary>
     /// The conversation's last HistoryQuestions questions, oldest first, as their asker wrote and got them, the names
@@ -306,7 +394,8 @@ public sealed class AskChatCommandHandler(
 
     /// <summary>
     /// The tasks the text names by key, among those a tool of this question gave back, in the order the text names
-    /// them: found by a search, brought by their key, or listed as over their estimate (SPEC section 21.6). A key
+    /// them: found by a search, brought by their key, listed as over their estimate (SPEC section 21.6), or asked
+    /// about by the estimate or found like it (section 27.5). A key
     /// the model wrote without having got it matches nothing here. Each says where the searches found it: by its
     /// text nearest to them all, which is the task's own when FoundIn is null (section 26.6).
     /// </summary>
@@ -348,7 +437,16 @@ public sealed class AskChatCommandHandler(
     private static List<ChatFiguresDto> Figures(IReadOnlyList<ToolRun> runs) =>
     [
         .. runs.Where(run => run.Figures is not null)
-            .Select(run => new ChatFiguresDto(run.Figures!.Kind, run.Figures.Project, run.Figures.Person, run.Figures.From, run.Figures.To, run.Figures.By)),
+            .Select(run => new ChatFiguresDto(
+                run.Figures!.Kind,
+                run.Figures.Project,
+                run.Figures.Person,
+                run.Figures.From,
+                run.Figures.To,
+                run.Figures.By,
+                run.Figures.Task,
+                run.Figures.Text,
+                run.Figures.Similar)),
     ];
 
     private static List<ChatSearchDto> Searches(IReadOnlyList<ToolRun> runs) =>

@@ -14,4 +14,7 @@ public enum ChatOutcome
 
     /// <summary>The provider declined the question, so there is no answer.</summary>
     Refused,
+
+    /// <summary>The asker stopped the answer as it flowed (SPEC section 28.3): the text is what came until then, maybe none.</summary>
+    Stopped,
 }

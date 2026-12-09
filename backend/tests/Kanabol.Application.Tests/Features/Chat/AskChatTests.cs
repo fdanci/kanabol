@@ -128,7 +128,7 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
         answer.Outcome.Should().Be(ChatOutcome.Answered);
         _chat.Calls.Should().HaveCount(2);
         _chat.Calls[0].Messages.Should().Equal(new ChatMessage.FromPerson(Question));
-        _chat.Calls[0].Tools.Should().Equal(SearchTasksTool.Definition, ReportTool.Definition, CountTasksTool.Definition, GetTaskTool.Definition);
+        _chat.Calls[0].Tools.Should().Equal(SearchTasksTool.Definition, ReportTool.Definition, CountTasksTool.Definition, GetTaskTool.Definition, EstimateTaskTool.Definition);
         var second = _chat.Calls[1].Messages;
         second.Should().HaveCount(3);
         second[1].Should().BeOfType<ChatMessage.FromModel>();
@@ -386,7 +386,7 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
 
         var results = _chat.Calls[1].Messages[2].Should().BeOfType<ChatMessage.ToolResults>().Subject.Results;
         results.Should().ContainSingle().Which.Should().Match<ChatToolResult>(result => result.Failed && result.Content.Contains("unknown_tool"));
-        results[0].Content.Should().ContainAll("search_tasks", "get_report", "count_tasks", "get_task").And.NotContain("delete_tasks");
+        results[0].Content.Should().ContainAll("search_tasks", "get_report", "count_tasks", "get_task", "estimate_task").And.NotContain("delete_tasks");
         answer.Searches.Should().BeEmpty();
     }
 
@@ -449,6 +449,39 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
 
         answer.Outcome.Should().Be(ChatOutcome.RoundLimit);
         answer.Figures.Select(figures => figures.Project).Should().Equal(null, "Suport (SUP)");
+    }
+
+    // SPEC section 27.5: a duration is a figure, with the task asked about and how many like it, and its search's
+    // tokens count; the task and the ones like it can be sources.
+    [Fact]
+    public async Task Handle_SaysTheDurationItGot_AsAFigure_WithTheTaskAndHowManyAlike_AndTheSearchsTokens()
+    {
+        var project = await AProject();
+        var asked = await ATask(project, "Raport lunar pentru client", _east);
+        var alike = new List<TaskItemDto>();
+        foreach (var (title, hours) in new[] { ("Raport trimestrial", 2), ("Raport anual", 4), ("Raportul de vânzări", 6) })
+        {
+            var task = await ATask(project, title, _northEast);
+            await using var db = Postgres.CreateContext();
+            var stored = await db.TaskItems.SingleAsync(row => row.Id == task.Id);
+            db.Entry(stored).Property(row => row.CompletedAt).CurrentValue = Now;
+            db.Entry(stored).Property(row => row.WorkedSeconds).CurrentValue = hours * 3600;
+            await db.SaveChangesAsync();
+            alike.Add(task);
+        }
+
+        await Embed();
+        _chat.AskFor((EstimateTaskTool.Name, $$"""{"key":"{{asked.Key}}"}"""))
+            .Answer($"Dificultate 2 din 5. {asked.Key} ar dura cam 4 h, ca {alike[1].Key}, din 3 task-uri asemănătoare.");
+
+        var answer = await Answer();
+
+        var result = _chat.Calls[1].Messages[2].Should().BeOfType<ChatMessage.ToolResults>().Subject.Results.Single();
+        result.Content.Should().Contain("\"median\":\"4 h\"").And.Contain("\"similar_found\":3");
+        answer.Figures.Should().Equal(new ChatFiguresDto("duration", null, null, null, null, null, asked.Key, null, 3));
+        answer.Sources.Select(source => source.Key).Should().Equal(asked.Key, alike[1].Key);
+        answer.Searches.Should().BeEmpty("a duration is a figure, not a search the answer lists");
+        answer.Tokens.Search.Should().Be(FakeEmbeddingModel.TokensOf(asked.Title), "the estimate's search is paid as any search");
     }
 
     // SPEC section 21.1: the loop picks each tool by the name the call gives, and knows nothing more about it.
@@ -533,6 +566,17 @@ public sealed class AskChatTests(PostgresFixture postgres) : TaskHandlerTest(pos
     [InlineData("Pe cele fără nicio legătură cu întrebarea nu le pomenești")]
     [InlineData("get_task când întrebarea numește o cheie")]
     [InlineData("Cifrele (câte, cât, în medie, procente) vin doar din get_report și count_tasks")]
+    [InlineData("în afară de aprecierea duratei și a dificultății unui task")]
+    [InlineData("Singura cifră pe care o dai de la tine e durata unui task, apreciată din descrierea lui")]
+    [InlineData("estimate_task pentru durata unui task din task-urile terminate care seamănă cu el")]
+    [InlineData("îi citești întâi titlul și descrierea")]
+    [InlineData("cât ar dura fără ajutor și cât ar dura lucrat cu un AI")]
+    [InlineData("Spui că e aprecierea ta, din descriere, și nu ceri estimate_task")]
+    [InlineData("Dacă titlul și descrierea nu ajung, ceri estimate_task și spui durata cum ai primit-o")]
+    [InlineData("Pe aceasta n-o scazi pentru lucrul cu un AI")]
+    [InlineData("Dacă istoricul e prea mic, spui asta și nu dai nicio durată, nici una a ta")]
+    [InlineData("în afară de durata apreciată a unui task")]
+    [InlineData("dai dificultatea pe o scară de la 1 la 5, cu motivul într-o frază")]
     [InlineData("Nu numeri niciodată task-urile întoarse de search_tasks")]
     [InlineData("La fiecare cifră spui perioada și filtrele ei")]
     [InlineData("Dacă perioada a pus-o aplicația, spui că întrebarea n-a dat una")]

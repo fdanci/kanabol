@@ -1,7 +1,9 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Anthropic;
 using Anthropic.Exceptions;
+using Anthropic.Helpers;
 using Anthropic.Models.Messages;
 using Kanabol.Application.Abstractions;
 using Kanabol.Application.Features.Chat;
@@ -20,7 +22,9 @@ namespace Kanabol.Infrastructure.Chat;
 /// before the question, as earlier turns of the person and the model, and the end of its last answer carries the
 /// second mark (section 26.7); without history there is no second mark. The tokens come from the answer's
 /// usage, which gives them apart already: read at the input price, written into the cache, read from it, written.
-/// Any failure becomes a ChatFailedException whose message has the status, never the conversation or the key.
+/// Any failure becomes a ChatFailedException whose message has the status, never the conversation or the key. A call
+/// read as it's written (SPEC section 28) is the SDK's stream, read into the same reply; a stopped one is closed, and
+/// its written tokens are counted from its text, since the provider gives them only at the end.
 /// </summary>
 public sealed class AnthropicChatModel : IChatModel
 {
@@ -47,9 +51,96 @@ public sealed class AnthropicChatModel : IChatModel
             : new AnthropicClient { ApiKey = settings.ApiKey, BaseUrl = settings.Endpoint, Timeout = _timeout, MaxRetries = Retries, HttpClient = httpClient };
     }
 
+    /// <summary>
+    /// The tokens a stopped reply wrote, from its text (SPEC section 28): the provider counts them only in the last
+    /// event of a stream, which a stopped one never reads. One for every three characters, rounded up, and no fewer
+    /// than the first event counted; the thinking before the text isn't known, so it isn't in it.
+    /// </summary>
+    public static int StoppedOutputTokens(string text, int counted) => Math.Max(counted, (text.Length + 2) / 3);
+
     public async Task<ChatReply> AskAsync(ChatRequest request, CancellationToken ct)
     {
-        var parameters = new MessageCreateParams
+        Message answer;
+        try
+        {
+            answer = await _client.Messages.Create(Parameters(request), cancellationToken: ct);
+        }
+        catch (Exception failure) when (AsFailure(failure, ct) is { } chatFailure)
+        {
+            throw chatFailure;
+        }
+
+        return AsReply(answer);
+    }
+
+    public async Task<ChatReply> StreamAsync(ChatRequest request, ChatListener listener, CancellationToken ct)
+    {
+        // The SDK reads the stream into the same Message a whole call gives, so the reply is read the same way. The
+        // stop closes the call: the provider stops writing, and the reply is what came. The SDK's timeout holds only
+        // until the stream begins, so the whole call is held to it here, as a whole one is.
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(ct, listener.Stop);
+        ending.CancelAfter(_timeout);
+        var whole = new MessageContentAggregator();
+        var text = new StringBuilder();
+        Message? started = null;
+        try
+        {
+            await foreach (var streamed in _client.Messages.CreateStreaming(Parameters(request), ending.Token).CollectAsync(whole))
+            {
+                if (streamed.TryPickStart(out var start))
+                {
+                    started = start.Message;
+                }
+                else if (streamed.TryPickContentBlockDelta(out var delta) && delta.Delta.TryPickText(out var piece))
+                {
+                    text.Append(piece.Text);
+                    await listener.Written(piece.Text);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (listener.Stop.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            return Stopped(request, started, text.ToString());
+        }
+        catch (Exception failure) when (AsFailure(failure, ct) is { } chatFailure)
+        {
+            throw chatFailure;
+        }
+
+        return AsReply(whole.Message());
+    }
+
+    // What the call cost is known from the first event: what was read, the prompt cache's apart. What was written comes
+    // only at the end, so it's counted from the text; before the first event, nothing is known, and nothing is counted.
+    private static ChatReply Stopped(ChatRequest request, Message? started, string text)
+    {
+        var usage = started?.Usage;
+        return new ChatReply(
+            ChatEnd.Stopped,
+            text,
+            [],
+            started?.Model.Raw() ?? request.Model,
+            checked((int)(usage?.InputTokens ?? 0)),
+            StoppedOutputTokens(text, checked((int)(usage?.OutputTokens ?? 0))),
+            CacheWriteTokens: checked((int)(usage?.CacheCreationInputTokens ?? 0)),
+            CacheReadTokens: checked((int)(usage?.CacheReadInputTokens ?? 0)));
+    }
+
+    // Each failure as the person's wait needs it, the status alone: the exception inside may quote the request.
+    private ChatFailedException? AsFailure(Exception failure, CancellationToken ct) => failure switch
+    {
+        // The status says enough: 401 for a wrong key, 404 for a wrong model, 429 for the rate limit, 529 when it's overloaded.
+        AnthropicApiException refused => new($"The chat model refused the call with status {(int)refused.StatusCode}.", refused),
+        AnthropicIOException or HttpRequestException => new("The chat model couldn't be reached.", failure),
+        // An error event of a stream, such as overloaded_error: the reply had begun, so it isn't tried again.
+        AnthropicSseException => new("The chat model failed in the middle of its reply.", failure),
+        AnthropicException => new("The chat model answered something that isn't a reply.", failure),
+        OperationCanceledException when !ct.IsCancellationRequested => new($"The chat model didn't answer in {_timeout}.", failure),
+        _ => null,
+    };
+
+    private MessageCreateParams Parameters(ChatRequest request) =>
+        new()
         {
             Model = request.Model,
             MaxTokens = _maxAnswerTokens,
@@ -65,32 +156,6 @@ public sealed class AnthropicChatModel : IChatModel
             Tools = [.. request.Tools.Select(AsTool)],
             Messages = [.. History(request.History), .. request.Messages.Select(AsMessage)],
         };
-
-        Message answer;
-        try
-        {
-            answer = await _client.Messages.Create(parameters, cancellationToken: ct);
-        }
-        catch (AnthropicApiException failure)
-        {
-            // The status says enough: 401 for a wrong key, 404 for a wrong model, 429 for the rate limit, 529 when it's overloaded.
-            throw new ChatFailedException($"The chat model refused the call with status {(int)failure.StatusCode}.", failure);
-        }
-        catch (Exception failure) when (failure is AnthropicIOException or HttpRequestException)
-        {
-            throw new ChatFailedException("The chat model couldn't be reached.", failure);
-        }
-        catch (AnthropicException failure)
-        {
-            throw new ChatFailedException("The chat model answered something that isn't a reply.", failure);
-        }
-        catch (OperationCanceledException failure) when (!ct.IsCancellationRequested)
-        {
-            throw new ChatFailedException($"The chat model didn't answer in {_timeout}.", failure);
-        }
-
-        return AsReply(answer);
-    }
 
     private static ToolUnion AsTool(ChatTool tool) => new Tool
     {

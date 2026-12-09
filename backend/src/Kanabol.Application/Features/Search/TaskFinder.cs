@@ -108,6 +108,16 @@ public sealed class TaskFinder(
                 : tasks.Where(task => task.CreatedAt < to);
         }
 
+        if (criteria.FinishedAndWorked)
+        {
+            tasks = tasks.Where(task => task.CompletedAt != null && task.WorkedSeconds > 0);
+        }
+
+        if (criteria.ExceptTaskId is { } except)
+        {
+            tasks = tasks.Where(task => task.Id != except);
+        }
+
         return tasks.Select(task => task.Id);
     }
 
@@ -216,6 +226,8 @@ public sealed class TaskFinder(
 
 /// <summary>
 /// What one search asks for: the text, and the optional filters. The period is [From, To) on the date Date names.
+/// The last two are the estimate's (SPEC section 27.2), never the endpoint's: FinishedAndWorked keeps only the tasks
+/// finished with some time worked, and ExceptTaskId leaves out the task asked about.
 /// </summary>
 public sealed record SearchCriteria(
     string Text,
@@ -225,7 +237,9 @@ public sealed record SearchCriteria(
     DateTimeOffset? To = null,
     SearchDate Date = SearchDate.Created,
     bool IncludeArchived = false,
-    int Limit = 10);
+    int Limit = 10,
+    bool FinishedAndWorked = false,
+    Guid? ExceptTaskId = null);
 
 /// <summary>The date a search's period is on (SPEC section 20.3).</summary>
 public enum SearchDate

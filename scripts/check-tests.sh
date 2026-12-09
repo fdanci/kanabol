@@ -191,14 +191,15 @@ task_6() {
   check "the probe on the real chat model is skipped without KANABOL_CLAUDE_PROBE=1" claude_probe_is_skipped
 }
 
-# The same for the chat model (docs/SPEC.md §20.6).
+# The same for the chat model (docs/SPEC.md §20.6): every test of its probe skipped, none run.
 claude_probe_is_skipped() {
   KANABOL_CLAUDE_PROBE= dotnet test backend/tests/Kanabol.Api.Tests/Kanabol.Api.Tests.csproj --nologo \
     --filter 'FullyQualifiedName~AnthropicChatModelProbe' >"$scratch/claude-probe.log" 2>&1 || {
     tail -n 15 "$scratch/claude-probe.log"
     return 1
   }
-  grep -qE 'Skipped: +1,' "$scratch/claude-probe.log" && grep -qE 'Passed: +0,' "$scratch/claude-probe.log"
+  grep -qE 'Skipped: +[1-9][0-9]*,' "$scratch/claude-probe.log" && grep -qE 'Passed: +0,' "$scratch/claude-probe.log" &&
+    grep -qE 'Failed: +0,' "$scratch/claude-probe.log"
 }
 
 # CI has no keys: the probe has to stay out unless someone runs it by hand (docs/SPEC.md §19.3).

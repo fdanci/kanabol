@@ -138,6 +138,35 @@ describe('ChatAnswer', () => {
     });
   });
 
+  // docs/UI_UX_SPEC.md §7.10 and docs/SPEC.md §28.3 (group 35): what came before "Oprește" stays.
+  describe('a stopped answer', () => {
+    function note(element: HTMLElement): [string | undefined, string | undefined] {
+      return [
+        element.querySelector('.note .material-symbols-outlined')?.textContent.trim(),
+        element.querySelector('.note span:not(.material-symbols-outlined)')?.textContent.trim(),
+      ];
+    }
+
+    it('shows its text, its sources and its note', async () => {
+      const element = await shown(aQuestion({ outcome: 'Stopped', text: 'Da: **KAN-12** e' }));
+
+      expect(element.querySelector('kb-markdown')?.textContent).toContain('KAN-12 e');
+      expect(note(element)).toEqual(['stop_circle', 'Ai oprit răspunsul aici.']);
+      expect(element.querySelectorAll('button.source')).toHaveLength(1);
+      // The note comes after the text, before the sources.
+      expect(element.querySelector('kb-markdown + .note + .sources')).not.toBeNull();
+    });
+
+    it('says when it stopped before its first text, without sources', async () => {
+      const element = await shown(aQuestion({ outcome: 'Stopped', text: '', sources: [] }));
+
+      expect(element.querySelector('kb-markdown')).toBeNull();
+      expect(note(element)).toEqual(['stop_circle', 'Ai oprit răspunsul înainte să înceapă.']);
+      expect(element.querySelector('.sources')).toBeNull();
+      expect(toggle(element)).not.toBeNull();
+    });
+  });
+
   describe('Cum a căutat', () => {
     it('is closed at first, and opens', async () => {
       const element = await shown(aQuestion());
@@ -193,6 +222,54 @@ describe('ChatAnswer', () => {
       );
       expect(element.textContent).not.toContain('USD');
       expect(element.textContent).not.toContain('$');
+    });
+
+    // Group 34: a duration from similar tasks is a line under "Cifre", with the reports; one the model judged from
+    // the description has no figure, so no line.
+    it('lists a duration from similar tasks under the figures', async () => {
+      const element = await shown(
+        aQuestion({
+          searches: [],
+          figures: [
+            {
+              kind: 'duration',
+              project: null,
+              person: null,
+              from: null,
+              to: null,
+              by: null,
+              task: 'PORT-12',
+              text: null,
+              similar: 8,
+            },
+            {
+              kind: 'duration',
+              project: null,
+              person: null,
+              from: null,
+              to: null,
+              by: null,
+              task: null,
+              text: 'export lunar în PDF',
+              similar: 2,
+            },
+          ],
+        }),
+      );
+
+      const shownDetails = details(element);
+      expect(
+        Array.from(shownDetails.querySelectorAll('.label'), (label) => label.textContent.trim()),
+      ).toEqual(['Cifre']);
+      expect(
+        Array.from(shownDetails.querySelectorAll('li'), (line) => line.textContent.trim()),
+      ).toEqual([
+        'Durata unui task · PORT-12 · 8 asemănătoare',
+        'Durata unui task · „export lunar în PDF” · 2 asemănătoare, prea puține pentru o durată',
+      ]);
+
+      const judged = await shown(aQuestion({ searches: [], figures: [] }));
+      expect(details(judged).textContent).not.toContain('Durata unui task');
     });
 
     // Group 33: the model that answered, for anyone who sees the answer; questions from before have none.

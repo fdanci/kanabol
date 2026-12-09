@@ -2,7 +2,7 @@
 
 > Specificație tehnică pentru prima versiune. Produsul și regulile de business sunt în vault-ul Obsidian (`_Overview.md`, `_Architecture.md`, `Decisions/`). Acest fișier stabilește **cum** construim: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline-ul local de commit.
 >
-> Stare: v2.8 — 2026-12-05, cu regulile pasului 6 al chat-ului cu RAG, lărgire și măsurare, în §26, scrise înaintea codului; v2.7 (2026-12-05) a adus regulile grupului 33, mai multe modele de chat, în §25; v2.6 (2026-12-04) a adus pasul 5 al chat-ului cu RAG, pagina de chat și pagina de costuri, în §24, v2.5 (2026-12-01) pasul 4, conversațiile și costurile, în §23, v2.4, tot din 2026-12-01, a adus aliasurile pentru numele oamenilor, în §22, v2.3 pasul 3 al chat-ului cu RAG, în §21, v2.2 (2026-11-26) pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
+> Stare: v2.11 — 2026-12-07, cu regulile grupului 35, răspunsul care curge pe ecran, în §28, scrise înaintea codului, în afară de modelul citit în bucăți, scris odată cu el (§28.2); v2.10, tot din 2026-12-07, a schimbat ordinea duratei din grupul 34 după hotărârile lui Florin din aceeași zi, în §27: modelul o apreciază întâi din descrierea task-ului, cu două cifre, iar `estimate_task` vine doar când descrierea nu ajunge; v2.9 (2026-12-06) a adus regulile grupului 34, dificultatea și durata unui task ca unealtă în chat, în §27, scrise înaintea codului; v2.8 (2026-12-05) a adus regulile pasului 6 al chat-ului cu RAG, lărgire și măsurare, în §26; v2.7 (2026-12-05) a adus regulile grupului 33, mai multe modele de chat, în §25; v2.6 (2026-12-04) a adus pasul 5 al chat-ului cu RAG, pagina de chat și pagina de costuri, în §24, v2.5 (2026-12-01) pasul 4, conversațiile și costurile, în §23, v2.4, tot din 2026-12-01, a adus aliasurile pentru numele oamenilor, în §22, v2.3 pasul 3 al chat-ului cu RAG, în §21, v2.2 (2026-11-26) pasul 2, în §20, iar v2.1 (2026-11-22) pasul 1, în §19. De la v2.0 (2026-11-13) spec-ul ține doar regulile: arhitectură, pattern-uri, convenții, loguri, teste, lint, Docker și pipeline. Cum e implementat fiecare lucru se vede în cod, în teste și în capul scripturilor `scripts/check-*.sh`. Istoricul e în git (`git log -- docs/SPEC.md`); v1.34 e ultima versiune cu detaliile de implementare ale fiecărui grup.
 >
 > Cum se ține la zi: un gol mic îl hotărăște cine implementează și îl scrie în mesajul commit-ului, fără să-l adauge aici. O regulă de aici se schimbă în același commit cu codul care o schimbă. La Florin ajung doar deciziile de produs, adică ce vede sau ce poate face un utilizator.
 
@@ -40,8 +40,10 @@
 | Cifre în chat | Cifrele vin doar din interogările fixe ale aplicației, cerute de model ca unelte: cele patru rapoarte și o numărătoare a task-urilor de acum; modelul nu numără și nu scrie SQL (§21) |
 | Nume în chat | Numele oamenilor pleacă la modelul de chat ca aliasuri, puse și scoase de aplicație într-un singur loc, bucla de unelte; uneltele nu știu de ele, iar omul primește răspunsul cu numele adevărate (§22) |
 | Conversații și costuri în chat | Întrebările se salvează în conversații pe care le vede doar cine le-a purtat; din grupul 30, ultimele 5 întrebări ale conversației pleacă la model ca istoric (§26.7); fiecare apel la un model își scrie costul în dolari, cu prețul de atunci, iar o limită lunară pe toată aplicația oprește doar chat-ul; instrucțiunile și uneltele se citesc din cache-ul de prompt al furnizorului (§23) |
-| Pagina de chat | O pagină cu lista conversațiilor și conversația deschisă, pentru `chat.use`, și una de costuri, pentru `chat.costs`; răspunsul vine întreg, fără să curgă, iar starea chat-ului (oprit, limita atinsă) vine din API, fără sume (§24) |
+| Pagina de chat | O pagină cu lista conversațiilor și conversația deschisă, pentru `chat.use`, și una de costuri, pentru `chat.costs`; răspunsul curge pe ecran din grupul 35, cu „Oprește” (§28), iar starea chat-ului (oprit, limita atinsă) vine din API, fără sume (§24) |
 | Modelele de chat | Mai multe modele, în configurația serverului, fiecare cu prețurile și efortul lui; Adminul alege modelul prestabilit, iar cine are `chat.choose_model` alege altul înainte de prima întrebare a unei conversații, care și-l păstrează; costurile se văd și pe modele, limita rămâne una (§25) |
+| Durata în chat | Durata realistă a unui task o socotește aplicația, din timpul lucrat la task-urile terminate care seamănă cu el, găsite cu căutarea după înțeles: mediana și intervalul, nimic sub 3 task-uri; dificultatea, de la 1 la 5, o dă modelul în răspuns; nimic nu se ține pe task (§27) |
+| Răspunsul care curge | Textul răspunsului curge pe pagină din ultima rundă, cu sursele și cifrele la capăt; „Oprește” îl taie și îl salvează, cu tokenii scriși plătiți, iar plecarea de pe pagină nu-l oprește: serverul îl termină și îl salvează (§28) |
 
 ---
 
@@ -357,7 +359,7 @@ Project ──< TaskItem ──< Comment
 - `EmbeddingCall` (grupul 25, `Domain/Search`): un apel la modelul de vectorizare, în `embedding_calls`, fără legătură cu alte tabele: `Purpose` (enum `Vectorization|Search`, ca text: vectorizarea task-urilor sau întrebarea unei căutări, §19.6), `Model` (numele modelului, ca lângă vectori), `TextCount` (cel puțin 1), `Tokens` (cât a numărat modelul pe tot apelul, cel puțin 0), `CostUsd` (cât a costat, în dolari, ca `numeric` fără limită de cifre; gol pe rândurile de dinainte de pasul 4, §23.3), `CalledAt`. Niciun text. Pentru calculatorul de costuri din pasul 4; §19.5.
 - `ChatCall` (grupul 26, `Domain/Chat`): un apel la care modelul de chat a răspuns, în `chat_calls`, fără legătură cu alte tabele: `Model` (modelul care a răspuns, pentru că el dă prețul), tokenii despărțiți după preț, cel puțin 0 și fără să se suprapună: `InputTokens` (citiți la prețul de intrare), `OutputTokens`, `CacheWriteTokens` și `CacheReadTokens` (scriși în cache-ul de prompt al furnizorului și citiți din el, din pasul 4; 0 pe rândurile de dinainte, §23.7), `CostUsd` (cât a costat, ca la `EmbeddingCall`, §23.3), `CalledAt`. Niciun text. Pentru calculatorul de costuri din pasul 4; §20.7.
 - `ChatConversation` (grupul 28, `Domain/Chat`): întrebări de chat salvate împreună, în `chat_conversations`: `UserId` (cine a început-o, singurul care o vede; cheie străină restrictivă, pentru că utilizatorii nu se șterg), `Title` (începutul primei întrebări, pe un rând, cel mult 80 de caractere, tăiat la ultimul cuvânt întreg, cu „…”), `StartedAt`, `LastAskedAt` (momentul celei mai noi întrebări; indexul `ix_chat_conversations_user_id_last_asked_at` dă lista cuiva, cele mai noi întâi), `Model?` (din grupul 33, id-ul modelului la care merg întrebările ei, ca `text`, gol pe cele de dinainte; `Add` refuză o întrebare pe alt model, iar `MoveTo` o mută pe modelul prestabilit, §25.4). Începe cu prima întrebare, care îi dă și modelul. Se șterge definitiv, cu întrebările ei; §23.1.
-- `ChatQuestion` (grupul 28, `Domain/Chat`): o întrebare a unei conversații, cu ce a primit omul, în `chat_questions`: `ConversationId` (cascadă), `Question` (cel mult 1.000 de caractere, ca cererea de chat), `IncludeArchived`, `Answer` (gol la `RoundLimit` și `Refused`), `Outcome` (enum `Answered|CutShort|RoundLimit|Refused`, ca text, mutat din Application în Domain), `Sources`, `Searches` și `Figures` (listele JSON din răspuns, cu numele adevărate, în coloane `jsonb`; Domain cere să fie liste, iar baza refuză un text care nu e JSON; `jsonb` păstrează conținutul, nu și ordinea cheilor), `SearchTokens`, `InputTokens` (tot ce a citit modelul de chat, și din cache-ul de prompt, §23.2), `OutputTokens`, `CostUsd` (suma apelurilor întrebării, ca `numeric` fără limită de cifre; gol pe întrebările salvate înaintea prețurilor, §23.2), `AskedAt`, `Model?` (din grupul 33, id-ul modelului cu care a fost pusă, ca `text`; cerut la una nouă, gol pe cele de dinainte, §25.4). §23.1–§23.3.
+- `ChatQuestion` (grupul 28, `Domain/Chat`): o întrebare a unei conversații, cu ce a primit omul, în `chat_questions`: `ConversationId` (cascadă), `Question` (cel mult 1.000 de caractere, ca cererea de chat), `IncludeArchived`, `Answer` (gol la `RoundLimit` și `Refused`, și la un `Stopped` oprit înainte de text), `Outcome` (enum `Answered|CutShort|RoundLimit|Refused|Stopped`, ca text, mutat din Application în Domain; `Stopped` din grupul 35, §28.3), `Sources`, `Searches` și `Figures` (listele JSON din răspuns, cu numele adevărate, în coloane `jsonb`; Domain cere să fie liste, iar baza refuză un text care nu e JSON; `jsonb` păstrează conținutul, nu și ordinea cheilor), `SearchTokens`, `InputTokens` (tot ce a citit modelul de chat, și din cache-ul de prompt, §23.2), `OutputTokens`, `CostUsd` (suma apelurilor întrebării, ca `numeric` fără limită de cifre; gol pe întrebările salvate înaintea prețurilor, §23.2), `AskedAt`, `Model?` (din grupul 33, id-ul modelului cu care a fost pusă, ca `text`; cerut la una nouă, gol pe cele de dinainte, §25.4). §23.1–§23.3.
 - `ChatSettings` (grupul 33, `Domain/Chat`): setările chat-ului din „Setări generale”, un singur rând în `chat_settings`, ca `work_schedules`, sub `ChatSettings.TheId`: `DefaultModel?` (id-ul modelului prestabilit ales de Admin, ca `text`, gol până la prima alegere), `UpdatedAt?`, `UpdatedById?`, cu `xmin` ca versiune. Migrarea `AddChatModels` îl pune fără model; §25.2.
 
 **Arhivare, nu ștergere.** `DELETE /api/tasks/{id}` arhivează (`ArchivedAt = now`), nu șterge rânduri. Global query filter `HasQueryFilter(t => t.ArchivedAt == null)` pe `TaskItem`; comentariile, atașamentele și istoricul rămân intacte și intră în rapoarte. Admin (permisiunea `tasks.archive`) vede task-urile arhivate cu `?includeArchived=true` (handler cu `IgnoreQueryFilters()`) și le poate restaura (`POST /api/tasks/{id}/restore`). Nu există hard delete în API; curățarea fizică (dacă va fi vreodată nevoie) e o operațiune de DBA, nu o funcție de produs. Proiectele urmează aceeași regulă (`archived_at` pe `projects`).
@@ -706,7 +708,7 @@ nginx are trei fișiere. Ce au comun dev și prod stă în `nginx-app.conf`, inc
 
 Fișierele sunt în `frontend/`: `nginx-app.conf`, `nginx.conf` și `nginx.prod.conf`.
 
-nginx așteaptă răspunsul API-ului 60 de secunde, cât e implicit, cu o excepție: `/api/chat/answers`, unde răspunsul de chat vine întreg, după toate rundele modelului, așteaptă 5 minute (`proxy_read_timeout 300s`, §24.8). E un `location` exact pus în cel al lui `/api/`, ca să-i moștenească headerele și mărimea body-ului; `proxy_pass` nu se moștenește, deci se scrie din nou.
+nginx așteaptă răspunsul API-ului 60 de secunde, cât e implicit, cu o excepție: `/api/chat/answers`, unde răspunsul de chat poate tăcea cât modelul cere unelte, rundă după rundă, așteaptă 5 minute (`proxy_read_timeout 300s`, §24.8). Din grupul 35, tot acolo trimite bucățile răspunsului pe loc, fără să le adune (`proxy_buffering off`, §28.6). E un `location` exact pus în cel al lui `/api/`, ca să-i moștenească headerele și mărimea body-ului; `proxy_pass` nu se moștenește, deci se scrie din nou.
 
 Același origin pentru SPA și API (prin nginx) → fără CORS în prod, cookie-ul de refresh funcționează cu `SameSite=Strict`.
 
@@ -970,8 +972,8 @@ Contraprobele din capul unui script le rulează de mână cine schimbă scriptul
 
 Gate-ul întreg îl rulează `scripts/gate.sh` (local `scripts/gate.sh --fresh <branch> <clonă> <loguri>`, în CI pe bucăți, `docs/ci.md`). Munca pe care scripturile o repetau (build-ul, formatarea, lint-ul, build-ul de producție și suita întreagă) o face o dată `scripts/gate-prepare.sh`; un script o refolosește doar când gate-ul i-o cere (`KANABOL_GATE_CACHE`), pentru aceeași comandă, pe același arbore. Contraprobele, API-ul real și Docker-ul rulează mereu de-adevăratelea.
 
-- `check-tests.sh`, `check-auth.sh`, `check-permissions.sh`, `check-users.sh`, `check-admin.sh`, `check-projects.sh`, `check-tasks.sh`, `check-board.sh`, `check-assignees.sh`, `check-realtime.sh`, `check-comments.sh`, `check-history.sh`, `check-alerts.sh`, `check-dashboard.sh`, `check-reports.sh`, `check-hardening.sh`, `check-search.sh`, `check-chat.sh`, `check-chat-page.sh`, `check-chat-models.sh`, `check-chat-measure.sh`, `check-backlog-return.sh`, `check-release.sh` și `check-docker.sh` au nevoie de Docker pornit (`check-pipeline.sh` nu, de la v1.33).
-- `check-backend.sh`, `check-auth.sh`, `check-permissions.sh`, `check-users.sh`, `check-admin.sh`, `check-projects.sh`, `check-tasks.sh`, `check-board.sh`, `check-assignees.sh`, `check-realtime.sh`, `check-comments.sh`, `check-history.sh`, `check-alerts.sh`, `check-dashboard.sh`, `check-reports.sh`, `check-hardening.sh`, `check-search.sh`, `check-chat.sh`, `check-chat-page.sh`, `check-chat-models.sh`, `check-chat-measure.sh` și `check-backlog-return.sh` au nevoie de un PostgreSQL cu extensia `pgvector` instalată (migrarea `AddVectorExtension` o activează, §19.1), al cărui utilizator poate crea baze de date, din `KANABOL_CHECK_DB` sau din user secret-ul `ConnectionStrings:Default`. Lucrează în baze proprii și le șterg la final.
+- `check-tests.sh`, `check-auth.sh`, `check-permissions.sh`, `check-users.sh`, `check-admin.sh`, `check-projects.sh`, `check-tasks.sh`, `check-board.sh`, `check-assignees.sh`, `check-realtime.sh`, `check-comments.sh`, `check-history.sh`, `check-alerts.sh`, `check-dashboard.sh`, `check-reports.sh`, `check-hardening.sh`, `check-search.sh`, `check-chat.sh`, `check-chat-page.sh`, `check-chat-models.sh`, `check-chat-measure.sh`, `check-backlog-return.sh`, `check-chat-estimate.sh`, `check-chat-stream.sh`, `check-release.sh` și `check-docker.sh` au nevoie de Docker pornit (`check-pipeline.sh` nu, de la v1.33).
+- `check-backend.sh`, `check-auth.sh`, `check-permissions.sh`, `check-users.sh`, `check-admin.sh`, `check-projects.sh`, `check-tasks.sh`, `check-board.sh`, `check-assignees.sh`, `check-realtime.sh`, `check-comments.sh`, `check-history.sh`, `check-alerts.sh`, `check-dashboard.sh`, `check-reports.sh`, `check-hardening.sh`, `check-search.sh`, `check-chat.sh`, `check-chat-page.sh`, `check-chat-models.sh`, `check-chat-measure.sh`, `check-backlog-return.sh`, `check-chat-estimate.sh` și `check-chat-stream.sh` au nevoie de un PostgreSQL cu extensia `pgvector` instalată (migrarea `AddVectorExtension` o activează, §19.1), al cărui utilizator poate crea baze de date, din `KANABOL_CHECK_DB` sau din user secret-ul `ConnectionStrings:Default`. Lucrează în baze proprii și le șterg la final.
 - `check-docker.sh 5` are nevoie de porturile 5432, 5341 și 5200 libere.
 - Ce verifică fiecare task al unui script și de ce are nevoie (Docker, PostgreSQL, Node sau doar pachetele) scrie în capul scriptului.
 
@@ -1153,7 +1155,7 @@ Regulile de aici sunt noi și sunt scrise înaintea codului. Secțiunile existen
 - **Tokenii:** ai căutărilor și ai modelului de chat, la intrare și la ieșire. La intrare, tot ce a citit modelul, și ce a citit din cache-ul de prompt sau a scris în el (§23.7).
 - **Conversația** (`conversationId`, din pasul 4): cea în care s-a salvat întrebarea (§23.1).
 - **Modelul** (`model`, din grupul 33): cel la care a mers întrebarea, cu `id` și `name` (§25.4).
-- **Cum s-a încheiat** (`outcome`): `Answered`, cu răspunsul întreg; `CutShort`, cu începutul lui, tăiat la limita de tokeni; `RoundLimit` și `Refused`, fără text. Sursele se caută doar într-un text scris de model.
+- **Cum s-a încheiat** (`outcome`): `Answered`, cu răspunsul întreg; `CutShort`, cu începutul lui, tăiat la limita de tokeni; `RoundLimit` și `Refused`, fără text; din grupul 35, `Stopped`, cu textul venit până la oprire, poate niciunul (§28.3). Sursele se caută doar într-un text scris de model.
 - **O cheie e numită** când apare întreagă în text: `SUP-1` nu e numit de `SUP-12`.
 
 ### 20.5 Ce nu face
@@ -1210,9 +1212,10 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 | Timp lucrat | Estimat față de lucrat, abaterea, pe om, pe proiect, și task-urile care au depășit | Raportul `work-time` |
 | Numărătoarea | Câte task-uri sunt acum, pe proiecte și pe coloane | Interogare nouă (§21.4) |
 | Task-ul după cheie | Un task, cu datele lui | Interogarea existentă (§21.5) |
+| Durata unui task | Mediana și intervalul timpului lucrat la task-urile terminate care seamănă cu el, raportul față de estimare și durata din estimarea lui | Căutarea și timpul lucrat al rapoartelor (§27, grupul 34) |
 
 - **Unealta se alege după nume**, dintr-o listă de unelte înregistrate în aplicație, toate în spatele aceleiași interfețe, `IChatTool`. Bucla nu știe ce face fiecare: îi dă modelului definiția fiecăreia, o alege pe cea numită de cerere și trimite rezultatul înapoi. O unealtă pe care aplicația n-o are se întoarce modelului ca rezultat eșuat, cu numele celor care există, fără să oprească cererea.
-- **Modelul primește patru unelte**, în ordinea asta: `search_tasks`, `get_report`, `count_tasks` și `get_task`. Alegerea omului pentru arhivate ajunge la fiecare, din cerere, niciodată dintr-un argument al modelului; uneltele de cifre n-o folosesc (§21.2, §21.4).
+- **Modelul primește cinci unelte**, în ordinea asta: `search_tasks`, `get_report`, `count_tasks`, `get_task` și, din grupul 34, `estimate_task` (§27.1). Alegerea omului pentru arhivate ajunge la fiecare, din cerere, niciodată dintr-un argument al modelului; uneltele de cifre n-o folosesc (§21.2, §21.4), în afară de durată, care o aplică task-urilor asemănătoare (§27.2).
 - **O singură unealtă pentru rapoarte**, `get_report`, cu raportul ca parametru (`report`), nu câte una pentru fiecare. Proiectul, omul și perioada sunt aceleași la toate patru, iar descrierea lor s-ar plăti de patru ori la fiecare apel: pe textele schițate, cam 710 tokeni pentru una singură, față de cam 1.540 pentru patru (§21.8). Are toate cele patru rapoarte: `completed`, `cycle_time`, `deadlines` și `work_time`.
 - **Citirea unui raport e una singură**, într-o clasă a lui (`CompletedReport`, `CycleTimeReport`, `DeadlinesReport`, `WorkTimeReport`), pe care o cheamă și handler-ul endpoint-ului, după ce verifică accesul, și unealta.
 - **Ce are fiecare în plus:** timpul pe coloane vine doar cu un proiect, ca pe pagină; task-urile cu termenul depășit sunt starea de acum, oricare ar fi perioada; la timpul lucrat vin și task-urile care și-au depășit estimarea, cel mult 20, cu cheie și titlu.
@@ -1256,16 +1259,16 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 ### 21.6 Răspunsul
 
 - **Sursele:** task-urile pe care răspunsul le numește și pe care le-a întors orice unealtă a cererii: căutarea, task-ul după cheie, lista depășirilor de la timpul lucrat. Le stabilește tot aplicația, din rezultatele uneltelor (§20.4). Fiecare unealtă îi dă buclei, pe lângă textul pentru model, task-urile din el; un răspuns poate avea deci surse fără nicio căutare. O unealtă care doar numără nu dă niciun task.
-- **Cifrele nu au surse**, pentru că un raport nu e un task. Răspunsul endpoint-ului spune în schimb, în `figures`, ce cifre a primit modelul, în ordinea în care le-a cerut, ca pagina din pasul 5 să le poată arăta. Fiecare are `kind` (`completed`, `cycle_time`, `deadlines` sau `work_time` pentru un raport, `tasks_now` pentru numărătoarea task-urilor de acum), `project` și `person`, cu numele găsite, `from` și `to`, zile întregi amândouă incluse, și `by`, pasul seriei. Ce n-a fost dat e `null`: numărătoarea n-are perioadă, iar un raport fără serie n-are `by`. O cerere care n-a rulat nimic, cu un nume negăsit sau cu argumente greșite, nu apare, ca la căutări. La limita de runde, cifrele primite până atunci rămân în răspuns.
+- **Cifrele nu au surse**, pentru că un raport nu e un task. Răspunsul endpoint-ului spune în schimb, în `figures`, ce cifre a primit modelul, în ordinea în care le-a cerut, ca pagina din pasul 5 să le poată arăta. Fiecare are `kind` (`completed`, `cycle_time`, `deadlines` sau `work_time` pentru un raport, `tasks_now` pentru numărătoarea task-urilor de acum, `duration` pentru durata unui task, §27.5), `project` și `person`, cu numele găsite, `from` și `to`, zile întregi amândouă incluse, și `by`, pasul seriei. Ce n-a fost dat e `null`: numărătoarea n-are perioadă, iar un raport fără serie n-are `by`. Durata are în plus `task`, cheia întrebată, sau `text`, task-ul descris de model, și `similar`, câte task-uri asemănătoare au intrat; celelalte le au `null`. O cerere care n-a rulat nimic, cu un nume negăsit sau cu argumente greșite, nu apare, ca la căutări. La limita de runde, cifrele primite până atunci rămân în răspuns.
 - **Tokenii** se scriu ca până acum (§20.7). Uneltele de cifre nu cheamă modelul de vectorizare, deci nu adaugă tokeni de căutare.
 
 ### 21.7 Ce nu face
 
 - **Nu numără din rezultatele căutării.** O cifră din răspuns vine doar dintr-o unealtă de cifre. Căutarea aduce câteva task-uri, nu toate (§19.7).
-- **O cifră pe care nicio unealtă n-o dă:** spune că n-o are. Nu o estimează și nu o compune din altele.
+- **O cifră pe care nicio unealtă n-o dă:** spune că n-o are. Nu o estimează și nu o compune din altele. Singura excepție e durata unui task, apreciată din descrierea lui (§27.3, decis 2026-12-07).
 - **Spune de unde e fiecare cifră:** perioada și filtrele ei, proiectul și omul. Când perioada a pus-o aplicația, spune că întrebarea n-a dat una (§21.2).
 - **Nu recalculează:** cifrele, duratele și procentele le spune cum le-a primit (§21.8).
-- **Alege unealta după întrebare:** căutarea pentru task-uri după subiect, task-ul după cheie când întrebarea numește una, numărătoarea pentru câte sunt acum, rapoartele pentru ce s-a întâmplat într-o perioadă.
+- **Alege unealta după întrebare:** căutarea pentru task-uri după subiect, task-ul după cheie când întrebarea numește una, numărătoarea pentru câte sunt acum, rapoartele pentru ce s-a întâmplat într-o perioadă și, din grupul 34, durata din task-urile asemănătoare, când descrierea unui task nu ajunge ca să-i aprecieze durata (§27.6).
 - **Un task arhivat pe care nu l-a primit** rămâne nespus: spune doar că e arhivat (§21.5).
 - **Regula cifrelor din §20.5**, trimiterea la pagina Rapoarte, e înlocuită de cele de mai sus. Celelalte reguli din §20.5 rămân.
 - Regulile stau în instrucțiuni, iar un test ține fiecare regulă în ele. Dacă modelul o și urmează se vede doar în proba de mână.
@@ -1273,7 +1276,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 ### 21.8 Costul, datele și logurile
 
-- **Fiecare unealtă își adaugă descrierea la fiecare apel** (§20.7). La sfârșitul pasului 2, primul apel al unei întrebări lua cam 1.830 de tokeni: instrucțiunile, singura unealtă și întrebarea. Se măsoară din nou, cu uneltele noi, pe modelul real. Până atunci tokenii unei descrieri se estimează din lungimea ei: adăugarea regulilor din 2026-11-30 a arătat cam 2,2 caractere la un token pentru textul românesc. După estimarea asta, cele patru unelte iau cam 1.780 de tokeni, iar instrucțiunile cu regulile pasului 3 cam 1.190, deci primul apel al unei întrebări urcă spre 3.200 de tokeni.
+- **Fiecare unealtă își adaugă descrierea la fiecare apel** (§20.7). La sfârșitul pasului 2, primul apel al unei întrebări lua cam 1.830 de tokeni: instrucțiunile, singura unealtă și întrebarea. Se măsoară din nou, cu uneltele noi, pe modelul real. Până atunci tokenii unei descrieri se estimează din lungimea ei: adăugarea regulilor din 2026-11-30 a arătat cam 2,2 caractere la un token pentru textul românesc. După estimarea asta, cele patru unelte iau cam 1.780 de tokeni, iar instrucțiunile cu regulile pasului 3 cam 1.190, deci primul apel al unei întrebări urcă spre 3.200 de tokeni. Unealta duratei și regulile ei (§27) adaugă, după aceeași estimare, cam 650, iar ordinea duratei din 2026-12-07, încă vreo 400.
 - **Rezultatul unei unelte de cifre e scurt:** cifrele, perioada și filtrele folosite. Fiecare rezultat se plătește din nou la fiecare rundă următoare (§20.7), deci are margini: seria doar la cerere și cel mult 26 de săptămâni (§21.2); o listă pe oameni sau pe proiecte are cel mult 20 de rânduri, primele în ordinea raportului, iar rezultatul spune câte au rămas pe dinafară; ce nu e (un filtru nedat, o durată fără nimic de măsurat) nu se scrie deloc. Un an întreg cerut pe săptămâni a scăzut așa de la peste 2.000 de caractere la sub 700, iar un test ține marginea.
 - **Duratele și procentele pleacă în cuvinte**, rotunjite cum le rotunjește pagina Rapoarte, nu în secunde: „5 zile 2 h” pentru timpul de pe calendar, „2 h 30 min” pentru timpul lucrat, care e în orele programului și nu ajunge niciodată la zile, „75 %” și „+42 %”. Modelul nu convertește nimic, deci răspunsul spune ce arată și pagina. Ce nu se poate măsura lipsește, nu e zero.
 - **Ce pleacă la furnizorul modelului**, pe lângă ce pleca în pasul 2: cifrele rapoartelor, cu numele proiectelor din ele și cu aliasuri în locul numelor oamenilor (§22). Comentariile și istoricul nu pleacă.
@@ -1465,16 +1468,16 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 ### 24.3 Întrebarea și răspunsul
 
 - **Câmpul** ia 1–1000 de caractere (§20.1). `Enter` trimite, iar `Shift+Enter` face rând nou (decis 2026-12-04), deși comentariile trimit cu `Ctrl+Enter`. Un text doar cu spații nu se trimite. Sub câmp stă mereu „Chat-ul ține minte ultimele 5 întrebări din conversația aceasta.” (UI §7.10, din pasul 6), pentru că la model pleacă istoricul (§26.7); până atunci a fost „Fiecare întrebare e de sine stătătoare: chat-ul nu ține minte ce ai întrebat înainte.” (decis 2026-12-04).
-- **Răspunsul nu curge pe ecran** (decis 2026-12-04): cât se așteaptă, „Caută în task-uri…”, apoi răspunsul întreg. Curgerea e în grupul 30. Cât se așteaptă, nu se poate trimite altă întrebare.
+- **Răspunsul curge pe ecran** din grupul 35 (§28, UI §7.10): cât se caută, „Caută în task-uri…”, apoi textul crește sub întrebare pe măsură ce modelul îl scrie, iar sursele și „Cum a căutat” vin la capăt. De la trimitere până la capăt, „Oprește” stă în locul lui „Trimite” (§28.3). Până atunci răspunsul venea întreg (decis 2026-12-04). Cât se așteaptă, nu se poate trimite altă întrebare.
 - **Conversația:** pe `/chat` întrebarea pleacă fără `conversationId`, cu modelul din selector pentru cine are `chat.choose_model` (§25.5), iar după răspuns adresa devine `/chat/:id`, cu id-ul din răspuns, fără o intrare nouă în istoricul browserului. Pe `/chat/:id` pleacă cu id-ul ei. Lista conversațiilor se recitește după fiecare răspuns, pentru că ordinea ei e a ultimei întrebări (§23.1).
-- **Cele patru rezultate** (`outcome`, §20.4): `Answered`, cu textul; `CutShort`, cu începutul lui și o notă că a fost tăiat; `RoundLimit` și `Refused`, fără text, fiecare cu nota lui. O întrebare salvată se arată la fel, din conversația citită.
+- **Rezultatele** (`outcome`, §20.4): `Answered`, cu textul; `CutShort`, cu începutul lui și o notă că a fost tăiat; `RoundLimit` și `Refused`, fără text, fiecare cu nota lui; din grupul 35, `Stopped`, cu textul venit până la oprire și nota opririi, sau doar cu nota, când a fost oprit înainte de primul text (§28.3). O întrebare salvată se arată la fel, din conversația citită.
 - **Textul răspunsului e Markdown de bază**, randat prin `kb-markdown`, ca descrierile (§16): modelul scrie din texte puse de oameni, deci nimic din răspuns nu ajunge în pagină ca HTML.
-- **Erorile:** 409 `Chat.TurnedOff` și `Chat.MonthlyLimitReached` aduc banner-ul (§24.2); 404 `Chat.ConversationNotFound` arată conversația negăsită (§24.6); 400 arată mesajul validării la câmp, iar unul pe `model` spune că modelul ales nu mai e disponibil și citește din nou starea (§25.5); 503 (`Chat.ModelFailed`, `Search.ModelFailed`), 504 de la nginx (§24.8) și o rețea căzută dau un mesaj cu „Încearcă din nou”. **La orice eroare întrebarea rămâne în câmp**, ca omul să n-o scrie din nou, iar conversația nu primește nimic, pentru că API-ul n-a salvat nimic (§23.1).
+- **Erorile:** 409 `Chat.TurnedOff` și `Chat.MonthlyLimitReached` aduc banner-ul (§24.2); 404 `Chat.ConversationNotFound` arată conversația negăsită (§24.6); 400 arată mesajul validării la câmp, iar unul pe `model` spune că modelul ales nu mai e disponibil și citește din nou starea (§25.5); 503 (`Chat.ModelFailed`, `Search.ModelFailed`), 504 de la nginx (§24.8) și o rețea căzută dau un mesaj cu „Încearcă din nou”; din grupul 35, la fel o eroare a modelului după ce textul a început să curgă, iar textul început dispare (§28.5). **La orice eroare întrebarea rămâne în câmp**, ca omul să n-o scrie din nou, iar conversația nu primește nimic, pentru că API-ul n-a salvat nimic (§23.1). Nu e o eroare legătura pierdută după primul text: serverul termină răspunsul și îl salvează (§28.4), deci întrebarea rămâne în balonul ei, cu nota din UI §7.10, iar câmpul rămâne gol; pierdută înainte de primul text, e ca o rețea căzută.
 
 ### 24.4 Sub răspuns
 
 - **Sursele, mereu** (decis 2026-12-04): fiecare cu cheia și titlul, cum au fost date (§23.1). Click pe una deschide panoul task-ului (`openTaskPanel`), ca în rapoarte. Panoul citește task-ul prin API-ul task-urilor, cu accesul lui (§4.4): `chat.use` citește prin chat peste toate proiectele (§21.3), dar nu deschide un task pe care omul nu-l vede altfel; panoul spune atunci ce spune oriunde.
-- **„Cum a căutat”**, închis la început (decis 2026-12-04): căutările (`searches`), cu textul și filtrele fiecăreia, cifrele cerute (`figures`), cu filtrele lor, modelul care a răspuns (`model`, din grupul 33, §25.5) și tokenii (`tokens`). **Fără bani**: costul nu e în răspuns și nici în conversația citită (§23.2).
+- **„Cum a căutat”**, închis la început (decis 2026-12-04): căutările (`searches`), cu textul și filtrele fiecăreia, cifrele cerute (`figures`), cu filtrele lor, iar din grupul 34 durata unui task din cele asemănătoare, cu cheia sau textul descris și câte au fost (§27.5, UI §7.10), modelul care a răspuns (`model`, din grupul 33, §25.5) și tokenii (`tokens`). **Fără bani**: costul nu e în răspuns și nici în conversația citită (§23.2).
 
 ### 24.5 „Și arhivatele”
 
@@ -1500,7 +1503,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 
 ### 24.8 Așteptarea în nginx
 
-- **Răspunsul vine întreg**, după toate rundele modelului, deci poate trece de 60 de secunde, cât așteaptă nginx implicit răspunsul API-ului. `location = /api/chat/answers` (§13.2) așteaptă 5 minute (`proxy_read_timeout 300s`); restul lui `/api/` rămâne la 60 de secunde.
+- **Răspunsul poate tăcea mult**, cât modelul cere unelte, rundă după rundă, înainte de primul text (din grupul 35 textul curge, §28), deci poate trece de 60 de secunde, cât așteaptă nginx implicit răspunsul API-ului. `location = /api/chat/answers` (§13.2) așteaptă 5 minute (`proxy_read_timeout 300s`); restul lui `/api/` rămâne la 60 de secunde.
 - **5 minute** acoperă câteva runde la `Chat:Timeout` implicit, de un minut pe apel (§20.6), și e cât poate aștepta un om în fața paginii. Peste, nginx răspunde 504, iar API-ul primește anularea cererii: nu se salvează nimic, iar apelurile plătite rămân în `chat_calls` și `embedding_calls` (§23.2). Pagina arată 504 ca orice eroare, cu întrebarea păstrată (§24.3).
 - Când răspunsul va curge (grupul 30), așteptarea se măsoară între două bucăți, nu pe tot răspunsul, iar regula se revede atunci.
 
@@ -1669,7 +1672,7 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 ### 26.7 Memoria conversației
 
 - **Chat-ul ține minte conversația deschisă (decis 2026-12-05):** la o întrebare într-o conversație începută, la model pleacă întâi ultimele 5 întrebări ale ei, cu răspunsurile lor, ca text, apoi întrebarea nouă. Schimbă §20.1 și §23.1: istoricul nu mai pleacă singur.
-- **Ce pleacă (decis):** întrebarea, cum a scris-o omul, și textul răspunsului, cum l-a primit omul. Fără rezultatele căutărilor, fără cifrele brute, fără surse, fără „Cum a căutat”. Dintre ultimele 5 întrebări, cele fără text (`RoundLimit`, `Refused`) nu pleacă; un răspuns `CutShort` pleacă cu începutul lui. O conversație nouă, de la „Conversație nouă”, pornește de la zero.
+- **Ce pleacă (decis):** întrebarea, cum a scris-o omul, și textul răspunsului, cum l-a primit omul. Fără rezultatele căutărilor, fără cifrele brute, fără surse, fără „Cum a căutat”. Dintre ultimele 5 întrebări, cele fără text (`RoundLimit`, `Refused`, un `Stopped` oprit înainte de text) nu pleacă; un răspuns `CutShort` sau `Stopped` pleacă cu începutul lui. O conversație nouă, de la „Conversație nouă”, pornește de la zero.
 - **Cifrele (decis):** istoricul e doar context. Orice număr din răspunsul nou vine dintr-un apel de unealtă al întrebării curente. Instrucțiunile o spun.
 - **Sursele (decis):** rămân cele găsite la întrebarea curentă (§20.4). Ca să numească un task din istoric, modelul îl caută din nou; o cheie scrisă doar din istoric nu e sursă. Instrucțiunile o spun.
 - **Aliasurile (decis):** conversațiile sunt salvate cu numele adevărate (§23.1), iar istoricul trece prin aceleași aliasuri ca restul cererii, la fiecare cerere, cu numerotarea de la capăt (§22.3). Numele nu pleacă la model nici așa.
@@ -1707,3 +1710,155 @@ Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care
 - **Niciun test nu cheamă un model real** (§19.3). Modelul fals din teste ține istoricul fiecărei cereri și al doilea marcaj; fișierele de probă ale testelor sunt făcute în test, inclusiv unul stricat, unul gol și unul prea mare.
 - `scripts/check-chat-measure.sh` (§14.7), pus într-un shard din `scripts/ci-plan.sh`, pe API-ul real, cu înlocuitori ca în `scripts/check-chat.sh`: un comentariu găsit de căutare, cu `foundIn`, și refăcut după o schimbare; un fișier din fiecare fel, citit și găsit, cel fără text și cel stricat cu rândul lor, cel șters negăsit; cu fișierele oprite, nicio bucată de fișier la înlocuitorul lui Azure sau la cel al modelului de chat; istoricul care ajunge la înlocuitor, cu aliasuri și cu al doilea marcaj, și deloc într-o conversație nouă; `scripts/measure-chat.sh` pe înlocuitori, cu tabelul lui; paginile, cu specurile și build-ul; capturile ecranului schimbat (UI §7.10), pe ambele teme, și `docs/ui-review.md`.
 - **Pasul e gata când:** o întrebare al cărei răspuns e doar într-un comentariu găsește task-ul, la fel una al cărei răspuns e doar într-un fișier; un fișier șters nu mai e găsit; cu fișierele oprite, niciun text de fișier nu ajunge la un model; o întrebare legată de răspunsul dinainte e înțeleasă, iar după „Conversație nouă” nu; lista a fost rulată înainte și după, cu tabelele în jurnal; pragul și indexul au fiecare o linie în jurnal, cu ce s-a măsurat și ce s-a hotărât. Testele trec fără nicio cheie.
+
+## 27. Chat cu RAG — dificultatea și durata unui task
+
+Grupul 34 face ca chat-ul să răspundă la „cât de greu e PORT-12?” și „cât ar dura?”: dificultatea și durata le apreciază modelul din titlul și descrierea task-ului, iar când descrierea nu ajunge, o unealtă îi dă durata socotită de aplicație din timpul lucrat la task-urile terminate care seamănă cu el. Cerut de Florin pe 2026-12-05, cu hotărârea că apare întâi doar în chat, fără buton în panoul task-ului, fără câmp pe task și fără scor pus automat. Pe 2026-12-07 Florin a hotărât alegerile scrise la grupul 34 din `Tasks.md`, în afară de una: durata o apreciază întâi modelul, iar cifra din task-urile asemănătoare vine doar când descrierea nu ajunge (§27.3). Cele două praguri, 10 task-uri asemănătoare și cel puțin 3, se judecă la proba pe modelele reale. Ce arată „Cum a căutat” pentru unealtă e în `docs/UI_UX_SPEC.md` (UI §7.10), care are prioritate la tot ce se vede; aici stau regulile de comportament, de date și de verificare.
+
+Regulile de aici au fost scrise înaintea codului. Secțiunile existente pe care le schimbă (§14.7 verificările, §20.4 răspunsul, §21.1 uneltele, §21.6 răspunsul, §21.7 regulile din instrucțiuni, §21.8 costul și §24.4 „Cum a căutat”) se schimbă în același commit cu codul lor, ca la §19–§26; până atunci, unde se bat, ține §27. Ce rămâne de ales la implementare e numit în subsecțiunea lui și intră aici odată cu codul care îl alege.
+
+### 27.1 Unealta
+
+- **Una singură** (decis 2026-12-07): `estimate_task`, a cincea, după `get_task`. Primește fie `key`, cheia unui task, ca `PORT-12`, fie `text`, un task încă necreat, descris de model din întrebare, ca titlul și descrierea unui task. Exact unul dintre ele: amândouă sau niciunul sunt o cerere greșită, întoarsă modelului cu ce e greșit, fără să se caute nimic (§20.3). `text` are cel mult 1.000 de caractere, ca textul unei căutări.
+- **Task-ul după cheie** se caută și se citește ca la `get_task` (§21.5): o cheie negăsită se întoarce ca negăsită, iar un task arhivat, sau unul dintr-un proiect arhivat, vine doar cu „Și arhivatele”; fără ea, modelul află doar că e arhivat, și nu se caută nimic. Din el modelul primește ce-i trebuie pentru dificultate și durată: cheia, titlul, descrierea, tăiată la 4.000 de caractere ca la `get_task`, proiectul, coloana, estimarea, timpul lucrat până acum și ziua în care s-a terminat, cât le are. Fără asignați, termen sau prioritate.
+- **O are oricine are `chat.use`** (decis 2026-12-07), ca restul uneltelor (§21.3), fără să fie membru al proiectului.
+- **Modelul o cere doar când descrierea nu ajunge** (decis 2026-12-07): întâi apreciază el durata, din titlul și descrierea task-ului (§27.3).
+- **Cifrele uneltei le socotește aplicația** (§20.2): mediana, intervalul și raportul, în codul ei, trimise în cuvinte, ca uneltele de cifre (§21.8). Modelul nu le recalculează.
+
+### 27.2 Task-urile asemănătoare
+
+- **Aceeași căutare după înțeles** (§19.6, §20.3), nu o a doua: textul task-ului după cheie, cel din care s-a făcut vectorul lui (`TaskText`: titlul, un rând gol și descrierea), sau textul scris de model, vectorizat cu modelul task-urilor, cu apelul scris în `embedding_calls`, cu scopul `Search`, ca la orice căutare. Tokenii lui intră în tokenii de căutare ai întrebării și în costul ei (§23.2).
+- **Intră doar task-urile terminate, cu timp lucrat:** cu `completed_at`, și cu timp lucrat peste zero. Unul terminat fără timp lucrat, de exemplu unul care n-a trecut prin „În lucru”, nu spune nimic despre durată. Task-ul întrebat nu intră printre ale lui.
+- **Cele mai apropiate 10**, cât dă cel mult căutarea modelului (§20.3), fără prag de distanță (§20.3, §26.8). Numărul se judecă la proba pe modelele reale (decis 2026-12-07). Modelul le primește cu cheia, titlul și proiectul, ca să spună pe ce se sprijină, iar ele pot ajunge surse (§21.6).
+- **Arhivatele intră doar cu „Și arhivatele”** (decis 2026-12-07), ca la orice căutare (§19.6). Fără ea istoricul e mai mic, pentru că multe task-uri terminate ajung arhivate; rezultatul spune dacă au intrat.
+- **Fără ajustare pe om** (decis 2026-12-07): task-urile asemănătoare sunt ale oricui le-a lucrat, iar unealta n-are filtru de om sau de proiect.
+
+### 27.3 Durata
+
+- **Întâi din descriere** (decis 2026-12-07): modelul citește titlul și descrierea task-ului, cu `get_task` pentru o cheie (§21.5) sau din întrebare pentru un task încă necreat. Dacă ajung ca să-și dea seama ce e de făcut, apreciază el durata, în ore de lucru, și nu cere `estimate_task`, deci nu se caută nimic. Dacă descrierea ajunge o judecă modelul.
+- **Două cifre** (decis 2026-12-07): cât ar dura fără ajutor și cât ar dura lucrat cu un AI, de exemplu „cam 8 h, sau cam 5–6 h lucrat cu un AI”. Răspunsul spune că e aprecierea modelului, din descriere.
+- **E singura cifră a modelului:** excepția de la „o cifră pe care nicio unealtă n-o dă” (§21.7) și de la „răspunde doar din ce întorc uneltele” (§20.5). Nu se sprijină pe nicio dată a aplicației. Un task descris în întrebare poate primi deci un răspuns fără nicio unealtă, fără surse și fără rând în `figures`.
+- **Când descrierea nu ajunge** (decis 2026-12-07): modelul cere `estimate_task`, iar durata e cea socotită de aplicație, mai jos. Nu se scade pentru lucrul cu un AI: timpul lucrat arată deja cum s-a lucrat.
+- **Timpul lucrat** e cel al rapoartelor (§5.1.1): în orele programului de lucru, ținut pe task când a ieșit din „În lucru”.
+- **Mediana și intervalul dintre a 25-a și a 75-a percentilă** ale timpului lucrat la task-urile asemănătoare, în ore de lucru, scrise ca timpul lucrat din rapoarte, „2 h 30 min” (§21.8). Percentilele se socotesc cu interpolare între rangurile vecine, deci mediana unui număr par e media celor două din mijloc, ca la rapoarte.
+- **Raportul față de estimare:** la task-urile asemănătoare care au și estimare, de câte ori a fost timpul lucrat față de ea, ca mediană a rapoartelor lor, nu ca raport al sumelor, ca un task mare să nu le acopere pe celelalte. Se scrie cu o zecimală, „de 1,4 ori estimarea”, cu câte task-uri a fost socotit.
+- **Durata din estimare:** dacă task-ul întrebat are estimare, estimarea înmulțită cu raportul, în ore de lucru. Un task descris prin text n-are estimare.
+- **Istoricul prea mic:** sub 3 task-uri asemănătoare, unealta nu dă nicio durată, nici timpul lucrat al fiecăruia, și spune că istoricul e prea mic. Atunci chat-ul nu dă nicio durată, nici una a modelului (decis 2026-12-07). Raportul cere la fel cel puțin 3 task-uri cu estimare; altfel lipsește, iar rezultatul spune de ce. Pragul se judecă la proba pe modelele reale.
+- **Un task terminat** are timpul lui lucrat, pe care unealta îl dă alături de cifrele celor asemănătoare.
+
+### 27.4 Dificultatea
+
+- **O dă modelul, în răspuns**, pe o scară de la 1 la 5, scrisă „3 din 5”, cu motivul într-o frază (decis 2026-12-07). O scoate din titlul și descrierea task-ului și, când le-a cerut, din task-urile asemănătoare, cu timpul lor lucrat, fără un al doilea apel la model.
+- **Nu se ține nicăieri:** nu e câmp pe task și nu se pune automat (decis 2026-12-05). E doar în textul răspunsului.
+
+### 27.5 Răspunsul
+
+- **Sursele** (§21.6): task-ul după cheie și cele asemănătoare, dacă răspunsul le numește. Unealta nu spune unde le-a găsit căutarea, ca rapoartele, deci nu dă `foundIn` (§26.6).
+- **Cifrele** (`figures`, §21.6): un rând cu `kind` `duration`, fără proiect, om, perioadă și pas, cu trei câmpuri noi, goale la celelalte cifre: `task`, cheia întrebată, sau `text`, cel scris de model, și `similar`, câte task-uri asemănătoare au intrat. Rândul apare și când istoricul e prea mic, pentru că s-a căutat; nu apare la o cerere care n-a rulat nimic (§21.6). Se salvează cu întrebarea, deci o întrebare veche se citește la fel. Durata apreciată de model din descriere n-are rând: `figures` ține doar ce a dat o unealtă.
+- **„Cum a căutat”** (§24.4) arată rândul cum hotărăște UI §7.10.
+
+### 27.6 Instrucțiunile
+
+- Lista uneltelor (§21.7) primește `estimate_task`, pentru durata unui task din task-urile terminate care seamănă cu el, când descrierea lui nu ajunge.
+- Regula cifrelor (§21.7) numește durata unui task, apreciată din descrierea lui, ca singura cifră pe care modelul o dă de la el.
+- La „cât ar dura?”, modelul citește întâi titlul și descrierea, cu `get_task` sau din întrebare. Dacă ajung, apreciază durata, cu două cifre, fără ajutor și lucrat cu un AI, spune că e aprecierea lui și nu cere `estimate_task` (§27.3).
+- Dacă nu ajung, cere `estimate_task` și spune durata cum a primit-o, cu câte task-uri asemănătoare a fost socotită, fără s-o scadă pentru lucrul cu un AI. Cu istoricul prea mic, spune asta și nu dă nicio durată, nici una a lui.
+- Dificultatea, de la 1 la 5, cu motivul într-o frază (§27.4).
+- Un test ține fiecare regulă în ele. Dacă modelul o și urmează se vede doar în proba de mână (§21.7).
+
+### 27.7 Costul, datele și logurile
+
+- **Descrierea uneltei** se adaugă la fiecare apel (§21.8) și se citește din cache-ul de prompt după prima rundă (§23.7).
+- **O durată apreciată din descriere** costă cât citirea task-ului cu `get_task`, iar la un task descris în întrebare, nimic în plus.
+- **O durată din task-urile asemănătoare** costă un apel de vectorizare, cam nimic (§26.9), și tokenii rezultatului: task-ul întrebat, cu descrierea de până la 4.000 de caractere, și cel mult 10 task-uri asemănătoare, cu cheia, titlul, proiectul și timpul lor, plătiți din nou la fiecare rundă următoare (§20.7). Se văd pe pagina de costuri.
+- **Ce pleacă la furnizorul modelului de chat:** nimic nou față de §26.9: titluri, descrieri, nume de proiecte și cifre de timp, cu aliasuri în locul numelor.
+- **Logurile** rămân fără texte (§20.7): fără textul scris de model și fără cheia întrebată. Țin cifre: câte cereri a primit unealta (§21.8), câte task-uri asemănătoare a găsit și dacă istoricul a fost prea mic.
+
+### 27.8 Ce nu face
+
+- Nu pune dificultatea sau durata pe task, nu are buton în panoul task-ului și nu rulează singură (decis 2026-12-05).
+- Nu ajustează pe om și nu filtrează pe proiect (decis 2026-12-07).
+- Nu ia task-urile neterminate, nici pe cele terminate fără timp lucrat.
+- Nu dă nicio durată când descrierea nu ajunge și sunt sub 3 task-uri asemănătoare.
+- Nu scade durata din task-urile asemănătoare pentru lucrul cu un AI.
+- Nu ține și nu verifică durata apreciată de model: e doar în textul răspunsului.
+
+### 27.9 Verificările
+
+- **Niciun test nu cheamă un model real** (§19.3). Testele pe PostgreSQL țin cifrele uneltei pe task-uri cu timp lucrat știut: mediana, percentilele, raportul, durata din estimare, istoricul prea mic, task-ul întrebat lăsat pe dinafară și arhivatele.
+- **Un `check-*.sh`**: `scripts/check-chat-estimate.sh`, pus într-un shard din `scripts/ci-plan.sh`, pe API-ul real, cu înlocuitori ca în `scripts/check-chat.sh`: înlocuitorul modelului de chat cere unealta, iar cifrele primite se compară cu `percentile_cont` din PostgreSQL pe aceleași task-uri; capturile și `docs/ui-review.md`, dacă se schimbă ecranul.
+- **Datele de probă:** în baza de dezvoltare, timpul lucrat vine din `scripts/report-data.sql` (§21.9), care îl scrie direct. Istoric adevărat e doar pe server, deci proba lui Florin pe modelele reale spune cât de bune sunt intervalele.
+- **Grupul e gata când:** „cât de greu e X-12?” primește o dificultate de la 1 la 5, cu motivul; „cât ar dura?”, la un task cu o descriere bună, primește aprecierea modelului, cu două cifre, fără nicio căutare; la unul cu o descriere slabă, durata din task-urile asemănătoare, cu mediana, intervalul și câte au fost, iar un task cu estimare și durata din ea; unul cu o descriere slabă și fără istoric primește „istoricul e prea mic”, fără nicio durată; un task încă necreat, descris în întrebare, primește la fel. Ce alege modelul se vede doar la proba de mână (§21.7): testele și scriptul țin regulile în instrucțiuni și cifrele uneltei. Testele trec fără nicio cheie.
+
+## 28. Chat cu RAG — răspunsul care curge pe ecran
+
+Grupul 35 face ca textul răspunsului să apară pe pagină pe măsură ce modelul îl scrie, nu întreg, la capăt. Vine din §26.10 (decis 2026-12-05), iar ce se întâmplă la oprire, la plecarea de pe pagină, la o eroare la jumătate și la derulare a hotărât Florin pe 2026-12-07. Ce se vede e în `docs/UI_UX_SPEC.md` (UI §7.10, v1.32), care are prioritate la tot ce se vede; aici stau regulile de comportament, de date și de verificare.
+
+Regulile de aici au fost scrise înaintea codului, în afară de §28.2, scrisă odată cu el. Secțiunile existente pe care le schimbă (§13 nginx, §14.7 verificările, §20.4 răspunsul, §23 costul unui apel oprit și §24 pagina, unde răspunsul vine întreg) se schimbă în același commit cu codul lor; până atunci, unde se bat, ține §28. Ce rămâne de ales la implementare e numit în subsecțiunea lui.
+
+### 28.1 Ce curge
+
+- **Doar textul rundei cu răspunsul.** Cât modelul cere unelte, pagina arată tot „Caută în task-uri…”. Modelele 5.5 scriu textul dintre unelte ca gândire, deci textul vine de obicei doar în ultima rundă; dacă totuși vine text într-o rundă care cere unelte, el nu e răspunsul, iar pagina îl scoate (§28.6).
+- **Sursele, „Cum a căutat” și tokenii vin la capăt**, cu răspunsul întreg, pentru că se știu doar din textul întreg (§20.4).
+- Uneltele, instrucțiunile, aliasurile, conversațiile, costurile și limita lunară rămân cum sunt, în afară de apelul oprit (§28.3).
+
+### 28.2 Modelul
+
+- **`IChatModel.StreamAsync`** face același apel ca `AskAsync`, citit pe măsură ce vine: dă fiecare bucată de text, în ordine, ascultătorului (`ChatListener`), apoi același `ChatReply`. Gândirea și cererile de unelte nu sunt bucăți. Cu chat-ul oprit refuză ca `AskAsync`.
+- **Un apel ține cel mult `Chat:Timeout`, întreg**, ca unul necitit în bucăți: și un stream care nu mai trimite nimic cade după el, cu `ChatFailedException`.
+- **O cădere înainte de primul eveniment se reîncearcă o dată**, ca la `AskAsync` (§20.6). Una după el nu se reîncearcă: bucățile au plecat deja la pagină. E un `ChatFailedException` care spune că modelul a căzut la jumătatea răspunsului, fără întrebare și fără cheie.
+- **Oprit** (semnalul din `ChatListener`), apelul se închide, ca modelul să nu mai scrie, iar răspunsul e `ChatEnd.Stopped`: textul venit până atunci, fără cereri de unelte și fără forma furnizorului, pentru că nu se mai trimite înapoi. Renunțarea cererii (`ct`) rămâne o anulare, nu o oprire.
+- **Tokenii unui apel oprit (hotărât la implementare, 2026-12-07):** documentația Anthropic nu spune ce se facturează când clientul închide un stream, iar tokenii scriși vin abia în ultimul lui eveniment. Cei citiți, cu ai cache-ului de prompt, vin din primul eveniment (`message_start`), întocmai. Cei scriși se socotesc din text: unul la trei caractere, rotunjit în sus, nu mai puțini decât a numărat primul eveniment. Gândirea de dinaintea textului nu se știe, deci nu intră, iar rândul poate fi sub ce facturează furnizorul. Oprit înainte de primul eveniment, nu se știe nimic: zero tokeni. Proba pe modelele reale pune rândul lângă Console (§28.10).
+
+### 28.3 Oprirea
+
+- **„Oprește” (decis 2026-12-07)** taie răspunsul unde a ajuns. Ce a apărut rămâne și se salvează în conversație, cu rezultatul `Stopped`, nou în `ChatOutcome`.
+- **Se poate opri de la trimitere**, și cât se caută: bucla verifică oprirea înaintea fiecărui apel la model, iar o unealtă pornită se termină, cu apelul ei de căutare scris ca orice căutare. Oprită înainte de text, întrebarea se salvează fără text, ca una refuzată.
+- **Tokenii scriși până la oprire se plătesc (decis 2026-12-07):** apelul oprit își are rândul în `chat_calls`, cu tokenii din §28.2 și costul lor, și intră în costul întrebării (§23.2), în calculator și în limita lunară.
+- **Sursele, căutările și cifrele** unui răspuns oprit sunt ca la unul tăiat la lungime (`CutShort`): task-urile pe care le numește textul de până atunci, din cele date de uneltele întrebării, și uneltele care au rulat.
+- **În istoricul conversației** (§26.7) un răspuns oprit intră cu textul lui, ca unul tăiat la lungime; unul fără text nu intră.
+- **Cererea de oprire (hotărâtă la implementare):** `POST /api/chat/answers/{id}/stop`, cu id-ul din primul eveniment (§28.6), pentru `chat.use`: 204. Un răspuns deja terminat, necunoscut sau al altcuiva nu se oprește și dă 404 `Chat.AnswerNotFound`, pe care pagina nu-l arată.
+- **Un apel oprit înainte de primul eveniment** nu știe niciun token (§28.2), deci n-are rând în `chat_calls`.
+
+### 28.4 Plecarea de pe pagină
+
+- **Răspunsul se termină și se salvează (decis 2026-12-07).** Dacă omul pleacă de pe pagină, închide tab-ul sau pierde legătura cât curge răspunsul, serverul îl termină și îl salvează în conversație, cu costul lui. Doar „Oprește” îl oprește.
+- **Răspunsul nu ține de cerere:** rulează cu semnalul de oprire și cu cel al opririi API-ului, nu cu renunțarea cererii. O scriere în cererea închisă nu-l oprește și nu-l face să cadă; după ea, nu se mai scrie nimic acolo.
+- **Răspunsurile care curg stau în memoria API-ului**, care e unul singur, cu id-ul lor și cu cine le-a pus. O oprire a API-ului le pierde, ca azi, fără să salveze nimic.
+- **Pagina nu se reconectează** la un răspuns care curge. Întors pe conversație înainte de capăt, omul o vede fără ultima întrebare, până o recitește.
+
+### 28.5 O eroare la jumătate
+
+- **Ca înainte de curgere (decis 2026-12-07).** Dacă modelul cade după ce textul a început să curgă, nu se salvează nimic, iar pagina face ce făcea la o eroare (UI §7.10). Apelurile făcute până atunci rămân în costuri, ca azi.
+- **Legătura pierdută (confirmat 2026-12-07):** serverul termină răspunsul și îl salvează (§28.4), deci pagina nu spune că nu s-a salvat nimic, ci arată nota din UI §7.10.
+
+### 28.6 Cum ajunge textul la pagină
+
+- **Aceeași rută**, `POST /api/chat/answers`. Cu `Accept: text/event-stream`, răspunde cu un stream de evenimente (server-sent events); fără el, cu răspunsul întreg, în JSON, ca azi, pentru scripturi (`scripts/measure-chat.sh`, verificările).
+- **Ce cade înainte de răspuns rămâne un status**, cu ProblemDetails, ca azi: validarea, chat-ul oprit, limita lunară, modelul ales fără permisiune și conversația negăsită. Stream-ul începe doar după ele.
+- **Evenimentele** (numele hotărâte la implementare), fiecare cu datele lui ca JSON: `started`, cu `answerId`, pentru oprire; `text`, cu `text`, o bucată, cu numele puse înapoi; `reset`, când după textul de până atunci modelul cere unelte (§28.1), deci textul nu e răspunsul; la capăt, fie `answer`, răspunsul întreg, același JSON ca fără curgere, fie `error`, ProblemDetails-ul pe care l-ar fi avut statusul, cu codul de azi (`Chat.ModelFailed`, `Search.ModelFailed`). După capăt, stream-ul se închide.
+- **Aliasurile întregi:** un alias ca `Om-12` se poate rupe între două bucăți. Serverul ține sfârșitul unei bucăți cât poate fi începutul unui alias și îl trimite cu următoarea, sau la capăt, cu numele pus înapoi. Pe pagină nu ajunge niciodată un alias.
+- **Pagina citește stream-ul prin `HttpClient`**, cu interceptorii lui (tokenul, reînnoirea, `X-Correlation-Id`), nu prin `EventSource`, care face doar GET și nu trimite antetul de autentificare.
+- **nginx nu adună răspunsul:** trimite bucățile pe loc, fără buffer și fără gzip pe ele, la fel proxy-ul de dezvoltare. API-ul trimite și `X-Accel-Buffering: no` pe stream.
+
+### 28.7 Derularea
+
+- **Pagina ține începutul răspunsului (decis 2026-12-07)** și nu urmărește textul (UI §7.10).
+
+### 28.8 Logurile
+
+- Rămân fără texte (§20.7). La un răspuns care curge mai țin cifre: în câte milisecunde a venit primul text, câte bucăți, dacă a fost oprit și dacă legătura s-a pierdut înainte de capăt.
+
+### 28.9 Ce nu face
+
+- Nu curge textul rundelor care cer unelte și nu dă sursele sau cifrele înainte de capăt.
+- Nu reia un răspuns întrerupt și nu se reconectează la unul care curge.
+- Nu oprește răspunsul la plecarea de pe pagină.
+- Nu rulează uneltele în paralel, deci așteptarea de dinaintea primului text rămâne: curgerea scurtează doar așteptarea textului.
+- Nu schimbă uneltele, instrucțiunile, aliasurile sau prețurile.
+
+### 28.10 Verificările
+
+- **Niciun test nu cheamă un model real** (§19.3). Modelul fals din teste dă răspunsul în bucățile cerute, se poate ține după prima bucată până la oprire sau până e lăsat, și poate cădea după bucățile lui. Testele modelului Anthropic citesc un stream făcut în test: bucățile, oprirea cu tokenii ei, căderea la jumătate, reîncercarea înainte de primul eveniment și timpul maxim.
+- **Un `check-*.sh`**: `scripts/check-chat-stream.sh`, pus într-un shard din `scripts/ci-plan.sh`, pe API-ul real, cu înlocuitori ca în `scripts/check-chat.sh`, și prin nginx: bucățile ajung înainte de capăt, un alias rupt ajunge ca nume, oprirea salvează ce a venit, cu rândul de cost, plecarea nu oprește răspunsul, o cădere la jumătate nu salvează nimic, iar cererea fără `Accept: text/event-stream` primește JSON-ul de azi; paginile, cu specurile și build-ul; capturile ecranului schimbat (UI §7.10), pe ambele teme, și `docs/ui-review.md`.
+- **Grupul e gata când:** pe pagină, și prin nginx, textul apare în bucăți înainte ca răspunsul să fie întreg; un alias rupt între două bucăți ajunge ca numele întreg; „Oprește” taie răspunsul, iar ce a apărut e salvat, cu nota, și costul lui e în rânduri; plecarea de pe pagină nu oprește răspunsul, care e în conversație după; o eroare a modelului la jumătate lasă pagina ca înainte de curgere și nu salvează nimic; scripturile care cer răspunsul întreg merg neschimbate. Testele trec fără nicio cheie. Proba lui Florin pe modelele reale spune cum curge textul și pune rândul unui apel oprit lângă Console.

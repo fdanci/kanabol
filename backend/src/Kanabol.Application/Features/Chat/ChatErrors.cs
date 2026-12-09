@@ -25,4 +25,10 @@ public static class ChatErrors
     /// tell that one exists.
     /// </summary>
     public static readonly Error ConversationNotFound = Error.NotFound("Chat.ConversationNotFound", "This conversation doesn't exist.");
+
+    /// <summary>
+    /// No answer of the asker's is flowing with this id (SPEC section 28.3): it ended, or it never was. Someone else's
+    /// gets the same.
+    /// </summary>
+    public static readonly Error AnswerNotFound = Error.NotFound("Chat.AnswerNotFound", "No answer of yours is flowing with this id.");
 }

@@ -129,6 +129,39 @@ public sealed class ChatEndpointTests(ApiFixture api) : ProjectApiTest(api)
         json.RootElement.GetProperty("searches").GetArrayLength().Should().Be(0);
     }
 
+    // SPEC sections 27.1 and 27.5: chat.use alone is enough for a task's duration, which is a figure with the key
+    // asked about and how many similar tasks it is of, saved with the question as the asker got it.
+    [Fact]
+    public async Task Ask_WithOnlyChatUse_GetsATasksDuration_AsAFigure_SavedWithTheQuestion()
+    {
+        var key = await ATask();
+        var token = await TokenWith(Permissions.ChatUse);
+        Model.AskFor((EstimateTaskTool.Name, $$"""{"key":"{{key}}"}""")).Answer($"Pentru {key} istoricul e prea mic.");
+
+        var response = await Post(_chatting, token, new { question = $"Cât ar dura {key}?" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = await JsonFrom(response);
+        var results = Model.Calls[1].Messages[2].Should().BeOfType<ChatMessage.ToolResults>().Subject.Results;
+        results.Single().Content.Should().Contain("\"history_too_small\":true").And.Contain("Raport lunar pentru client");
+        var figure = json.RootElement.GetProperty("figures").EnumerateArray().Should().ContainSingle().Subject;
+        figure.GetProperty("kind").GetString().Should().Be("duration");
+        figure.GetProperty("task").GetString().Should().Be(key);
+        figure.GetProperty("text").ValueKind.Should().Be(JsonValueKind.Null);
+        figure.GetProperty("similar").GetInt32().Should().Be(0);
+        figure.GetProperty("from").ValueKind.Should().Be(JsonValueKind.Null);
+        json.RootElement.GetProperty("sources").EnumerateArray().Single().GetProperty("key").GetString().Should().Be(key);
+        json.RootElement.GetProperty("searches").GetArrayLength().Should().Be(0);
+        json.RootElement.GetProperty("tokens").GetProperty("search").GetInt32().Should().BePositive();
+
+        var conversation = await Send(HttpMethod.Get, $"/api/chat/conversations/{json.RootElement.GetProperty("conversationId").GetGuid()}", token);
+        using var saved = await JsonFrom(conversation);
+        var savedFigure = saved.RootElement.GetProperty("questions")[0].GetProperty("figures")[0];
+        savedFigure.GetProperty("kind").GetString().Should().Be("duration");
+        savedFigure.GetProperty("task").GetString().Should().Be(key);
+        savedFigure.GetProperty("similar").GetInt32().Should().Be(0);
+    }
+
     // SPEC section 23.1: the answered question is saved, and the answer says in which conversation.
     [Fact]
     public async Task Ask_SavesTheQuestion_AndTellsItsConversation_WhichTheNextQuestionCanName()

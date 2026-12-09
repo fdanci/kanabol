@@ -159,46 +159,46 @@
                   pe ce task-uri se sprijină răspunsul.
                 </p>
               }
+              <!-- Group 34: a task's difficulty and duration (docs/UI_UX_SPEC.md §7.10). -->
+              <p i18n>Poți întreba și cât de greu e un task sau cât ar dura.</p>
             </kb-empty-state>
           }
           <div class="exchanges">
             @for (asked of store.questions(); track $index) {
               <article class="exchange">
-                <div class="question">
-                  <p class="bubble">{{ asked.question }}</p>
-                  <p class="kb-caption when">
-                    <span [matTooltip]="fullDate(asked.askedAt)">{{
-                      asked.askedAt | relativeTime
-                    }}</span>
-                    @if (asked.includeArchived) {
-                      <kb-chip kind="archived" i18n>cu arhivate</kb-chip>
-                    }
-                  </p>
-                </div>
+                <ng-container *ngTemplateOutlet="bubble; context: { $implicit: asked }" />
                 <kb-chat-answer class="answer" [question]="asked" />
+              </article>
+            }
+            <!-- The connection broke after the first text: the server saves the answer (docs/SPEC.md §28.5). -->
+            @for (asked of store.lost(); track $index) {
+              <article class="exchange">
+                <ng-container *ngTemplateOutlet="bubble; context: { $implicit: asked }" />
+                <p class="kb-caption lost">
+                  <span class="material-symbols-outlined" aria-hidden="true">cloud_off</span>
+                  <span>{{ lostNote }}</span>
+                </p>
               </article>
             }
             @if (store.pending(); as pending) {
               <article class="exchange">
-                <div class="question">
-                  <p class="bubble">{{ pending.question }}</p>
-                  <p class="kb-caption when">
-                    <span [matTooltip]="fullDate(pending.askedAt)">{{
-                      pending.askedAt | relativeTime
-                    }}</span>
-                    @if (pending.includeArchived) {
-                      <kb-chip kind="archived" i18n>cu arhivate</kb-chip>
-                    }
-                  </p>
-                </div>
-                <p class="waiting" aria-hidden="true" i18n>Caută în task-uri…</p>
+                <ng-container *ngTemplateOutlet="bubble; context: { $implicit: pending }" />
+                <!-- The text grows as the model writes it, without a cursor; busy until its end. -->
+                @if (store.flowing(); as text) {
+                  <div class="answer" aria-busy="true"><kb-markdown [text]="text" /></div>
+                } @else {
+                  <p class="waiting" aria-hidden="true" i18n>Caută în task-uri…</p>
+                }
               </article>
             }
           </div>
+          <!-- Room for the flowing text under its start, made at the first text, until the next question. -->
+          <div #room class="room" aria-hidden="true"></div>
         }
       }
-      <p class="kb-visually-hidden" aria-live="polite">{{ announcement() }}</p>
     </div>
+    <!-- Out of the scroller: positioned outside it, the region would stretch the page when it isn't at its end. -->
+    <p class="kb-visually-hidden" aria-live="polite">{{ announcement() }}</p>
 
     <div class="ask">
       <label class="kb-visually-hidden" for="kb-chat-question" i18n>Întrebarea</label>
@@ -251,20 +251,30 @@
         @if (counted()) {
           <span class="kb-caption count">{{ draft().length }}/{{ max }}</span>
         }
-        <button
-          matButton="filled"
-          class="kb-default send"
-          type="button"
-          [disabled]="!canSend()"
-          (click)="send()"
-        >
-          <!-- While waiting, the spinner takes the label's place, and the button keeps its width (§6.8). -->
-          <mat-icon class="send-icon" [class.hidden]="asking()">send</mat-icon>
-          <span [class.hidden]="asking()" i18n>Trimite</span>
-          @if (asking()) {
-            <span class="spinner" aria-hidden="true"></span>
-          }
-        </button>
+        <!-- "Oprește" from the moment of sending to the answer's end, where "Trimite" was (§7.10). -->
+        @if (asking()) {
+          <button
+            matButton="filled"
+            class="kb-default stop"
+            type="button"
+            [disabled]="store.stopping()"
+            (click)="stop($event)"
+          >
+            <mat-icon>stop</mat-icon>
+            <span i18n>Oprește</span>
+          </button>
+        } @else {
+          <button
+            matButton="filled"
+            class="kb-default send"
+            type="button"
+            [disabled]="!canSend()"
+            (click)="send()"
+          >
+            <mat-icon>send</mat-icon>
+            <span i18n>Trimite</span>
+          </button>
+        }
       </div>
       <div id="kb-chat-hints" class="kb-caption hints">
         <p i18n>Chat-ul ține minte ultimele 5 întrebări din conversația aceasta.</p>
@@ -273,6 +283,19 @@
     </div>
   </section>
 </div>
+
+<!-- A question in its bubble, on the right, with its time and whether it took the archived ones. -->
+<ng-template #bubble let-asked>
+  <div class="question">
+    <p class="bubble">{{ asked.question }}</p>
+    <p class="kb-caption when">
+      <span [matTooltip]="fullDate(asked.askedAt)">{{ asked.askedAt | relativeTime }}</span>
+      @if (asked.includeArchived) {
+        <kb-chip kind="archived" i18n>cu arhivate</kb-chip>
+      }
+    </p>
+  </div>
+</ng-template>
 
 <!-- The models in the server's order; the chosen one checked, the default one said (docs/UI_UX_SPEC.md §7.10). -->
 <mat-menu #modelMenu="matMenu" class="kb-menu">

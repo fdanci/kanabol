@@ -66,4 +66,16 @@ public sealed class ToolDurationsTests
     {
         ToolDurations.Deviation(estimated, worked).Should().Be(written);
     }
+
+    [Theory]
+    [InlineData(1.4, "de 1,4 ori estimarea")]
+    [InlineData(1.0, "de 1,0 ori estimarea")]
+    [InlineData(0.75, "de 0,8 ori estimarea")]
+    [InlineData(2.04, "de 2,0 ori estimarea")]
+    [InlineData(12.25, "de 12,3 ori estimarea")]
+    public void Times_IsWorkedAgainstEstimated_AsAMultiple_WithOneDecimalAndAComma(double ratio, string written)
+    {
+        // SPEC section 27.3: the estimate's ratio, rounded as the page rounds, a half up.
+        ToolDurations.Times(ratio).Should().Be(written);
+    }
 }
