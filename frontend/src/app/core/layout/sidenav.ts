@@ -25,7 +25,7 @@ const ONLY: IsActiveMatchOptions = { ...UNDER, paths: 'exact' };
  * The app's version, shown at the foot of the sidebar. The commit a version tags sets it, and the
  * default tag of compose.prod.yaml with it (docs/SPEC.md §13.5).
  */
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 
 /**
  * The source list (docs/UI_UX_SPEC.md §6.0.7): groups with a caption title and 28px items, the

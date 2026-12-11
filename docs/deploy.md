@@ -50,10 +50,10 @@ Scriptul face în `certs/` CA-ul propriu și certificatul serverului. `docs/tls.
 ### 4. Imaginile
 
 ```sh
-scripts/release.sh v1.3.0
+scripts/release.sh v1.4.0
 ```
 
-Versiunea e cea a commit-ului din `main`, ultimul tag (`git describe --tags`): `APP_VERSION` din `frontend/src/app/core/layout/sidenav.ts`, pe care o arată sidebar-ul, și tag-ul implicit al imaginilor din `compose.prod.yaml`. `release.sh` verifică întâi că clona e pe `main`, curată și la un commit de pe `origin/main`, și că versiunea cerută e cea din cele două fișiere, apoi construiește `kanabol-api:v1.3.0` și `kanabol-web:v1.3.0`, pune tag-ul git adnotat dacă lipsește (`v1.3.0` vine deja cu `git pull`) și scrie `KANABOL_VERSION=v1.3.0` în `.env`. Construiește și imaginea bazei, `kanabol-postgres:17.11-pgvector0.8.7`: PostgreSQL cu extensia `pgvector`, compilată din sursă (`docs/SPEC.md` §19.1). O face doar prima dată și apoi doar când s-a schimbat `database/`, deci o versiune nouă nu repornește baza degeaba. `compose.prod.yaml` nu construiește nimic. `release.sh` nu pornește nimic: la final spune comanda de la pasul următor. Prima construcție durează câteva minute.
+Versiunea e cea a commit-ului din `main`, ultimul tag (`git describe --tags`): `APP_VERSION` din `frontend/src/app/core/layout/sidenav.ts`, pe care o arată sidebar-ul, și tag-ul implicit al imaginilor din `compose.prod.yaml`. `release.sh` verifică întâi că clona e pe `main`, curată și la un commit de pe `origin/main`, și că versiunea cerută e cea din cele două fișiere, apoi construiește `kanabol-api:v1.4.0` și `kanabol-web:v1.4.0`, pune tag-ul git adnotat dacă lipsește (`v1.4.0` vine deja cu `git pull`) și scrie `KANABOL_VERSION=v1.4.0` în `.env`. Construiește și imaginea bazei, `kanabol-postgres:17.11-pgvector0.8.7`: PostgreSQL cu extensia `pgvector`, compilată din sursă (`docs/SPEC.md` §19.1). O face doar prima dată și apoi doar când s-a schimbat `database/`, deci o versiune nouă nu repornește baza degeaba. `compose.prod.yaml` nu construiește nimic. `release.sh` nu pornește nimic: la final spune comanda de la pasul următor. Prima construcție durează câteva minute.
 
 ### 5. Pornirea
 
@@ -128,6 +128,10 @@ docker compose -f compose.yaml -f compose.prod.yaml up -d
 `up -d` reface containerele `api` și `web`, cu imaginile noi, iar pe `postgres` doar când `release.sh` a construit o imagine nouă a bazei. API-ul aplică singur migrările noi la pornire. Datele rămân în volume.
 
 Fără tag-ul împins, `release.sh` îl pune singur pe server și spune cum se împinge. O versiune pe care `APP_VERSION` sau `compose.prod.yaml` n-o au o refuză înainte să construiască, să pună tag-ul sau să schimbe `.env`: un tag pus pe un commit care n-a schimbat versiunea nu se instalează, deci versiunea se schimbă în commit-ul etichetat, nu după el.
+
+### De la `v1.3.0` la `v1.4.0`
+
+`v1.4.0` aduce întoarcerea unui task început înainte de În lucru, cu motivul ei, dificultatea și durata unui task în chat (`docs/SPEC.md` §27) și răspunsul chat-ului care curge pe ecran, cu „Oprește” (§28). `.env.example` n-are nicio variabilă nouă, iar `database/` nu s-a schimbat, deci `release.sh` nu reface imaginea bazei. Migrarea nouă, `AddTaskReturnReason`, o aplică API-ul la pornire. nginx-ul nou e în imaginea `web`: trimite răspunsul chat-ului pe loc, fără să-l adune.
 
 ### De la `v1.2.0` la `v1.3.0`
 
